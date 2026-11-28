@@ -16,6 +16,9 @@ pub struct SystemInfo {
     pub gpus: Vec<String>,
     /// Installed memory in whole gigabytes.
     pub memory_gb: Option<u64>,
+    /// GPU cores of an Apple Silicon chip (IOKit's AGXAccelerator "gpu-core-count"), for the
+    /// automatic render resolution; `None` elsewhere or when it cannot be read.
+    pub gpu_cores: Option<u32>,
     /// CPU architecture the launcher was built for ("x86_64" or "aarch64").
     pub arch: String,
     /// Operating system the launcher is running on ("linux", "macos" or "windows").
@@ -31,6 +34,25 @@ fn sysctl(key: &str) -> Option<String> {
     }
     let value = String::from_utf8(output.stdout).ok()?.trim().to_owned();
     (!value.is_empty()).then_some(value)
+}
+
+/// The GPU core count of an Apple Silicon chip, from `ioreg`'s AGXAccelerator entry.
+#[cfg(target_os = "macos")]
+fn apple_gpu_cores() -> Option<u32> {
+    let output = Command::new("/usr/sbin/ioreg").args(["-rc", "AGXAccelerator", "-d", "1"]).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_gpu_cores(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Reads `"gpu-core-count" = N` from an `ioreg` listing.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_gpu_cores(listing: &str) -> Option<u32> {
+    listing.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        key.trim().trim_start_matches(['|', ' ']).eq("\"gpu-core-count\"").then(|| value.trim().parse().ok())?
+    })
 }
 
 /// Converts a byte count to whole gibibytes (GiB).
@@ -319,10 +341,16 @@ pub fn system_info() -> SystemInfo {
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     let (chip, memory_gb) = (None, None);
 
+    #[cfg(target_os = "macos")]
+    let gpu_cores = apple_gpu_cores();
+    #[cfg(not(target_os = "macos"))]
+    let gpu_cores = None;
+
     SystemInfo {
         chip,
         gpus,
         memory_gb,
+        gpu_cores,
         arch: std::env::consts::ARCH.to_owned(),
         os: std::env::consts::OS.to_owned(),
     }
@@ -351,6 +379,13 @@ mod tests {
         // A single string, as a device description is.
         let units: Vec<u16> = "NVIDIA GeForce RTX 5060 Ti\0\0\0".encode_utf16().collect();
         assert_eq!(split_multi_sz(&units), vec!["NVIDIA GeForce RTX 5060 Ti".to_string()]);
+    }
+
+    #[test]
+    fn reads_the_gpu_core_count() {
+        let listing = "+-o AGXAcceleratorG16G  <class AGXAcceleratorG16G>\n    |   \"model\" = \"Apple M4\"\n    |   \"gpu-core-count\" = 10\n";
+        assert_eq!(parse_gpu_cores(listing), Some(10));
+        assert_eq!(parse_gpu_cores("\"model\" = \"Apple M4\""), None);
     }
 
     #[test]

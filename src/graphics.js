@@ -28,14 +28,21 @@ export const resolutionScalesFor = (_os) => RESOLUTION_SCALES;
 
 /**
  * Resolution scale "Automatic" stands for on a machine described by `system` (see
- * src-tauri/src/system.rs: { chip, memoryGb, arch }):
- *   - Pro, Max and Ultra chips with at least 16 GB of memory: 2 (more GPU cores and memory
- *     bandwidth);
+ * src-tauri/src/system.rs: { chip, memoryGb, gpuCores, arch }), as the runtime resolves it
+ * (AutoRenderResolution in runtime/src/menu/pc_options.cpp, which also never goes taller than the
+ * screen):
+ *   - Apple Silicon with at least 16 GB of memory: 2 with 14 GPU cores or more (Pro, Max and Ultra
+ *     chips), 1.5 (1920 x 1080) with 8 or more (the base chips from M1 on);
+ *   - without a core count, the chip's name: 2 for Pro, Max and Ultra;
  *   - anything else, or an unknown machine: 1, the console's own resolution.
  */
 export const autoResolutionScale = (system) => {
   if (!system || (system.arch && system.arch !== "aarch64")) return 1;
   if (system.memoryGb != null && system.memoryGb < 16) return 1;
+  if (system.gpuCores != null && system.gpuCores > 0) {
+    if (system.gpuCores >= 14) return 2;
+    return system.gpuCores >= 8 ? 1.5 : 1;
+  }
   return /\b(Pro|Max|Ultra)\b/.test(system.chip ?? "") ? 2 : 1;
 };
 
