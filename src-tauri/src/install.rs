@@ -41,10 +41,15 @@ const PROJECT_BUILDS: [&str; 8] = [
     "runtime/out/build/win-amd64-sdk-source/Release",
 ];
 
+/// The SHA-256 of the executable and its libraries that the runtime's build writes beside them, and
+/// that the runtime checks at start to report an executable and libraries from different builds.
+const BUILD_MANIFEST: &str = "azura.build.sha256";
+
 /// Entries of a build folder that make up the runtime. Everything else there (logs, the
 /// developer's own `azura.toml`) stays behind.
-const RUNTIME_ENTRIES: [&str; 6] = [
+const RUNTIME_ENTRIES: [&str; 7] = [
     RUNTIME_EXECUTABLE,
+    BUILD_MANIFEST,
     "azura.default.toml",
     "gamecontrollerdb.txt",
     "assets",
@@ -193,6 +198,10 @@ pub fn install(build: &Path, runtime_dir: &Path) -> Result<(), String> {
     }
     fs::create_dir_all(runtime_dir).map_err(|e| e.to_string())?;
     remove_entry(&executable_path(runtime_dir)).map_err(|e| e.to_string())?;
+    // A manifest left by an earlier install would not describe a build without one, and the runtime
+    // would report every file as from another build.
+    let manifest = runtime_dir.join(BUILD_MANIFEST);
+    remove_entry(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
     for name in entries.iter().filter(|name| name.as_str() != RUNTIME_EXECUTABLE) {
         let target = runtime_dir.join(name);
         remove_entry(&target).map_err(|e| format!("{}: {e}", target.display()))?;
@@ -240,6 +249,7 @@ mod tests {
     fn fake_build(dir: &Path) {
         fs::write(dir.join(RUNTIME_EXECUTABLE), b"runtime").unwrap();
         fs::write(dir.join("librex.dylib"), b"lib").unwrap();
+        fs::write(dir.join(BUILD_MANIFEST), b"manifest").unwrap();
         fs::create_dir_all(dir.join("vulkan/icd.d")).unwrap();
         fs::write(dir.join("vulkan/icd.d/MoltenVK_icd.json"), b"{}").unwrap();
         fs::write(dir.join("azura.toml"), b"fullscreen = true").unwrap();
@@ -275,12 +285,26 @@ mod tests {
 
         assert!(fs::symlink_metadata(executable_path(&runtime)).unwrap().is_file());
         assert!(runtime.join("librex.dylib").is_file());
+        assert_eq!(fs::read_to_string(runtime.join(BUILD_MANIFEST)).unwrap(), "manifest");
         assert!(runtime.join("vulkan/icd.d/MoltenVK_icd.json").is_file());
         assert!(!runtime.join("logs").exists());
         assert_eq!(fs::read_to_string(runtime.join("azura.toml")).unwrap(), "user_name = \"Marcus\"");
         let after = status(&runtime, Some(&build));
         assert!(after.installed);
         assert!(!after.update_available);
+    }
+
+    #[test]
+    fn a_build_without_a_manifest_leaves_none_behind() {
+        let build = TempFolder::new("build-no-manifest");
+        let runtime = TempFolder::new("runtime-old-manifest");
+        fake_build(&build);
+        fs::remove_file(build.join(BUILD_MANIFEST)).unwrap();
+        fs::write(runtime.join(BUILD_MANIFEST), b"from an earlier build").unwrap();
+
+        install(&build, &runtime).unwrap();
+
+        assert!(!runtime.join(BUILD_MANIFEST).exists());
     }
 
     // A link to a file needs Developer Mode on Windows.
