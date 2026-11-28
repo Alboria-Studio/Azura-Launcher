@@ -27,14 +27,22 @@ test("render size multiplies the console's 1280x720", () => {
   assert.deepEqual(renderSize(1.5), { width: 1920, height: 1080 });
 });
 
-test("automatic resolution doubles on Pro, Max and Ultra chips", () => {
+test("automatic resolution follows the GPU's cores", () => {
+  assert.equal(autoResolutionScale({ chip: "Apple M4", memoryGb: 24, gpuCores: 10, arch: "aarch64" }), 1.5);
+  assert.equal(autoResolutionScale({ chip: "Apple M1", memoryGb: 16, gpuCores: 8, arch: "aarch64" }), 1.5);
+  assert.equal(autoResolutionScale({ chip: "Apple M3 Pro", memoryGb: 18, gpuCores: 14, arch: "aarch64" }), 2);
+  assert.equal(autoResolutionScale({ chip: "Apple M2 Max", memoryGb: 32, gpuCores: 38, arch: "aarch64" }), 2);
+  assert.equal(autoResolutionScale({ chip: "Apple M1", memoryGb: 16, gpuCores: 7, arch: "aarch64" }), 1);
+});
+
+test("automatic resolution falls back to the chip's name without a core count", () => {
   assert.equal(autoResolutionScale({ chip: "Apple M3 Pro", memoryGb: 18, arch: "aarch64" }), 2);
   assert.equal(autoResolutionScale({ chip: "Apple M2 Max", memoryGb: 32, arch: "aarch64" }), 2);
   assert.equal(autoResolutionScale({ chip: "Apple M4", memoryGb: 24, arch: "aarch64" }), 1);
 });
 
 test("automatic resolution stays at the console's on small, Intel or unknown machines", () => {
-  assert.equal(autoResolutionScale({ chip: "Apple M1 Pro", memoryGb: 8, arch: "aarch64" }), 1);
+  assert.equal(autoResolutionScale({ chip: "Apple M1 Pro", memoryGb: 8, gpuCores: 14, arch: "aarch64" }), 1);
   assert.equal(autoResolutionScale({ chip: "Intel(R) Core(TM) i7", memoryGb: 32, arch: "x86_64" }), 1);
   assert.equal(autoResolutionScale(null), 1);
   assert.equal(autoResolutionScale({ chip: null, memoryGb: null, arch: "aarch64" }), 1);
