@@ -369,15 +369,13 @@ fn play(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -> Result<
 /// launcher starts muted again. The published launcher never reads it.
 static DEV_GAME_SOUND: AtomicBool = AtomicBool::new(false);
 
-/// The arguments Azura (DEV) adds to every start of the game: the Alboria server it chose and, with
-/// the sound off, `--audio_mute=true` (the runtime's mute, which silences the game and Alboria's
-/// sounds alike).
+/// The arguments Azura (DEV) adds to every start of the game: the Alboria server it chose and the
+/// runtime's mute (`audio_mute`, which silences the game and Alboria's sounds alike), always with an
+/// explicit value. The command line overrides azura.toml for this run only, so the option decides
+/// the sound even when the game's own settings saved `audio_mute = true`, and those settings stay
+/// as they are.
 fn dev_launch_args(api_url: &str, sound: bool) -> Vec<String> {
-    let mut args = vec![format!("--alboria_api_url={api_url}")];
-    if !sound {
-        args.push("--audio_mute=true".to_owned());
-    }
-    args
+    vec![format!("--alboria_api_url={api_url}"), format!("--audio_mute={}", !sound)]
 }
 
 /// Whether the game starts with sound (Development options in Azura (DEV)); always off in the
@@ -1350,7 +1348,8 @@ mod notice_link_tests {
     fn the_development_launcher_mutes_the_game_unless_sound_is_on() {
         use super::dev_launch_args;
         assert_eq!(dev_launch_args("http://127.0.0.1:8080", false), ["--alboria_api_url=http://127.0.0.1:8080", "--audio_mute=true"]);
-        assert_eq!(dev_launch_args("http://127.0.0.1:8080", true), ["--alboria_api_url=http://127.0.0.1:8080"]);
+        // With sound on the mute is still sent, as false, so a mute saved in azura.toml does not win.
+        assert_eq!(dev_launch_args("http://127.0.0.1:8080", true), ["--alboria_api_url=http://127.0.0.1:8080", "--audio_mute=false"]);
         // Each launcher starts with the sound off.
         assert!(!super::DEV_GAME_SOUND.load(std::sync::atomic::Ordering::Relaxed));
     }
