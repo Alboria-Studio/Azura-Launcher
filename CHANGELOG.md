@@ -6,6 +6,53 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.7.0
+
+- Gears of War 3 begins its place in the Sera Collection: a new look for the game, a new HUD and
+  new menus, with the original always one option away.
+- New graphics presets in Options, Video: Original (the game as it was), Enhanced, Ultra and
+  Custom. The first time you start this version, the game asks whether you want the new look or
+  the original one.
+- Modern effects, each with its own row: ambient occlusion, tone and colour, antialiasing,
+  sharpening, light from the level's sun, moon and lamps on every material, lamps that glow, water
+  with waves and reflections, fire that lights what is around it, drifting clouds, vegetation that
+  sways in the wind, distance haze, sun rays, contact shadows, bloom, depth of field, motion blur
+  per object, softer and sharper dynamic shadows, and a longer draw distance.
+- Smoke, fog and clouds with volume: a smoke grenade's cloud has depth and shots leave a hole in
+  it, and clouds vanish into a sandstorm.
+- Imulsion and the Lambent glow and light their surroundings in E-Day's yellow: the Lambent, the
+  stalks' living pods, and the Drudges' and Gunkers' imulsion shots.
+- HDR on HDR screens: EDR on macOS and HDR10 through Vulkan, with paper white, peak brightness and
+  highlights in the Video menu.
+- Temporal upscaling and frame generation: MetalFX on macOS and AMD FSR 3.1 on Windows and Linux.
+  When the game is drawn below your screen's resolution, temporal upscaling is now the default,
+  so the image is sharp instead of stretched.
+- Automatic render resolution follows your GPU's cores, in the launcher and in the game: a base M4
+  now draws at 1920x1080 instead of 1280x720.
+- Interface text stays sharp at 2560x1440 and 3840x2160.
+- The new Sera Collection HUD replaces the in-game HUD: weapon block, a reticle for every weapon,
+  action prompts, the down state, markers and names over the world, objectives, notices,
+  scoreboards, Horde's and Beast's boards and cards, the end of round and progression cards,
+  Arcade's multiplier and the spectating bar. Each element can be switched between Modern and
+  Original in Options, HUD.
+- In Capture the Leader and Wingman, teammates' names show on the Sera Collection's paper tabs.
+- Marking an enemy (L3 while aiming, or Ctrl or Q) shows a Sera Collection diamond over it with
+  the name of who marked it.
+- The Mortar, set down, shows where its shells will fall: a trail over their flight, bounces
+  included, and a ring on the ground where the bomblets land. Its reticle is a charge and range
+  gauge beside the centre, with the range in red when the shot would hit a roof.
+- The Video menu is organised in tabs, and the controls and Local co-op menus follow the Sera
+  Collection's look, with a side panel that explains each setting.
+- The Gnasher and the Boltok reload one round at a time, as in Gears of War: E-Day: pull the
+  trigger to stop the reload and fire with the rounds already in. A good or perfect active reload
+  still fills the whole magazine, and the Gnasher holds 6 shells instead of 8.
+- DualSense controllers light up and react: light bar, adaptive triggers and haptics. Xbox
+  controllers' impulse triggers rumble too. Both can be set in the controls menu.
+- Co-op: continuing the campaign from a checkpoint now brings every member into the game as their
+  character, instead of leaving them waiting to join.
+- Hammer Time unlocks from the awards you have already earned as well.
+- Fewer crashes when a level loads or the map changes.
+
 ## 0.6.15
 
 - Fenix Rising's and Forces of Nature's achievements that are earned in Horde and Beast can now be
