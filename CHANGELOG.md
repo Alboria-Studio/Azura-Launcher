@@ -6,6 +6,15 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.7.1
+
+- Ultra: distant buildings no longer look gritty or embossed. The image is sharpened once, and
+  not on distant scenery.
+- Ultra is no longer darker or warmer than Enhanced: it keeps the game's own tone curve, and the
+  smoke with volume never darkens the view more than the game's own smoke.
+- When the game stops on a loading screen, its log now says what the graphics thread is waiting
+  for. Send it with Report a problem to help find the cause.
+
 ## 0.7.0
 
 - Gears of War 3 begins its place in the Sera Collection: a new look for the game, a new HUD and
