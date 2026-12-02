@@ -1,0 +1,317 @@
+# Builds the player kits of the Azura runtime (Alboria-Studio/Azura, private) on macOS, Linux and
+# Windows and publishes them to Alboria's download host, where this repository's kit.toml pins them
+# and the Release workflow bundles them in the launchers:
+#
+#   https://updates.alboria.org/kits/<revision>/azura-kit-<platform>.tar.gz
+#   https://updates.alboria.org/kits/versions/<version>.toml
+#
+# It runs here, in a public repository, because GitHub-hosted runners are free for public
+# repositories: a release never waits for the private repository's Actions minutes. Pin kit calls it
+# (alboria-notes:release-kits.md); it is not started on its own.
+#
+# <revision> is the kit's own (kit.json, the short commit of Azura the kit was built from): the
+# Check job takes the commit Azura's main points at once, and every platform builds that same
+# commit. <version> is the kit version (kit.json's `version`): the launcher release the kit is for
+# (the launcher_version input) for its first kit, and that release with the attempt for each later
+# one (0.6.14, then 0.6.14-2, 0.6.14-3...). The version's .toml holds the lines of kit.toml
+# (version, revision and each archive's SHA-256), and the Azura commit gets the tag
+# kit-<version>. Nothing published is ever replaced: a revision that is already there fails before
+# anything is built.
+#
+# The kits are proprietary but not secret: every published launcher already carries one. The
+# runtime's source is: this repository's logs are public, so the build writes its output to a file
+# that is never uploaded, and only its error lines are printed when it fails.
+#
+# Secrets: AZURA_RELEASE_TOKEN, a fine-grained token with Contents: read and write on
+# Alboria-Studio/Azura (to clone it and tag the kit's commit); R2_ACCESS_KEY_ID and
+# R2_SECRET_ACCESS_KEY, an R2 API token with Object Read & Write on the bucket azura-updates only.
+# The Linux job runs in the toolchain image ghcr.io/alboria-studio/azura-toolchain, which must be
+# public (it holds only public tools: Ubuntu 22.04, LLVM 20, CMake, the Vulkan SDK).
+
+name: Publish kit
+
+on:
+  workflow_call:
+    inputs:
+      launcher_version:
+        description: Launcher release the kit is for (such as 0.7.3); the attempt is added when it already has a kit
+        required: true
+        type: string
+    outputs:
+      kit_version:
+        description: The kit version published (the launcher version, with the attempt for a later kit)
+        value: ${{ jobs.check.outputs.kit_version }}
+    secrets:
+      AZURA_RELEASE_TOKEN:
+        required: true
+      R2_ACCESS_KEY_ID:
+        required: true
+      R2_SECRET_ACCESS_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  LAUNCHER_VERSION: ${{ inputs.launcher_version }}
+  DOWNLOADS_URL: https://updates.alboria.org
+  AZURA_REPOSITORY: Alboria-Studio/Azura
+  SDK_VERSION: 0.10.0
+  # The S3-compatible endpoint of the Cloudflare account that holds the bucket (not a secret).
+  R2_ENDPOINT: https://6055806f7858e57c2d2e0cf2ebd30105.r2.cloudflarestorage.com
+
+jobs:
+  # Before anything is built: the launcher version is well formed, Azura's main is fixed to one
+  # commit, that commit is not published yet, and the kit version is the release's first one not
+  # published (nor tagged) yet.
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    outputs:
+      kit_version: ${{ steps.check.outputs.kit_version }}
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - name: Check the revision and pick the kit version
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${LAUNCHER_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The launcher version must be such as 0.7.3, not '${LAUNCHER_VERSION}'." >&2
+            exit 1
+          fi
+          commit="$(gh api "repos/${AZURA_REPOSITORY}/commits/main" -q .sha)"
+          revision="${commit:0:7}"
+          published() { [[ "$(curl -s -o /dev/null -w '%{http_code}' -I "$1")" == 200 ]]; }
+          if published "${DOWNLOADS_URL}/kits/${revision}/azura-kit-mac-arm64.tar.gz"; then
+            echo "A kit of ${revision} is already published: kits are never replaced." >&2
+            exit 1
+          fi
+          # The release's first kit is its version alone; each later one adds its attempt, from 2.
+          kit_version="${LAUNCHER_VERSION}"
+          attempt=1
+          while published "${DOWNLOADS_URL}/kits/versions/${kit_version}.toml" ||
+                gh api "repos/${AZURA_REPOSITORY}/git/ref/tags/kit-${kit_version}" >/dev/null 2>&1; do
+            attempt=$((attempt + 1))
+            kit_version="${LAUNCHER_VERSION}-${attempt}"
+          done
+          echo "kit_version=${kit_version}" >> "${GITHUB_OUTPUT}"
+          echo "commit=${commit}" >> "${GITHUB_OUTPUT}"
+          echo "Kit ${kit_version} will be built from ${AZURA_REPOSITORY}@${revision}." | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  # Builds, checks and uploads one platform's kit (Azura's scripts/build-kit.sh), with no artifact.
+  kit:
+    name: ${{ matrix.platform }}
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [mac-arm64, linux-amd64, win-amd64]
+    # mac-arm64: GitHub's macOS machine, or our own Mac when GitHub has none to give:
+    # scripts/mac-runner.sh sets MAC_RUNNER for the run it rescues, only when started by hand.
+    # linux-amd64: in Ubuntu 22.04 with clang 20, as the SDK builds its own Linux releases: the kit's
+    # libraries then need no newer glibc than 2.35. In Azura's toolchain image
+    # (ci/linux-toolchain/Dockerfile there), so a Linux kit installs nothing while it builds. Public
+    # resolvers: on 2026-11-11 the container could not resolve hosts with the runner's own DNS.
+    # win-amd64: with the image's LLVM clang and Visual Studio (Microsoft's headers and libraries),
+    # as players build with the Build Tools; the scripts run in Git Bash. Pinned to Visual Studio
+    # 2022 (MSVC 14.44): the kit's objects are linked on the player's machine with the player's
+    # Microsoft libraries, which must be at least as new as the compiler that built them.
+    runs-on: ${{ matrix.platform == 'mac-arm64' && (vars.MAC_RUNNER || 'macos-latest') || matrix.platform == 'win-amd64' && 'windows-2022' || 'ubuntu-latest' }}
+    container:
+      image: ${{ matrix.platform == 'linux-amd64' && 'ghcr.io/alboria-studio/azura-toolchain:jammy-2' || '' }}
+      options: ${{ matrix.platform == 'linux-amd64' && '--dns 1.1.1.1 --dns 8.8.8.8' || '' }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    defaults:
+      run:
+        shell: bash
+        working-directory: azura
+
+    steps:
+      - name: Install the toolchain (macOS)
+        if: startsWith(matrix.platform, 'mac-')
+        working-directory: .
+        run: brew install cmake ninja
+
+      # Ninja comes from Chocolatey. The SDK's third-party trees have paths longer than Windows'
+      # default limit, and the patches only apply to files checked out with the line endings they
+      # were made from (Git for Windows turns them into CRLF).
+      - name: Install the toolchain (Windows)
+        if: startsWith(matrix.platform, 'win-')
+        working-directory: .
+        run: |
+          choco install ninja -y --no-progress
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+          clang++ --version
+
+      - name: Check out Azura
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.AZURA_REPOSITORY }}
+          ref: ${{ needs.check.outputs.commit }}
+          token: ${{ secrets.AZURA_RELEASE_TOKEN }}
+          path: azura
+          persist-credentials: false
+
+      # The SDK source at its release tag, with its submodules (third-party code it builds). It is
+      # cached as cloned, before any patch or build touches it, once per system: a cache made on
+      # macOS carries its ._ metadata files, which git on Linux reads as broken pack indexes.
+      - name: Restore the SDK source
+        id: sdk-source
+        uses: actions/cache/restore@v6
+        with:
+          path: azura/sdk/rexglue-${{ env.SDK_VERSION }}-src
+          key: rexglue-src-${{ env.SDK_VERSION }}-${{ runner.os }}-v2
+
+      - name: Get the SDK source
+        if: steps.sdk-source.outputs.cache-hit != 'true'
+        run: |
+          git clone --recursive --shallow-submodules --depth 1 --branch "v${SDK_VERSION}" \
+            https://github.com/rexglue/rexglue-sdk.git "sdk/rexglue-${SDK_VERSION}-src"
+
+      - name: Cache the SDK source
+        if: steps.sdk-source.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: azura/sdk/rexglue-${{ env.SDK_VERSION }}-src
+          key: rexglue-src-${{ env.SDK_VERSION }}-${{ runner.os }}-v2
+
+      # The patches apply to a clean tree, as the cache and the clone hold it.
+      - name: Clean the SDK source
+        run: |
+          git config --global --add safe.directory '*'
+          src="sdk/rexglue-${SDK_VERSION}-src"
+          git -C "${src}" reset -q --hard
+          git -C "${src}" clean -qfdx
+          git -C "${src}" submodule foreach --quiet --recursive 'git reset -q --hard && git clean -qfdx'
+          rm -f "${src}.patches.sha256"
+
+      # The prebuilt SDK of the release: the build scripts take the Vulkan headers from it.
+      - name: Get the prebuilt SDK
+        run: |
+          zip="rexglue-sdk-${SDK_VERSION}-${{ matrix.platform }}.zip"
+          curl -fsSL "https://github.com/rexglue/rexglue-sdk/releases/download/v${SDK_VERSION}/${zip}" -o "sdk/${zip}"
+          mkdir -p "sdk/rexglue-${SDK_VERSION}-${{ matrix.platform }}"
+          unzip -q -o "sdk/${zip}" -d "sdk/rexglue-${SDK_VERSION}-${{ matrix.platform }}"
+          rm "sdk/${zip}"
+          if [[ "${RUNNER_OS}" != Windows ]]; then
+            chmod +x "sdk/rexglue-${SDK_VERSION}-${{ matrix.platform }}/${{ matrix.platform }}/bin/rexglue"
+          fi
+
+      # The whole output goes to a file outside the logs: compiler warnings and errors quote the
+      # runtime's source. On failure only the lines that say what failed are printed.
+      - name: Build and check the kit
+        env:
+          CC: clang
+          CXX: clang++
+          KIT_VERSION: ${{ needs.check.outputs.kit_version }}
+        run: |
+          set -uo pipefail
+          # Beside the checkout, so the kit is not built from a modified tree.
+          log="../build-kit.log"
+          started=$(date +%s)
+          if scripts/build-kit.sh > "${log}" 2>&1; then
+            echo "Kit built and checked in $(( ($(date +%s) - started) / 60 )) min."
+            exit 0
+          fi
+          echo "The kit build failed after $(( ($(date +%s) - started) / 60 )) min. What failed (the full output stays private):" >&2
+          grep -aE '(^|[: ])(error|fatal error|FAILED|Error)[: ]|^==> |^CMake Error' "${log}" | tail -n 60 >&2 || true
+          exit 1
+
+      # The kit is proprietary and ships inside public launchers: it carries its own license and
+      # the notices of the third-party code in it. tar keeps the files' permissions (the code
+      # generator is an executable).
+      - name: Pack the kit
+        run: |
+          cp LICENSE THIRD_PARTY_NOTICES.md "runtime/out/kit/${{ matrix.platform }}/kit/"
+          tar -czf "azura-kit-${{ matrix.platform }}.tar.gz" -C "runtime/out/kit/${{ matrix.platform }}" kit
+
+      # Uploads the kit to https://updates.alboria.org/kits/<revision>/azura-kit-<platform>.tar.gz.
+      # A kit is never replaced, and one built from a modified checkout is never published.
+      - name: Publish the kit
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          archive="azura-kit-${{ matrix.platform }}.tar.gz"
+          kit_json="runtime/out/kit/${{ matrix.platform }}/kit/kit.json"
+          # Windows' python3 may be the Store's stub that only opens the Store: python first there.
+          read_revision='import json,sys; print(json.load(open(sys.argv[1]))["revision"])'
+          revision="$(python -c "${read_revision}" "${kit_json}" 2>/dev/null ||
+                      python3 -c "${read_revision}" "${kit_json}")"
+          if [[ "${revision}" == *-modified ]]; then
+            echo "The kit was built from a modified checkout (${revision}): not published." >&2
+            exit 1
+          fi
+          url="${DOWNLOADS_URL}/kits/${revision}/${archive}"
+          if [[ "$(curl -s -o /dev/null -w '%{http_code}' -I "${url}")" == 200 ]]; then
+            echo "${url} is already published: kits are never replaced." >&2
+            exit 1
+          fi
+          aws --endpoint-url "${R2_ENDPOINT}" s3 cp "${archive}" "s3://azura-updates/kits/${revision}/${archive}" --only-show-errors
+          echo "Published ${url}"
+
+  # Each kit job uploaded its own kit; this one checks the three are there, from the same revision
+  # and for this version, publishes the version's kit.toml lines and tags the Azura commit.
+  summary:
+    name: Summary
+    needs: [check, kit]
+    runs-on: ubuntu-latest
+    env:
+      KIT_VERSION: ${{ needs.check.outputs.kit_version }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+    steps:
+      - name: Check the kits and write their kit.toml lines
+        run: |
+          set -euo pipefail
+          revision="${COMMIT:0:7}"
+          {
+            echo "version = \"${KIT_VERSION}\""
+            echo "revision = \"${revision}\""
+            echo
+            echo "[sha256]"
+          } > kit-version.toml
+          for platform in mac-arm64 linux-amd64 win-amd64; do
+            archive="azura-kit-${platform}.tar.gz"
+            curl -fsSL --retry 3 -o "${archive}" "${DOWNLOADS_URL}/kits/${revision}/${archive}"
+            read -r inside_revision inside_version < <(tar -xzOf "${archive}" kit/kit.json |
+              python3 -c 'import json,sys; k = json.load(sys.stdin); print(k["revision"], k.get("version", "-"))')
+            if [[ "${inside_revision}" != "${revision}" || "${inside_version}" != "${KIT_VERSION}" ]]; then
+              echo "The ${platform} kit is ${inside_revision} for ${inside_version}, not ${revision} for ${KIT_VERSION}." >&2
+              exit 1
+            fi
+            echo "${platform} = \"$(sha256sum "${archive}" | cut -d ' ' -f 1)\"" >> kit-version.toml
+          done
+          {
+            echo "Kit ${KIT_VERSION} (${revision}), for kit.toml:"
+            echo
+            echo '```toml'
+            cat kit-version.toml
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          cat kit-version.toml
+
+      - name: Publish the version's kit.toml lines
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          aws --endpoint-url "${R2_ENDPOINT}" s3 cp kit-version.toml \
+            "s3://azura-updates/kits/versions/${KIT_VERSION}.toml" --content-type text/plain --only-show-errors
+          echo "Published ${DOWNLOADS_URL}/kits/versions/${KIT_VERSION}.toml"
+
+      # The tag names the Azura commit the version's kit was built from (a lightweight tag).
+      - name: Tag the Azura commit kit-${{ needs.check.outputs.kit_version }}
+        env:
+          GH_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${AZURA_REPOSITORY}/git/refs" -f "ref=refs/tags/kit-${KIT_VERSION}" -f "sha=${COMMIT}" >/dev/null
+          echo "Tagged ${AZURA_REPOSITORY}@${COMMIT} kit-${KIT_VERSION}"
