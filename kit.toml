@@ -8,10 +8,10 @@
 # against these hashes. `version` is the kit version: the launcher release the kit was built for,
 # with the attempt for a later kit of the same release (0.6.14-2); none for kits published before
 # kit versions existed.
-version = "0.7.1"
-revision = "1b32062"
+version = "0.7.2"
+revision = "24b4754"
 
 [sha256]
-mac-arm64 = "bef5b790404d5c320497d01707af7bb14989937f8b0162cc0e7b7292c4a37433"
-linux-amd64 = "bc90ce98f27c6969880de72d48d3eb24bc95757169d6b76d45b5394f6b749806"
-win-amd64 = "2bc845864daf8d1e71a8787e463158e61b164308b71dc1e13bd9467f1643ee56"
+mac-arm64 = "d6c2e233276bd770d321315f434500bc8cc90d20b9c88219d6a498e7511bc1ef"
+linux-amd64 = "22664e667a4de5683b70f8e36a989b94facc7ac615ecb8a754f9247debf9be42"
+win-amd64 = "52f1332b8d89c4a90f4bbbf11b2df52ff2450245c6bcab0c61b4001379d5039e"
