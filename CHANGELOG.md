@@ -6,6 +6,13 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.7.3
+
+- Possible fix for the loading screen that never ends on some Windows computers: the game no longer
+  asks Windows about its memory each time it follows one of its own objects, which slowed loads to
+  a crawl. If a load still stops, the log now names every function the game is waiting in; send it
+  with Report a problem.
+
 ## 0.7.2
 
 - When the game stays on a loading screen for more than a minute, its log now says where each of
