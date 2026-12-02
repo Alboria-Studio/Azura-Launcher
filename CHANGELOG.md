@@ -6,6 +6,12 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.7.2
+
+- When the game stays on a loading screen for more than a minute, its log now says where each of
+  the game's threads is waiting. Send it with Report a problem to help find the cause of the
+  loading screen that never ends on some Windows computers.
+
 ## 0.7.1
 
 - Ultra: distant buildings no longer look gritty or embossed. The image is sharpened once, and
