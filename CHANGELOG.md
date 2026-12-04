@@ -6,6 +6,25 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.7.4
+
+- Ultrawide screens: the game fills 21:9 and 32:9 screens with a wider view (Aspect ratio in
+  Options, automatic by default). The HUD keeps its size, or stays in the 16:9 centre with
+  Centred HUD, and movies fill the bars beside them with a soft copy of the picture.
+- Windows and Linux: Enhanced and Ultra now show the modern effects (ambient occlusion,
+  reflections, tone and colour, antialiasing, sharpening, fog, water and clouds), which only
+  showed on macOS before.
+- Reflections follow each surface's gloss: polished marble, glass, water and metal reflect, while
+  wood, rock and cloth no longer shine like a wet floor.
+- Ultra: the fog with volume no longer shows faint copies of the scene beside it, and the glow of
+  smoke no longer comes and goes as the camera turns.
+- macOS: distant floors no longer flicker with temporal upscaling.
+- The end of round card shows the winning team's rounds won in modes without respawns, such as
+  Warzone and Execution, instead of 0.
+- Horde: fixed a load that could hang on Hotel, and the stray poisons plate before the first wave.
+- Settings are no longer damaged when two copies of the game start at the same time.
+- When the game crashes, it now closes with a crash report instead of freezing.
+
 ## 0.7.3
 
 - Possible fix for the loading screen that never ends on some Windows computers: the game no longer
