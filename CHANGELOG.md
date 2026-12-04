@@ -6,6 +6,15 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.7.5
+
+- Testers can get builds before they are released: an Alboria account marked as a tester sees a
+  Testing builds setting, and with it on the launcher also installs test builds.
+- Windows: closing the game no longer ends with an error, and Prepare shaders no longer reports a
+  failure after it finished.
+- Fixed a green tint over the picture on some graphics cards at a render resolution three times
+  the console's, such as 4K.
+
 ## 0.7.4
 
 - Ultrawide screens: the game fills 21:9 and 32:9 screens with a wider view (Aspect ratio in
