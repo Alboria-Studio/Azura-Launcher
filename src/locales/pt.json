@@ -463,7 +463,11 @@
     "playVerifyBy": "Sua conta Alboria não está verificada. Verifique seu e-mail antes de {date}, ou ela será apagada.",
     "overlayTitle": "Overlay da Alboria",
     "overlayHelp": "Seus amigos, convites e sala dentro do jogo. Abra com esta tecla ou, no controle, segurando Back e apertando RB.",
-    "overlayKey": "Tecla do overlay da Alboria"
+    "overlayKey": "Tecla do overlay da Alboria",
+    "testingTitle": "Versões de teste",
+    "testingHelp": "Receba a próxima versão antes do lançamento para testá-la. Ela pode ter bugs, e online você só joga com quem tem a mesma versão.",
+    "testingOff": "Desativadas",
+    "testingOn": "Ativadas"
   },
   "accountErrors": {
     "no_link": "Nenhum navegador está esperando com esse código. Confira ou peça outro no site.",
@@ -569,6 +573,7 @@
     "roomGone": "Essa sala não está mais aberta",
     "teamFull": "Não há vaga na equipe do seu amigo",
     "matchStarting": "A partida está começando, tente de novo em instantes",
+    "wrongBuild": "Você está em uma versão diferente da deste jogador: versões de teste só jogam com a mesma versão",
     "requestToast": "{name} enviou um pedido de amizade",
     "failed": "O Alboria não respondeu. Tente de novo.",
     "reason": {

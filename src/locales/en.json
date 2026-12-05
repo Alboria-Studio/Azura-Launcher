@@ -463,7 +463,11 @@
     "playVerifyBy": "Your Alboria account is not verified. Verify your email before {date}, or it will be deleted.",
     "overlayTitle": "Alboria overlay",
     "overlayHelp": "Your friends, invitations and room inside the game. Open it with this key, or on a controller by holding Back and pressing RB.",
-    "overlayKey": "Key of the Alboria overlay"
+    "overlayKey": "Key of the Alboria overlay",
+    "testingTitle": "Testing builds",
+    "testingHelp": "Get the next version before its release to try it out. It can have bugs, and online you only play with players on the same build.",
+    "testingOff": "Off",
+    "testingOn": "On"
   },
   "accountErrors": {
     "no_link": "No browser is waiting with that code. Check it or get another one on the website.",
@@ -569,6 +573,7 @@
     "roomGone": "That room is no longer open",
     "teamFull": "Your friend's team has no place left",
     "matchStarting": "The match is starting, try again in a moment",
+    "wrongBuild": "You're on a different build from this player: test builds only play with the same build",
     "requestToast": "{name} sent you a friend request",
     "failed": "Alboria did not answer. Try again.",
     "reason": {

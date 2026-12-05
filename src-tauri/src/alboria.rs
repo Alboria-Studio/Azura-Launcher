@@ -305,7 +305,8 @@ impl AlboriaError {
 
 /// Who the player is once signed in (`gamertag`, `tag`), and whether the account's email is
 /// verified: an account made while the service sent no codes is not, and must be by `verify_by`
-/// (an ISO time) once codes are back, or it is deleted.
+/// (an ISO time) once codes are back, or it is deleted. `tester`: whether the account may take the
+/// next release's test builds (`update_channel.rs`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
@@ -313,6 +314,7 @@ pub struct Session {
     pub tag: u64,
     pub email_verified: bool,
     pub verify_by: Option<String>,
+    pub tester: bool,
 }
 
 /// A code on its way (`/v1/account/code`); or, while the service sends no codes, that none is
@@ -673,14 +675,24 @@ fn code_sent(answer: &Value) -> CodeSent {
 }
 
 /// Who the player is, from an answer that signed in. A server from before unverified accounts says
-/// nothing about the email: it is verified.
+/// nothing about the email: it is verified. One from before testers says nothing about the flag:
+/// the account is not a tester.
 fn session_from(answer: &Value) -> Session {
     Session {
         gamertag: answer.get("gamertag").and_then(Value::as_str).unwrap_or_default().to_string(),
         tag: answer.get("tag").and_then(Value::as_u64).unwrap_or_default(),
         email_verified: answer.get("email_verified").and_then(Value::as_bool).unwrap_or(true),
         verify_by: answer.get("verify_by").and_then(Value::as_str).map(str::to_string),
+        tester: tester_in(answer).unwrap_or(false),
     }
+}
+
+/// The account's tester flag (`tester`) in an answer of the service, `None` when the answer does
+/// not carry it. The sign-in answers take a missing flag as false (`session_from`); the account's
+/// own answer (`/v1/account`) leaves the stored flag alone when it lacks one, so that only an
+/// answer that carries the flag can change it.
+pub fn tester_in(answer: &Value) -> Option<bool> {
+    answer.get("tester").and_then(Value::as_bool)
 }
 
 /// `code_sent` for the account's own code requests (email and deletion).
@@ -767,6 +779,18 @@ mod tests {
         let older = session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500 }));
         assert!(older.email_verified);
         assert_eq!(older.verify_by, None);
+    }
+
+    #[test]
+    fn reads_the_tester_flag_and_takes_a_missing_one_as_false() {
+        assert!(session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "tester": true })).tester);
+        assert!(!session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "tester": false })).tester);
+        // A server from before testers says nothing: not a tester.
+        assert!(!session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500 })).tester);
+        // The account's own answer says nothing either way when it lacks the flag, or has another type.
+        assert_eq!(tester_in(&json!({ "email": "a@b.c", "tester": true })), Some(true));
+        assert_eq!(tester_in(&json!({ "email": "a@b.c" })), None);
+        assert_eq!(tester_in(&json!({ "tester": "yes" })), None);
     }
 
     #[test]

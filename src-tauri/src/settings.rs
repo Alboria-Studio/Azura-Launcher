@@ -9,7 +9,8 @@
 //!   ever rewrites its own keys and keeps everything else, comments included.
 //! - `launcher.toml`: what only the launcher uses (interface language, chosen preset, which game
 //!   language was picked, how the Achievements section shows them, and the saves folder, which the runtime receives on the command line;
-//!   see `saves.rs`). The game language also reaches the runtime as `user_language`, and as
+//!   see `saves.rs`), and the update channel: the Testing builds setting and whether the signed-in
+//!   account is a tester (`update_channel.rs`). The game language also reaches the runtime as `user_language`, and as
 //!   `user_country`, the console's country, which the game weighs with the language to pick a
 //!   regional variant (Spanish from Spain, ESN, or Latin American, ESM).
 //!
@@ -216,6 +217,16 @@ pub struct Settings {
     /// [`OVERLAY_KEYS`].
     #[serde(default = "default_overlay_key")]
     pub overlay_key: String,
+    /// Testing builds: whether the player wants the next release's test builds
+    /// (`update_channel.rs`). It counts only while `tester` is true.
+    #[serde(default)]
+    pub testing_builds: bool,
+    /// Whether the signed-in Alboria account has the tester flag, as the service last said.
+    /// Read-only here: `save` keeps the stored one, and only `set_tester` (from the service's
+    /// answers) changes it, so the interface may leave it out. It is kept in `launcher.toml` so the
+    /// update check at start, which runs before the launcher signs in, knows the channel.
+    #[serde(default)]
+    pub tester: bool,
 }
 
 fn default_overlay_key() -> String {
@@ -240,6 +251,8 @@ struct LauncherFile {
     saves_folder: Option<String>,
     minimize_while_playing: bool,
     account: Option<String>,
+    testing_builds: bool,
+    tester: bool,
 }
 
 impl Default for LauncherFile {
@@ -255,6 +268,8 @@ impl Default for LauncherFile {
             saves_folder: None,
             minimize_while_playing: true,
             account: None,
+            testing_builds: false,
+            tester: false,
         }
     }
 }
@@ -336,6 +351,26 @@ impl SettingsPaths {
         self.save_launcher_file(&file)
     }
 
+    /// Records whether the signed-in account has the tester flag (`tester` in the service's
+    /// answer). Only writes the file when the value changes.
+    pub fn set_tester(&self, tester: bool) -> Result<(), String> {
+        let mut file = self.load_launcher_file()?;
+        if file.tester == tester {
+            return Ok(());
+        }
+        file.tester = tester;
+        self.save_launcher_file(&file)
+    }
+
+    /// Whether this launcher takes test builds: Testing builds on, and an Alboria account with the
+    /// tester flag. A local account, or none, is never a tester.
+    pub fn testing_channel(&self) -> Result<bool, String> {
+        let file = self.load_launcher_file()?;
+        let alboria = file.account.as_deref() == Some(ACCOUNT_ALBORIA);
+        Ok(crate::update_channel::Channel::new(file.testing_builds, alboria && file.tester)
+            == crate::update_channel::Channel::Testing)
+    }
+
     /// Loads the settings; missing files and missing keys load as defaults.
     pub fn load(&self) -> Result<Settings, String> {
         let runtime_text = read_optional(&self.runtime_config).map_err(|e| e.to_string())?;
@@ -371,6 +406,8 @@ impl SettingsPaths {
             saves_folder,
             minimize_while_playing: launcher.minimize_while_playing,
             account: launcher.account,
+            testing_builds: launcher.testing_builds,
+            tester: launcher.tester,
             overlay_key: overlay_key(get_string(&runtime, KEY_OVERLAY_KEY).as_deref()).to_string(),
         })
     }
@@ -444,6 +481,10 @@ impl SettingsPaths {
         };
         write_atomically(&self.runtime_config, &runtime_out).map_err(|e| e.to_string())?;
 
+        let stored = self.load_launcher_file()?;
+        let account = settings.account.clone().filter(|account| account == ACCOUNT_ALBORIA || account == ACCOUNT_LOCAL);
+        // Leaving the Alboria account forgets its tester flag: the next account says its own.
+        let tester = stored.tester && account.as_deref() == Some(ACCOUNT_ALBORIA);
         let launcher = LauncherFile {
             resolution_auto: true,
             ui_language: settings.ui_language.clone(),
@@ -452,9 +493,11 @@ impl SettingsPaths {
             achievements_view: settings.achievements_view.clone(),
             seen_release_notes: settings.seen_release_notes.clone(),
             gpu: settings.gpu.clone(),
-            saves_folder: self.load_launcher_file()?.saves_folder,
+            saves_folder: stored.saves_folder,
             minimize_while_playing: settings.minimize_while_playing,
-            account: settings.account.clone().filter(|account| account == ACCOUNT_ALBORIA || account == ACCOUNT_LOCAL),
+            account,
+            testing_builds: settings.testing_builds,
+            tester,
         };
         self.save_launcher_file(&launcher)
     }
@@ -488,6 +531,8 @@ mod tests {
             minimize_while_playing: false,
             account: Some(ACCOUNT_ALBORIA.into()),
             overlay_key: "F2".into(),
+            testing_builds: true,
+            tester: false,
         }
     }
 
@@ -754,5 +799,71 @@ mod tests {
         let runtime = fs::read_to_string(dir.join(RUNTIME_CONFIG)).unwrap();
         assert!(runtime.contains("network_mode = \"system_link\""));
         assert_eq!(paths.load().unwrap().account, None);
+    }
+
+    #[test]
+    fn the_tester_flag_changes_only_through_set_tester() {
+        let dir = temp_folder("tester");
+        let paths = SettingsPaths::new(&dir);
+        let mut settings = sample_settings();
+        paths.save(&settings).unwrap();
+        assert!(!paths.load().unwrap().tester);
+
+        paths.set_tester(true).unwrap();
+        assert!(paths.load().unwrap().tester);
+        // The interface cannot set it, nor clear it, by saving.
+        settings.tester = false;
+        paths.save(&settings).unwrap();
+        assert!(paths.load().unwrap().tester);
+        paths.set_tester(false).unwrap();
+        settings.tester = true;
+        paths.save(&settings).unwrap();
+        assert!(!paths.load().unwrap().tester);
+    }
+
+    #[test]
+    fn leaving_the_alboria_account_forgets_the_tester_flag() {
+        let dir = temp_folder("tester-leave");
+        let paths = SettingsPaths::new(&dir);
+        let mut settings = sample_settings();
+        paths.save(&settings).unwrap();
+        paths.set_tester(true).unwrap();
+        settings.account = None;
+        paths.save(&settings).unwrap();
+        assert!(!paths.load().unwrap().tester);
+    }
+
+    #[test]
+    fn the_testing_channel_needs_the_setting_and_a_tester_account() {
+        let dir = temp_folder("testing-channel");
+        let paths = SettingsPaths::new(&dir);
+        // Nothing stored: the release channel, and Testing builds off.
+        assert!(!paths.testing_channel().unwrap());
+        assert!(!paths.load().unwrap().testing_builds);
+
+        let mut settings = sample_settings();
+        settings.testing_builds = true;
+        paths.save(&settings).unwrap();
+        assert!(!paths.testing_channel().unwrap(), "not a tester");
+        paths.set_tester(true).unwrap();
+        assert!(paths.testing_channel().unwrap());
+        settings.testing_builds = false;
+        paths.save(&settings).unwrap();
+        assert!(!paths.testing_channel().unwrap(), "Testing builds off");
+        // A local account is never on the testing channel.
+        settings.testing_builds = true;
+        settings.account = Some(ACCOUNT_LOCAL.into());
+        paths.save(&settings).unwrap();
+        assert!(!paths.testing_channel().unwrap());
+    }
+
+    #[test]
+    fn a_file_from_before_the_testing_channel_loads_on_the_release_channel() {
+        let dir = temp_folder("testing-old-file");
+        fs::write(dir.join(LAUNCHER_CONFIG), "ui_language = \"es\"\naccount = \"alboria\"\n").unwrap();
+        let paths = SettingsPaths::new(&dir);
+        let settings = paths.load().unwrap();
+        assert!(!settings.testing_builds && !settings.tester);
+        assert!(!paths.testing_channel().unwrap());
     }
 }

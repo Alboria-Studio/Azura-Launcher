@@ -463,7 +463,11 @@
     "playVerifyBy": "Alboria 계정이 인증되지 않았습니다. {date}까지 이메일을 인증하지 않으면 삭제됩니다.",
     "overlayTitle": "Alboria 오버레이",
     "overlayHelp": "게임 안에서 친구, 초대, 방을 확인합니다. 이 키로 열거나, 컨트롤러에서 Back을 누른 채 RB를 누르세요.",
-    "overlayKey": "Alboria 오버레이 키"
+    "overlayKey": "Alboria 오버레이 키",
+    "testingTitle": "테스트 빌드",
+    "testingHelp": "다음 버전을 출시 전에 받아 미리 해 볼 수 있습니다. 버그가 있을 수 있으며, 온라인에서는 같은 빌드의 플레이어와만 플레이합니다.",
+    "testingOff": "끄기",
+    "testingOn": "켜기"
   },
   "accountErrors": {
     "no_link": "그 코드로 기다리는 브라우저가 없습니다. 코드를 확인하거나 사이트에서 새 코드를 받으세요.",
@@ -569,6 +573,7 @@
     "roomGone": "그 방은 더 이상 열려 있지 않습니다",
     "teamFull": "친구의 팀에 빈자리가 없습니다",
     "matchStarting": "경기가 시작되는 중입니다. 잠시 후 다시 시도하세요",
+    "wrongBuild": "이 플레이어와 빌드가 다릅니다. 테스트 빌드는 같은 빌드끼리만 플레이할 수 있습니다",
     "requestToast": "{name}이(가) 친구 요청을 보냈습니다",
     "failed": "Alboria가 응답하지 않습니다. 다시 시도하세요.",
     "reason": {
