@@ -1,0 +1,281 @@
+# Publishes a test build of the coming release to the testing channel, for invited testers only
+# (alboria-notes:release-channels.md). Run it by hand on the release branch, release-<x.y.z>:
+#
+#   1. Version: checks the branch carries release x.y.z (tauri.conf.json, package.json and
+#      Cargo.toml agree) and that CHANGELOG.md has its section, the test build's notes;
+#   2. Next version: the launcher's version, x.y.z-test.N, one more than the highest test build of
+#      x.y.z already published (release-tools' next-test-version.yml); it fails when x.y.z is
+#      already released. Every test build gets a new N, whatever changed;
+#   3. Test kit: the kit of the Azura runtime's ref (by default its release-<x.y.z>), from
+#      release-tools' publish-kit.yml with kind test. When the ref's commit has no kit yet, it is
+#      built and published as x.y.z-test.M (the first free M: archives under kits/<revision>/,
+#      kits/versions/x.y.z-test.M.toml, the runtime's tag kit-x.y.z-test.M). When it already has one
+#      (a test build that changes only the launcher), that kit is reused, whatever its version
+#      (x.y.z-test.2, or x.y.z): launcher 0.7.5-test.3 may bundle kit 0.7.5-test.2;
+#   4. Launcher: builds and signs the three launchers with version x.y.z-test.N and that kit. The
+#      version is set only in each build machine's checkout (scripts/set-launcher-version.sh), and
+#      the kit is read from its published version file (scripts/fetch-kit.sh --version), so neither
+#      the branch's version nor its kit.toml changes;
+#   5. Kit record: the kit.toml of that kit (scripts/kit-record.sh: kit.toml's header and the kit
+#      version file's lines, what Pin kit would write), kept as an artifact;
+#   6. Publish: publishes them to the testing channel (release-tools' publish-launcher.yml): the
+#      files under launcher-v<x.y.z-test.N>/ with the kit record as its kit.toml, and the manifest
+#      launcher-updates/testing/latest.json. Nothing goes to the release channel, to latest/ or to
+#      the legacy GitHub release.
+#
+# Testers' launchers then offer it. When a test build passes, Pin kit with that test build
+# ("Test build" x.y.z-test.N) promotes the kit it recorded into the release: kit.toml pins it, and
+# the release x.y.z is built with it.
+#
+# A launcher that fails to build is left out, as in a release; re-running its failed job and the
+# Publish job adds it to the same test build.
+#
+# Secrets: AZURA_RELEASE_TOKEN (Contents: read and write on Alboria-Studio/Azura, to clone it and
+# tag the kit's commit), R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (Object Read & Write on the
+# bucket azura-updates), TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (the
+# update signing key, the same as releases'). The testing channel needs no RELEASES_TOKEN.
+
+name: Publish test build
+
+on:
+  workflow_dispatch:
+    inputs:
+      runtime_ref:
+        description: The Azura runtime's branch, tag or commit to build the test kit from; empty for release-<the launcher version>
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Test builds of the repository happen one after another: each one takes the next free N
+# (next-test-version.yml reads what is published, so two at once would take the same one).
+concurrency:
+  group: publish-test-build
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      runtime_ref: ${{ steps.version.outputs.runtime_ref }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Check the release branch
+        id: version
+        env:
+          RUNTIME_REF: ${{ inputs.runtime_ref }}
+          HAS_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          source scripts/release-common.sh
+          version="$(launcher_version)"
+          if ! is_release_version "${version}"; then
+            echo "The launcher version must be a release (x.y.z), not ${version}." >&2
+            exit 1
+          fi
+          if [[ "${GITHUB_REF_NAME}" != "release-${version}" ]]; then
+            echo "Run this on the release branch release-${version}, not ${GITHUB_REF_NAME}." >&2
+            exit 1
+          fi
+          # The test build's notes, checked before the kit is built.
+          release_notes "${version}" >/dev/null
+          if [[ "${HAS_TOKEN}" != true ]]; then
+            echo "The secret AZURA_RELEASE_TOKEN is not set." >&2
+            exit 1
+          fi
+          runtime_ref="${RUNTIME_REF:-release-${version}}"
+          {
+            echo "version=${version}"
+            echo "runtime_ref=${runtime_ref}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "A test build of ${version} with a kit of Alboria-Studio/Azura's ${runtime_ref}." | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  # The launchers' version, x.y.z-test.N; fails when x.y.z is already released.
+  next:
+    name: Next version
+    needs: version
+    uses: Alboria-Studio/release-tools/.github/workflows/next-test-version.yml@v1
+    with:
+      tools_ref: v1
+      launcher_version: ${{ needs.version.outputs.version }}
+      manifest_prefix: launcher-updates
+      files_prefix: launcher-v
+      r2_bucket: azura-updates
+      # The S3-compatible endpoint of the Cloudflare account that holds the bucket (not a secret).
+      r2_endpoint: https://6055806f7858e57c2d2e0cf2ebd30105.r2.cloudflarestorage.com
+    secrets:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
+  # The kit the launchers bundle (kit_version): built from the runtime's ref, or the ref's commit's
+  # published kit reused (reused true; publish-kit.yml then skips its build and summary jobs). After
+  # the next version, so a released x.y.z stops before a kit is built.
+  kit:
+    name: Test kit
+    needs: [version, next]
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-kit.yml@v1
+    with:
+      tools_ref: v1
+      runtime_repository: Alboria-Studio/Azura
+      ref: ${{ needs.version.outputs.runtime_ref }}
+      launcher_version: ${{ needs.version.outputs.version }}
+      kind: test
+      archive_prefix: azura-kit
+      linux_toolchain_image: ghcr.io/alboria-studio/azura-toolchain:jammy-2
+      sdk_version: 0.10.0
+      # GitHub's macOS machine, or our own Mac when GitHub has none to give (scripts/mac-runner.sh).
+      mac_runner: ${{ vars.MAC_RUNNER || 'macos-latest' }}
+      r2_bucket: azura-updates
+      # The S3-compatible endpoint of the Cloudflare account that holds the bucket (not a secret).
+      r2_endpoint: https://6055806f7858e57c2d2e0cf2ebd30105.r2.cloudflarestorage.com
+    secrets:
+      RUNTIME_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
+  # The conditions are explicit because a reused kit skips publish-kit.yml's inner jobs: a job that
+  # needs the kit then runs on its outputs, not on how its jobs ended. !cancelled() and !failure()
+  # let it run past those skipped jobs but never after a cancelled run or a failed job upstream
+  # (failure() is true when any job it needs, directly or not, failed); the outputs check that the
+  # kit and the version were really given.
+  launcher:
+    name: Launcher ${{ matrix.platform }}
+    needs: [next, kit]
+    if: >-
+      !cancelled() && !failure() &&
+      needs.next.outputs.version != '' && needs.kit.outputs.kit_version != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # GitHub's macOS machine, or our own Mac when GitHub has none to give (scripts/mac-runner.sh).
+          - platform: mac-arm64
+            runner: ${{ vars.MAC_RUNNER || 'macos-latest' }}
+          # Ubuntu 22.04, as the Linux kit is built: the AppImage then needs no newer glibc than 2.35.
+          - platform: linux-amd64
+            runner: ubuntu-22.04
+          # The NSIS installer, built and signed for the updater on Windows itself.
+          - platform: win-amd64
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    env:
+      TEST_VERSION: ${{ needs.next.outputs.version }}
+      KIT_VERSION: ${{ needs.kit.outputs.kit_version }}
+    defaults:
+      run:
+        # Git Bash on Windows, so the release scripts run there as elsewhere.
+        shell: bash
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install the Linux libraries Tauri needs
+        if: startsWith(matrix.platform, 'linux-')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev build-essential file libfuse2 libudev-dev
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      # The kit just published or reused, from its version file; kit.toml stays as the branch has it.
+      - name: Get the kit ${{ needs.kit.outputs.kit_version }}
+        run: scripts/fetch-kit.sh "${{ matrix.platform }}" --version "${KIT_VERSION}"
+
+      # Before the version is set: npm ci installs exactly what package-lock.json says.
+      - name: Install the launcher's packages
+        run: npm ci
+
+      # Only in this checkout, which is never pushed.
+      - name: Set the version ${{ needs.next.outputs.version }}
+        run: scripts/set-launcher-version.sh "${TEST_VERSION}"
+
+      # The key reaches the build through the environment only; Tauri reads it and never prints it.
+      - name: Build the test build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: scripts/release-launcher.sh
+
+      # dist/<x.y.z-test.N>/ with the platform's files and its manifest entry.
+      - name: Keep the test build
+        uses: actions/upload-artifact@v7
+        with:
+          name: launcher-${{ matrix.platform }}
+          path: dist/
+          retention-days: 7
+
+  # The kit record published beside the launchers. One job writes it from the kit version file,
+  # which is never replaced once published, so it is the same file the launcher jobs read their
+  # kit from. It travels to the Publish job as the artifact kit-toml (publish-launcher.yml's
+  # kit_toml_artifact), whose name must not match the launchers' artifact pattern (launcher-*):
+  # the record is downloaded apart, never among the version's files.
+  record:
+    name: Kit record
+    needs: kit
+    if: ${{ !cancelled() && !failure() && needs.kit.outputs.kit_version != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Write the kit record of ${{ needs.kit.outputs.kit_version }}
+        env:
+          KIT_VERSION: ${{ needs.kit.outputs.kit_version }}
+        run: |
+          set -euo pipefail
+          scripts/kit-record.sh "${KIT_VERSION}" kit-record/kit.toml
+          cat kit-record/kit.toml
+
+      - name: Keep the kit record
+        uses: actions/upload-artifact@v7
+        with:
+          name: kit-toml
+          path: kit-record/kit.toml
+          retention-days: 7
+
+  # Publishes the platforms that built, even when another one failed (with none, it fails), to the
+  # testing channel only: the version x.y.z-test.N says so. Not !failure() here: a launcher that
+  # failed must not stop the others from being published, so the jobs before it are checked one
+  # by one instead: the version, and a kit that was built (the kit call succeeded) or reused (its
+  # build jobs were skipped, whatever result GitHub then gives the call).
+  publish:
+    name: Publish
+    needs: [next, kit, record, launcher]
+    if: >-
+      !cancelled() && needs.next.result == 'success' &&
+      (needs.kit.result == 'success' || needs.kit.outputs.reused == 'true') &&
+      needs.kit.outputs.kit_version != '' && needs.record.result == 'success' &&
+      needs.launcher.result != 'skipped'
+
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@v1
+    with:
+      tools_ref: v1
+      version: ${{ needs.next.outputs.version }}
+      manifest_prefix: launcher-updates
+      files_prefix: launcher-v
+      # The kit record, the Kit record job's artifact.
+      kit_toml_artifact: kit-toml
+      r2_bucket: azura-updates
+      # The S3-compatible endpoint of the Cloudflare account that holds the bucket (not a secret).
+      r2_endpoint: https://6055806f7858e57c2d2e0cf2ebd30105.r2.cloudflarestorage.com
+    secrets:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
