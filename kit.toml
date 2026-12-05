@@ -8,10 +8,10 @@
 # the kit version: the launcher release the kit was built for, with the attempt for a later kit of
 # the same release (0.6.14-2), or a test build's kit promoted into the release (0.7.5-test.3,
 # "Publish test build"); none for kits published before kit versions existed.
-version = "0.7.5-test.1"
-revision = "858383a"
+version = "0.7.5-test.2"
+revision = "af7da8b"
 
 [sha256]
-mac-arm64 = "b990b883bd030afbdb7d1130913cc39826e4dd8a8f9c04062446c76fe403c70a"
-linux-amd64 = "da532cf4b802d0518e21560effec4140de0bf2850356940ad658525b3b9e0dd7"
-win-amd64 = "0bd6520d6d1ac17f17c0269f4683f1f47c6a06fe2bcd5b048d397555d3fedc20"
+mac-arm64 = "e01846f44be84fa188bdc86c758859ee0fe05b5a466fd996811000ae798f4e93"
+linux-amd64 = "7c63d69c1f492da2be1639921418015524368a9aec90bcce00353415c02236f9"
+win-amd64 = "10657b87ad18dc6a76a7369345ea51f1108d1d69ba9fe8696a0829986fa48a0f"
