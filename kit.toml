@@ -1,17 +1,17 @@
 # The player kit every launcher release bundles: what the launcher needs to build the game on a
-# player's machine (the runtime's compiled code and the commands to link it). It is proprietary
-# and lives in the private Azura runtime repository, whose "Publish kit" workflow builds it for a
-# launcher version and uploads it to https://updates.alboria.org/kits/<revision>/azura-kit-<platform>.tar.gz,
-# with these lines at https://updates.alboria.org/kits/versions/<version>.toml. This repository's
-# "Pin kit" workflow, run on a release branch, asks for the kit and writes them here
-# (alboria-notes:release-kits.md). scripts/fetch-kit.sh downloads the pinned kit and checks it
-# against these hashes. `version` is the kit version: the launcher release the kit was built for,
-# with the attempt for a later kit of the same release (0.6.14-2); none for kits published before
-# kit versions existed.
-version = "0.7.4"
-revision = "bef3136"
+# player's machine (the runtime's compiled code and the commands to link it). It is proprietary,
+# built from the private Azura runtime repository and published to
+# https://updates.alboria.org/kits/<revision>/azura-kit-<platform>.tar.gz, with these lines at
+# https://updates.alboria.org/kits/versions/<version>.toml. This repository's "Pin kit" workflow,
+# run on a release branch, writes them here (alboria-notes:release-kits.md), and
+# scripts/fetch-kit.sh downloads the pinned kit and checks it against these hashes. `version` is
+# the kit version: the launcher release the kit was built for, with the attempt for a later kit of
+# the same release (0.6.14-2), or a test build's kit promoted into the release (0.7.5-test.3,
+# "Publish test build"); none for kits published before kit versions existed.
+version = "0.7.5-test.2"
+revision = "af7da8b"
 
 [sha256]
-mac-arm64 = "456bfb76d95d39f61f0ee86f1acb3fab8f8da45a009d82371cccc07a578862f8"
-linux-amd64 = "160b880dc58542641ede67adeca6b88cf862fc2f001ad0513bee4378ed9b6903"
-win-amd64 = "c9f6e110599a302af3f1dd6c397c5ab4de2dcccbd6bbdf3b362bc57d428e6728"
+mac-arm64 = "e01846f44be84fa188bdc86c758859ee0fe05b5a466fd996811000ae798f4e93"
+linux-amd64 = "7c63d69c1f492da2be1639921418015524368a9aec90bcce00353415c02236f9"
+win-amd64 = "10657b87ad18dc6a76a7369345ea51f1108d1d69ba9fe8696a0829986fa48a0f"

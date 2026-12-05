@@ -1,42 +1,72 @@
-# Shared by release-launcher.sh and publish-launcher.sh (sourced, not run): where releases are
-# published and the launcher's version.
+# shellcheck shell=bash
+# Shared by the release scripts (sourced, not run): the launcher's version, its notes, and where a
+# version's files are downloaded from.
 #
-# Releases are served from Alboria's own download host: the Cloudflare R2 bucket azura-updates,
-# public only through the custom domain updates.alboria.org. Each version's files go under
-# launcher-v<version>/, the newest installers also under latest/ with fixed names (the website's
-# download links), and the updater's latest.json under launcher-updates/. The updater endpoint in
-# src-tauri/tauri.conf.json points at that latest.json; change both together.
+# Publishing is not done here: the Release and Publish test build workflows hand the launchers
+# these scripts build to Alboria-Studio/release-tools, which publishes them to Alboria's download
+# host, updates.alboria.org (the Cloudflare R2 bucket azura-updates, public only through that
+# domain), with Azura's paths:
+#   launcher-v<version>/                    each version's files (releases and test builds alike)
+#   latest/                                 the newest release's installers with fixed names
+#   launcher-updates/latest.json            the release channel's manifest
+#   launcher-updates/testing/latest.json    the testing channel's manifest
+# The updater endpoint in src-tauri/tauri.conf.json points at the release manifest; the workflows
+# name the same paths when they call release-tools, so change them together.
 #
-# Launchers older than 0.6.9 read latest.json from the GitHub repository Alboria-Studio/azura-releases
-# (they ask for it at its former address, Carolux97/azura-releases, which GitHub redirects), which
-# keeps only that file (no downloads), pointing at updates.alboria.org.
+# Versions: a release is x.y.z; a test build of the coming release x.y.z is x.y.z-test.N, and shows
+# that release's CHANGELOG section as its notes. The branch always carries x.y.z: a test build's
+# version is set only in the checkout it is built from (scripts/set-launcher-version.sh).
+#
+# Written for bash 3.2 and later (macOS' own bash, the runners' bash 5 and Git Bash on Windows).
 
-readonly DOWNLOADS_URL="https://updates.alboria.org"
-readonly R2_BUCKET="azura-updates"
-# The S3-compatible endpoint of the Cloudflare account that holds the bucket (the account ID is not
-# a secret). Uploads need AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY: an R2 API token that can only
-# write to this bucket.
-readonly R2_ENDPOINT="https://6055806f7858e57c2d2e0cf2ebd30105.r2.cloudflarestorage.com"
+# The repository's root, unless the script that sources this file has set it already. On Windows
+# (Git Bash) as a Windows path (pwd -W), which Node reads; elsewhere pwd answers.
+: "${ROOT:=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })}"
 
-# The GitHub repository whose release "launcher-updates" still holds latest.json for launchers
-# older than 0.6.9, and the folder (on R2) and release (on GitHub) of the updater's latest.json.
-readonly LEGACY_RELEASES_REPO="Alboria-Studio/azura-releases"
-readonly UPDATES_TAG="launcher-updates"
+# The download host. AZURA_DOWNLOADS_URL points the scripts at another one (a local server in the
+# tests); releases always use updates.alboria.org.
+readonly DOWNLOADS_URL="${AZURA_DOWNLOADS_URL:-https://updates.alboria.org}"
+# A version's files are under <FILES_PREFIX><version>/, release-tools' files_prefix.
+readonly FILES_PREFIX="launcher-v"
+
+readonly RELEASE_VERSION_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+$'
+readonly TEST_VERSION_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+-test\.[1-9][0-9]*$'
+
+# Succeeds for a release version (x.y.z).
+is_release_version() {
+  [[ "$1" =~ ${RELEASE_VERSION_PATTERN} ]]
+}
+
+# Succeeds for a test build version (x.y.z-test.N, N from 1).
+is_test_version() {
+  [[ "$1" =~ ${TEST_VERSION_PATTERN} ]]
+}
+
+# Prints the release a version belongs to: 0.7.5 for 0.7.5 and for 0.7.5-test.3.
+release_of() {
+  printf '%s' "${1%%-*}"
+}
 
 # Prints a JSON field of a file with Node, which the launcher already requires.
 json_field() {
   node -e 'process.stdout.write(String(require(process.argv[1])[process.argv[2]]))' "$1" "$2"
 }
 
-# Prints the launcher's version after checking tauri.conf.json, package.json and Cargo.toml agree.
+# Prints the launcher's version after checking that tauri.conf.json, package.json and Cargo.toml
+# agree and that it is a release (x.y.z) or a test build (x.y.z-test.N).
 launcher_version() {
-  local launcher="${ROOT}"
   local version package_version cargo_version
-  version="$(json_field "${launcher}/src-tauri/tauri.conf.json" version)"
-  package_version="$(json_field "${launcher}/package.json" version)"
-  cargo_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "${launcher}/src-tauri/Cargo.toml" | head -n 1)"
+  version="$(json_field "${ROOT}/src-tauri/tauri.conf.json" version)"
+  package_version="$(json_field "${ROOT}/package.json" version)"
+  # The first `version = "..."` line, [package]'s; whatever follows its closing quote (a CR, in a
+  # checkout with Windows line endings) is not part of it.
+  cargo_version="$(sed -n 's/^version = "\([^"]*\)".*$/\1/p' "${ROOT}/src-tauri/Cargo.toml" | head -n 1)"
   if [[ "${version}" != "${package_version}" || "${version}" != "${cargo_version}" ]]; then
     echo "Versions differ: tauri.conf.json ${version}, package.json ${package_version}, Cargo.toml ${cargo_version}. Bump all three to the same version." >&2
+    return 1
+  fi
+  if ! is_release_version "${version}" && ! is_test_version "${version}"; then
+    echo "The launcher version must be x.y.z (or x.y.z-test.N in a test build), not '${version}'." >&2
     return 1
   fi
   printf '%s' "${version}"
@@ -44,86 +74,25 @@ launcher_version() {
 
 # Prints the list items of a version's section of CHANGELOG.md, as the launcher shows them
 # (src-tauri/src/release_notes.rs reads the same file); fails when the section is missing or empty.
+# A test build shows its release's section (## 0.7.5 for 0.7.5-test.3): the changelog has no
+# section per test build.
 release_notes() {
-  local notes
-  notes="$(awk -v heading="## $1" '
+  local version notes
+  version="$(release_of "$1")"
+  notes="$(awk -v heading="## ${version}" '
     $0 == heading { inside = 1; next }
     inside && /^## / { exit }
     inside && /^- / { print; next }
     inside && /^  [^ ]/ { sub(/^ +/, "  "); print }
   ' "${ROOT}/CHANGELOG.md")"
   if [[ -z "${notes}" ]]; then
-    echo "CHANGELOG.md has no notes for version $1: add its section first." >&2
+    echo "CHANGELOG.md has no notes for version ${version}: add its section first." >&2
     return 1
   fi
   printf '%s\n' "${notes}"
 }
 
-# The release tag of a version.
-release_tag() {
-  printf 'launcher-v%s' "$1"
-}
-
-# Where a release's files are downloaded from.
-release_download_url() {
-  printf '%s/%s' "${DOWNLOADS_URL}" "$1"
-}
-
-# Prints the version of the published latest.json, or nothing when none is published yet; fails
-# when the download host cannot be reached, so a network error never passes for a new version.
-published_version() {
-  local manifest http_status version
-  manifest="$(mktemp)"
-  http_status="$(curl -sS -o "${manifest}" -w '%{http_code}' "${DOWNLOADS_URL}/${UPDATES_TAG}/latest.json")" || {
-    rm -f "${manifest}"
-    return 1
-  }
-  case "${http_status}" in
-    200)
-      version="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version))' "${manifest}")" || {
-        rm -f "${manifest}"
-        return 1
-      }
-      ;;
-    404) version="" ;;
-    *)
-      rm -f "${manifest}"
-      echo "Cannot read ${DOWNLOADS_URL}/${UPDATES_TAG}/latest.json (HTTP ${http_status})." >&2
-      return 1
-      ;;
-  esac
-  rm -f "${manifest}"
-  printf '%s' "${version}"
-}
-
-# Succeeds when a version is the one published (versions only go forward, so an older one is never
-# published again).
-release_exists() {
-  local published
-  published="$(published_version)" || exit 1
-  [[ "${published}" == "$1" ]]
-}
-
-# Runs the AWS CLI against the R2 bucket's endpoint (R2 has no regions; "auto" stands for one).
-# A call that fails runs again, up to R2_ATTEMPTS times in all, waiting R2_RETRY_WAIT seconds more
-# each time: R2 sometimes does not answer a large upload in time
-# (AWS_ERROR_HTTP_RESPONSE_FIRST_BYTE_TIMEOUT), and every call made here (an upload over the same
-# name, or a read) can be repeated safely. The CLI also retries the requests it can retry itself
-# (AWS_RETRY_MODE and AWS_MAX_ATTEMPTS).
-R2_ATTEMPTS="${R2_ATTEMPTS:-4}"
-R2_RETRY_WAIT="${R2_RETRY_WAIT:-15}"
-r2() {
-  local attempt
-  for ((attempt = 1; attempt <= R2_ATTEMPTS; attempt++)); do
-    if AWS_DEFAULT_REGION=auto AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=5 \
-      aws --endpoint-url "${R2_ENDPOINT}" "$@"; then
-      return 0
-    fi
-    if ((attempt < R2_ATTEMPTS)); then
-      echo "R2: attempt ${attempt} of ${R2_ATTEMPTS} failed; trying again in $((attempt * R2_RETRY_WAIT)) s" >&2
-      sleep "$((attempt * R2_RETRY_WAIT))"
-    fi
-  done
-  echo "R2: all ${R2_ATTEMPTS} attempts failed" >&2
-  return 1
+# Where a version's files are downloaded from (the base of the URLs in its manifest entries).
+version_download_url() {
+  printf '%s/%s%s' "${DOWNLOADS_URL}" "${FILES_PREFIX}" "$1"
 }

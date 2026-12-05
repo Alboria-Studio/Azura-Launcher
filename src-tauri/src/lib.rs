@@ -22,6 +22,7 @@ mod saves;
 mod settings;
 mod system;
 mod toolchain;
+mod update_channel;
 mod updater;
 mod versions;
 
@@ -318,9 +319,23 @@ async fn launch_game(
     join_code: Option<String>,
     offline: Option<bool>,
 ) -> Result<(), LaunchError> {
-    let args = launch_args(join_code.as_deref(), offline.unwrap_or(false))?;
+    let mut args = launch_args(join_code.as_deref(), offline.unwrap_or(false))?;
+    args.extend(client_arg(env!("CARGO_PKG_VERSION")));
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     play(app, &process, &args)
+}
+
+/// The `client` string the game sends to Alboria (`alboria_client`), from this launcher's own
+/// version (`azura/0.7.5`, or `azura/0.7.5-test.2` for a test build). The service requires the
+/// latest release by it and puts a test build only with the same build (alboria-notes:
+/// release-channels.md). The command line wins over the kit's `azura.toml`, whose stamp drops
+/// anything after the first dash, so a promoted kit reports the launcher that carries it.
+///
+/// The development launcher passes none: it runs a runtime built from a local checkout, not the
+/// kit of its own version, so its version would say nothing true about that runtime; the game keeps
+/// what its own settings say, as before.
+fn client_arg(launcher_version: &str) -> Option<String> {
+    (!cfg!(feature = "dev")).then(|| format!("--alboria_client=azura/{launcher_version}"))
 }
 
 /// The game's arguments for Play: the room to join, if any, and with `offline` (a newer launcher
@@ -826,7 +841,18 @@ async fn alboria_sign_in(
     gamertag: String,
 ) -> Result<Session, AlboriaError> {
     let identity = alboria_identity(&app)?;
-    alboria.sign_in(&identity, gamertag.trim()).await
+    let session = alboria.sign_in(&identity, gamertag.trim()).await?;
+    remember_tester(&app, session.tester);
+    Ok(session)
+}
+
+/// Keeps the account's tester flag in `launcher.toml`, where the update check reads it
+/// (`SettingsPaths::testing_channel`). A failure only costs the testing channel until the next
+/// sign-in, so it is logged and the request still succeeds.
+fn remember_tester(app: &tauri::AppHandle, tester: bool) {
+    if let Err(error) = settings_paths(app).and_then(|paths| paths.set_tester(tester)) {
+        log::warn!("The account's tester flag could not be saved: {error}");
+    }
 }
 
 /// Asks for a code sent to `email`: to create an account with `gamertag` ("create") or to link this
@@ -859,7 +885,9 @@ async fn alboria_verify(
     let identity = alboria_identity(&app)?;
     let code = code.as_deref().map(str::trim);
     let gamertag = gamertag.as_deref().map(str::trim);
-    alboria.verify(&identity, &purpose, &email, code, gamertag, language.as_deref().unwrap_or("en")).await
+    let session = alboria.verify(&identity, &purpose, &email, code, gamertag, language.as_deref().unwrap_or("en")).await?;
+    remember_tester(&app, session.tester);
+    Ok(session)
 }
 
 /// How the service is (alboria.rs, Status): whether it sends codes now, maintenance, notices and
@@ -900,11 +928,15 @@ async fn alboria_account_request(
     alboria.account_request(&identity, &gamertag, path, body).await
 }
 
-/// The account as the Account screen shows it: email, gamertag, tag and devices (each with
-/// `current` for this one).
+/// The account as the Account screen shows it: email, gamertag, tag, devices (each with `current`
+/// for this one) and, from a service that sends it, the tester flag, which is kept as well.
 #[tauri::command]
 async fn alboria_account(app: tauri::AppHandle, alboria: tauri::State<'_, Alboria>) -> Result<serde_json::Value, AlboriaError> {
-    alboria_account_request(&app, &alboria, "/v1/account", serde_json::json!({})).await
+    let account = alboria_account_request(&app, &alboria, "/v1/account", serde_json::json!({})).await?;
+    if let Some(tester) = alboria::tester_in(&account) {
+        remember_tester(&app, tester);
+    }
+    Ok(account)
 }
 
 /// Removes a device from the account; this one too, which signs this installation out of it.
@@ -1244,6 +1276,7 @@ pub fn run() {
         .manage(AlboriaEvents::default())
         .manage(LastDiagnostic::default())
         .manage(updater::UpdateState::default())
+        .manage(updater::FoundUpdate::default())
         .invoke_handler(tauri::generate_handler![
             pick_game_folder,
             pick_game_image,
@@ -1385,6 +1418,19 @@ mod notice_link_tests {
         assert_eq!(launch_args(None, true).unwrap(), ["--network_mode=system_link"]);
         assert_eq!(launch_args(Some("K7QM-2XPA"), false).unwrap(), ["--alboria_join_code=K7QM-2XPA"]);
         assert!(launch_args(Some("--network_mode=online"), false).is_err());
+    }
+
+    #[test]
+    fn the_game_reports_the_launchers_own_version() {
+        use super::client_arg;
+        if cfg!(feature = "dev") {
+            assert_eq!(client_arg("0.7.5"), None);
+            return;
+        }
+        assert_eq!(client_arg("0.7.5").as_deref(), Some("--alboria_client=azura/0.7.5"));
+        assert_eq!(client_arg("0.7.5-test.2").as_deref(), Some("--alboria_client=azura/0.7.5-test.2"));
+        // The version this launcher is built with.
+        assert_eq!(client_arg(env!("CARGO_PKG_VERSION")), Some(format!("--alboria_client=azura/{}", env!("CARGO_PKG_VERSION"))));
     }
 
     #[test]

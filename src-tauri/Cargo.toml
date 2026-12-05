@@ -1,6 +1,6 @@
 [package]
 name = "azura-launcher"
-version = "0.7.4"
+version = "0.7.5"
 description = "Launcher for the Azura native port"
 authors = ["Azura contributors"]
 license = "PolyForm-Strict-1.0.0"
@@ -37,6 +37,9 @@ libc = "0.2"
 toml = "1.1.8"
 toml_edit = "0.25.17"
 tauri-plugin-updater = "2.13.1"
+# Comparing launcher versions for the update channel (update_channel.rs): the version the updater
+# plugin already uses.
+semver = "1.0.28"
 # Opening alboria.org in the system browser (lib.rs, open_alboria_site): only from Rust, with the
 # address fixed there, so the interface cannot open any other address.
 tauri-plugin-opener = "=2.7.1"

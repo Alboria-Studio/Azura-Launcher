@@ -76,7 +76,7 @@ const KNOWN_ERRORS = new Set([
  * `account`, `userName` and `alboria`); `persist` saves the settings; `renderPlay` redraws the
  * Play section's player line; `toast` shows a short message; `t` and `getLocale` translate.
  */
-export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale }) => {
+export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, onTesterChange = () => {} }) => {
   const $ = (id) => document.getElementById(id);
   const welcome = $("welcome");
   const box = welcome.querySelector(".welcome-box");
@@ -263,12 +263,24 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale }
     }
   };
 
+  /**
+   * Takes the account's tester flag from an answer of the service (the native side has already
+   * kept it in launcher.toml). An answer without it leaves it as it is.
+   */
+  const takeTester = (tester) => {
+    if (typeof tester !== "boolean" || tester === state.tester) return;
+    state.tester = tester;
+    onTesterChange();
+  };
+
   /** The player signed in (or created the account): the identity, the choice saved. */
   const signedIn = (identity) => {
     state.alboria = { status: "connected", identity, account: null, error: null };
     state.account = ACCOUNT_ALBORIA;
     state.userName = identity.gamertag;
     persist();
+    // After the account choice, which the update channel needs too.
+    takeTester(identity.tester);
     renderAll();
     loadAccount();
   };
@@ -349,6 +361,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale }
     try {
       const identity = await alboriaSignIn(state.userName.trim() || t("install.defaultUserName"));
       state.alboria = { ...state.alboria, status: "connected", identity };
+      takeTester(identity.tester);
       renderAll();
       loadAccount();
     } catch (error) {
@@ -366,6 +379,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale }
   const loadAccount = async () => {
     try {
       state.alboria = { ...state.alboria, account: await alboriaAccount() };
+      takeTester(state.alboria.account?.tester);
     } catch (error) {
       console.warn("Reading the Alboria account failed:", error?.error ?? error);
     }
@@ -462,6 +476,9 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale }
     $("account-delete").disabled = !account;
     $("account-devices-panel").hidden = !account;
     $("account-devices").replaceChildren(...(account?.devices ?? []).map(deviceRow));
+    // Testing builds, for tester accounts only.
+    $("testing-panel").hidden = !state.tester;
+    $("testing-builds").value = state.testingBuilds ? "on" : "off";
   };
 
   const renderAll = () => {

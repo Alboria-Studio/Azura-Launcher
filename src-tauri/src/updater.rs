@@ -1,9 +1,17 @@
 //! Launcher self-update, on top of Tauri's updater plugin.
 //!
-//! The plugin reads `latest.json` from the endpoint in `tauri.conf.json`, compares its version with
-//! the running one and, when newer, downloads the update archive and checks its signature against
-//! the public key in the config before replacing the app. `scripts/release-launcher.sh` and
-//! `scripts/publish-launcher.sh` produce both files.
+//! The plugin reads a manifest (`latest.json`), downloads the update archive it lists and checks its
+//! signature against the public key in `tauri.conf.json` before replacing the app.
+//! `scripts/release-launcher.sh` builds and signs the archive, and Alboria-Studio/release-tools
+//! publishes it with the manifest.
+//!
+//! Which manifest, and which version, follows the update channel (alboria-notes:
+//! release-channels.md, and `update_channel.rs`, which decides): every launcher reads the release
+//! manifest, the endpoint in `tauri.conf.json`; one whose player turned Testing builds on with a
+//! tester account also reads the testing manifest ([`TESTING_MANIFEST`]) and takes the higher
+//! version. A test build back on the release channel goes to the latest release even when it is
+//! lower. The check keeps the update it found ([`FoundUpdate`]), and installing installs that one,
+//! so what the player was shown is what gets installed.
 //!
 //! How an update looks (alboria-notes: launcher-updates.md, the same for every Alboria launcher):
 //! the interface looks for one every few minutes and when the window comes to the front, and starts
@@ -21,11 +29,13 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use semver::Version;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_updater::UpdaterExt;
+use tauri::{AppHandle, Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::release_notes;
+use crate::update_channel::{self, Channel, Manifest};
 
 /// Event carrying the download progress of an update.
 pub const PROGRESS_EVENT: &str = "update-progress";
@@ -41,6 +51,9 @@ const WINDOW_SIZE: (f64, f64) = (560.0, 400.0);
 const CHECK_GIVE_UP: std::time::Duration = std::time::Duration::from_secs(45);
 /// The file that carries an update across the launcher's restart.
 const PENDING_FILE: &str = "update-pending.json";
+/// The testing channel's manifest, beside the release one (`plugins.updater.endpoints` in
+/// `tauri.conf.json`) on the download host.
+const TESTING_MANIFEST: &str = "https://updates.alboria.org/launcher-updates/testing/latest.json";
 /// Development only: a version to pretend is published, to try the update window
 /// (`AZURA_SIMULATE_UPDATE=0.7.0`). Nothing is downloaded or installed.
 const SIMULATE_ENV: &str = "AZURA_SIMULATE_UPDATE";
@@ -112,6 +125,23 @@ impl UpdateState {
     }
 }
 
+/// The update the last check found, if any: installing installs this one, so the version the
+/// interface showed is the version installed even if a manifest changed in between.
+#[derive(Default)]
+pub struct FoundUpdate(Mutex<Option<Update>>);
+
+impl FoundUpdate {
+    fn get(&self) -> Option<Update> {
+        self.0.lock().ok().and_then(|found| found.clone())
+    }
+
+    fn set(&self, value: Option<Update>) {
+        if let Ok(mut found) = self.0.lock() {
+            *found = value;
+        }
+    }
+}
+
 /// The version to pretend is published, in a development launcher with AZURA_SIMULATE_UPDATE set.
 fn simulated_version() -> Option<String> {
     if !cfg!(feature = "dev") {
@@ -143,13 +173,75 @@ pub async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
     if cfg!(feature = "dev") {
         return Ok(None);
     }
-    let update = app
-        .updater()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| e.to_string())?;
+    let update = find_update(app).await?;
+    app.state::<FoundUpdate>().set(update.clone());
     Ok(update.map(|update| UpdateInfo::new(update.version.clone(), update.current_version.clone(), update.body.clone())))
+}
+
+/// The channel this launcher is on, from `launcher.toml` (Testing builds and the account's tester
+/// flag). Settings that cannot be read mean the release channel.
+fn channel(app: &AppHandle) -> Channel {
+    match crate::settings_paths(app).and_then(|paths| paths.testing_channel()) {
+        Ok(true) => Channel::Testing,
+        Ok(false) => Channel::Release,
+        Err(error) => {
+            log::warn!("The update channel could not be read, using the release channel: {error}");
+            Channel::Release
+        }
+    }
+}
+
+/// Reads one manifest. The plugin's own comparison (newer only) is turned off so that every
+/// manifest gives its update, whatever its version: `update_channel::choose` decides. `Ok(None)`
+/// only when the host answers that there is nothing (204).
+async fn read_manifest(app: &AppHandle, manifest: Manifest) -> Result<Option<Update>, String> {
+    let mut builder = app.updater_builder().version_comparator(|_, _| true);
+    if manifest == Manifest::Testing {
+        let url = Url::parse(TESTING_MANIFEST).map_err(|e| e.to_string())?;
+        builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
+    }
+    builder.build().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())
+}
+
+/// The update this launcher should install on its channel, or `None` when it stays as it is.
+///
+/// The release manifest is always read; on the testing channel the testing one too. A testing
+/// manifest that cannot be read (none published yet, offline) is only logged and the release one
+/// decides alone. A release manifest that cannot be read is an `Err`, unless the testing one was
+/// read, which then decides alone.
+async fn find_update(app: &AppHandle) -> Result<Option<Update>, String> {
+    let channel = channel(app);
+    let current = app.package_info().version.clone();
+    let mut release = None;
+    let mut testing = None;
+    let mut release_error = None;
+    for manifest in channel.manifests() {
+        match (manifest, read_manifest(app, *manifest).await) {
+            (Manifest::Release, Ok(update)) => release = update,
+            (Manifest::Release, Err(error)) => release_error = Some(error),
+            (Manifest::Testing, Ok(update)) => testing = update,
+            (Manifest::Testing, Err(error)) => log::info!("The testing manifest could not be read: {error}"),
+        }
+    }
+    if let Some(error) = release_error {
+        if testing.is_none() {
+            return Err(error);
+        }
+        log::info!("The release manifest could not be read, the testing one decides: {error}");
+    }
+    let version = |update: &Option<Update>| update.as_ref().and_then(|update| Version::parse(&update.version).ok());
+    let (release_version, testing_version) = (version(&release), version(&testing));
+    let chosen = update_channel::choose(channel, &current, release_version.as_ref(), testing_version.as_ref());
+    log::info!(
+        "Update check on the {channel:?} channel: running {current}, release {}, testing {}, chosen {chosen:?}.",
+        release_version.as_ref().map_or_else(|| "-".to_owned(), Version::to_string),
+        testing_version.as_ref().map_or_else(|| "-".to_owned(), Version::to_string),
+    );
+    Ok(match chosen {
+        Some(Manifest::Release) => release,
+        Some(Manifest::Testing) => testing,
+        None => None,
+    })
 }
 
 /// Opens the update window, or brings it back, and hides the main window: to the player, the
@@ -232,13 +324,11 @@ async fn run_install(app: &AppHandle) -> Result<(), String> {
     if cfg!(feature = "dev") {
         return Err("the development launcher does not update itself".to_owned());
     }
-    let update = app
-        .updater()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "no update available".to_owned())?;
+    // What the last check found, or, when no check ran yet, what one finds now.
+    let update = match app.state::<FoundUpdate>().get() {
+        Some(update) => update,
+        None => find_update(app).await?.ok_or_else(|| "no update available".to_owned())?,
+    };
 
     let mut pending = PendingUpdate {
         from: current,
@@ -398,5 +488,18 @@ mod tests {
         assert!(text.contains("\"phase\":\"game\""));
         let back: PendingUpdate = serde_json::from_str(&text).unwrap();
         assert_eq!((back.from.as_str(), back.to.as_str(), back.phase), ("0.6.13", "0.7.0", UpdatePhase::Game));
+    }
+
+    #[test]
+    fn a_pending_update_carries_test_versions_both_ways() {
+        // Up to a test build, and back down from one to the release (the one downgrade).
+        for (from, to) in [("0.7.4", "0.7.5-test.1"), ("0.7.5-test.3", "0.7.4")] {
+            let pending = PendingUpdate { from: from.into(), to: to.into(), notes: Vec::new(), phase: UpdatePhase::Game };
+            let back: PendingUpdate = serde_json::from_str(&serde_json::to_string(&pending).unwrap()).unwrap();
+            assert_eq!((back.from.as_str(), back.to.as_str()), (from, to));
+            // `resume` compares `to` with the running version as Tauri prints it, which is how the
+            // updater prints the manifest's version too.
+            assert_eq!(semver::Version::parse(to).unwrap().to_string(), to);
+        }
     }
 }

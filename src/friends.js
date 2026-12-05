@@ -50,6 +50,24 @@ export const cameOnline = (before, after) =>
 export const canJoin = (friend, block = null) =>
   friend.presence?.status === "playing" && friend.presence.party === "joinable" && block?.kind !== "gameOff" && block?.kind !== "down";
 
+/**
+ * The message key (under `friends.`) for a friends' or room request the service refused, by its
+ * error code; anything unknown is the general "failed". `wrong_build` (409): this launcher and the
+ * other player's are not on the same build, and a test build plays only with the very same build
+ * (alboria-notes: release-channels.md).
+ */
+export const friendErrorKey = (error) =>
+  ({
+    list_full: "listFull",
+    invite_only: "roomGone",
+    room_not_found: "roomGone",
+    // A friend in a matchmade match: their team is full, or the match has not opened yet.
+    team_full: "teamFull",
+    match_starting: "matchStarting",
+    not_in_room: "notInRoom",
+    wrong_build: "wrongBuild",
+  })[error?.error] ?? "failed";
+
 /** The `Gamertag#tag` typed to send a request, tidied up, or null when it is not one. */
 export const requestName = (typed) => {
   const match = /^(.{1,15})#(\d{1,4})$/.exec(String(typed ?? "").trim());
