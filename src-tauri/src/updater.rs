@@ -2,7 +2,8 @@
 //!
 //! The plugin reads a manifest (`latest.json`), downloads the update archive it lists and checks its
 //! signature against the public key in `tauri.conf.json` before replacing the app.
-//! `scripts/release-launcher.sh` and `scripts/publish-launcher.sh` produce both files.
+//! `scripts/release-launcher.sh` builds and signs the archive, and Alboria-Studio/release-tools
+//! publishes it with the manifest.
 //!
 //! Which manifest, and which version, follows the update channel (alboria-notes:
 //! release-channels.md, and `update_channel.rs`, which decides): every launcher reads the release

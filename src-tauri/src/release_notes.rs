@@ -1,8 +1,9 @@
 //! What this launcher version brings, for the "What's new" panel.
 //!
 //! The notes come from `CHANGELOG.md`, built into the launcher, so a launcher always shows
-//! its own version's notes. The release scripts publish the same section as the update's notes
-//! (scripts/release-common.sh), so the file is the only place they are written.
+//! its own version's notes. The release workflows publish the same section as the update's notes
+//! (release-tools, from this repository's CHANGELOG.md), so the file is the only place they are
+//! written.
 
 use serde::Serialize;
 
@@ -48,9 +49,18 @@ pub fn list_items(text: &str) -> Vec<String> {
     items
 }
 
+/// The notes of a launcher build of `version` in `changelog`: its own section for a release
+/// (`0.7.5`), and its release's section for a test build (`0.7.5-test.3` shows `## 0.7.5`, as the
+/// changelog has no section per test build). The notes keep the build's own version, so each test
+/// build shows them once after it is installed, and the release shows them again.
+pub fn notes_for_build(changelog: &str, version: &str) -> Option<ReleaseNotes> {
+    let release = version.split('-').next().unwrap_or(version);
+    notes_for(changelog, release).map(|notes| ReleaseNotes { version: version.to_owned(), ..notes })
+}
+
 /// The notes of the running launcher's version (`version`), from the built-in changelog.
 pub fn current(version: &str) -> Option<ReleaseNotes> {
-    notes_for(CHANGELOG, version)
+    notes_for_build(CHANGELOG, version)
 }
 
 #[cfg(test)]
@@ -71,6 +81,16 @@ mod tests {
         assert_eq!(notes_for(SAMPLE, "0.3.0"), None);
         // "0.1" is not "0.1.0".
         assert_eq!(notes_for(SAMPLE, "0.1"), None);
+    }
+
+    #[test]
+    fn a_test_build_shows_its_releases_notes_under_its_own_version() {
+        let notes = notes_for_build(SAMPLE, "0.2.0-test.3").unwrap();
+        assert_eq!(notes.version, "0.2.0-test.3");
+        assert_eq!(notes.items, notes_for(SAMPLE, "0.2.0").unwrap().items);
+        assert_eq!(notes_for_build(SAMPLE, "0.2.0"), notes_for(SAMPLE, "0.2.0"));
+        // A test build of a release without a section has no notes.
+        assert_eq!(notes_for_build(SAMPLE, "0.3.0-test.1"), None);
     }
 
     #[test]

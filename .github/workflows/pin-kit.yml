@@ -1,18 +1,32 @@
-# Pins the player kit of a launcher release (alboria-notes:release-kits.md).
+# Pins the player kit of a launcher release (alboria-notes:release-kits.md), with
+# Alboria-Studio/release-tools' reusable workflows at its tag v1.
 #
 # Run by hand on a release branch (release-<version>, whose tauri.conf.json says <version>), it
-# builds and publishes the kits of the Azura runtime's main for that version (publish-kit.yml, here:
-# a public repository's runners cost no Actions minutes), then downloads the kit's kit.toml lines
-# (https://updates.alboria.org/kits/versions/<kit version>.toml), checks each kit against its
-# SHA-256, writes them into kit.toml on release-<version> and pushes. The push updates the
-# release's pull request, whose Release workflow then builds the launchers with that kit.
+# pins a kit into kit.toml on release-<version> and pushes. The push updates the release's pull
+# request, whose Release workflow then builds the launchers with that kit.
+#   - "Test build" given (a published launcher of this release, such as 0.7.5-test.3): the kit that
+#     launcher recorded (launcher-v<build>/kit.toml), without building anything. That is how a test
+#     build is promoted: the release ships the kit its testers tried, whatever its version (a test
+#     build may have reused an older kit), and the launcher keeps its version 0.7.5.
+#   - "Kit version" given: that published kit, without building anything (also a promotion, when
+#     it is a test kit such as 0.7.5-test.2).
+#   - "New kit" on: a new kit of the release, built and published from the Azura runtime's main
+#     (release-tools' publish-kit.yml, here: a public repository's runners cost no Actions
+#     minutes), then pinned.
+#   - Neither: when the kit in kit.toml on the branch differs from main's (its lines, not its
+#     comment header), it was pinned for this release (its own kit, a promoted test kit, or an
+#     older kit promoted through a test build), and that same kit version is pinned again: its
+#     archives are checked against their hashes and kit.toml is rewritten from its published
+#     version file (when kit.toml was changed by hand since). Otherwise (kit.toml still names
+#     main's kit, the previous release's) the release's latest published kit (0.7.5, 0.7.5-2...;
+#     test kits are not looked at) is pinned (when its pin failed), or, when the release has none,
+#     a new one is built and pinned as with "New kit".
 #
 # The kit version is the launcher version for a release's first kit (0.6.14) and that version with
-# the attempt for each later one (0.6.14-2). A published kit is never replaced: when a release's kit
-# turns out wrong, run this by hand with "New kit" on, and the next attempt is published from the
-# runtime's main. By hand without it, a release that already has a kit gets its latest one pinned
-# again (when its pin failed, or kit.toml was changed since). A `kit-published` event (the kit
-# version in client_payload.version) pins an already published kit without building one.
+# the attempt for each later one (0.6.14-2); a test build's kit is x.y.z-test.N (Publish test
+# build). A published kit is never replaced. A `kit-published` event (the kit version in
+# client_payload.version, any of those forms) pins an already published kit on its release branch
+# without building one.
 #
 # Secret: AZURA_RELEASE_TOKEN, a fine-grained token with Contents: read and write on
 # Alboria-Studio/Azura (publish-kit.yml clones it and tags the kit's commit) and on this repository
@@ -24,8 +38,16 @@ name: Pin kit
 on:
   workflow_dispatch:
     inputs:
+      launcher_build:
+        description: Test build (pin the kit this published launcher of the release carries, such as 0.7.5-test.3, to promote it); or give a kit version
+        type: string
+        default: ""
+      kit_version:
+        description: Kit version (pin this published kit without building, such as 0.7.5-test.2); empty for the release's own kit
+        type: string
+        default: ""
       new_kit:
-        description: New kit (publish another kit for this release even if it already has one)
+        description: New kit (publish another kit for this release from the runtime's main even if it already has one)
         type: boolean
         default: false
   repository_dispatch:
@@ -38,31 +60,41 @@ concurrency:
   group: pin-kit
   cancel-in-progress: false
 
-env:
-  DOWNLOADS_URL: https://updates.alboria.org
-
 jobs:
-  # By hand: finds the release branch's version and whether its kit must be built.
+  # By hand: checks the release branch and decides which kit to pin (mode):
+  #   build   the kit recorded by the launcher build named by hand;
+  #   given   the kit version named by hand;
+  #   new     a new kit, built from the runtime's main;
+  #   pinned  the kit kit.toml already pins for this release (it differs from main's), again;
+  #   latest  the release's latest published kit, or a new one when it has none.
   request:
     name: Request the kit
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ask.outputs.version }}
+      mode: ${{ steps.ask.outputs.mode }}
       kit_version: ${{ steps.ask.outputs.kit_version }}
-      published: ${{ steps.ask.outputs.published }}
+      launcher_build: ${{ steps.ask.outputs.launcher_build }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
 
-      - name: Check the release and its published kits
+      - name: Check the release and the kit asked for
         id: ask
         env:
+          KIT_VERSION: ${{ inputs.kit_version }}
+          LAUNCHER_BUILD: ${{ inputs.launcher_build }}
           NEW_KIT: ${{ inputs.new_kit }}
           HAS_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN != '' }}
         run: |
           set -euo pipefail
-          version="$(python3 -c 'import json; print(json.load(open("src-tauri/tauri.conf.json"))["version"])')"
+          source scripts/release-common.sh
+          version="$(launcher_version)"
+          if ! is_release_version "${version}"; then
+            echo "The launcher version must be a release (x.y.z), not ${version}." >&2
+            exit 1
+          fi
           if [[ "${GITHUB_REF_NAME}" != "release-${version}" ]]; then
             echo "Run this on the release branch release-${version}, not ${GITHUB_REF_NAME}." >&2
             exit 1
@@ -72,107 +104,121 @@ jobs:
             echo "The secret AZURA_RELEASE_TOKEN is not set." >&2
             exit 1
           fi
-          # The release's latest published kit: its version alone, then each attempt from 2.
-          published() { [[ "$(curl -s -o /dev/null -w '%{http_code}' -I "${DOWNLOADS_URL}/kits/versions/$1.toml")" == 200 ]]; }
-          latest=""
-          candidate="${version}"
-          attempt=1
-          while published "${candidate}"; do
-            latest="${candidate}"
-            attempt=$((attempt + 1))
-            candidate="${version}-${attempt}"
+          asked=0
+          for given in "${LAUNCHER_BUILD}" "${KIT_VERSION}"; do
+            [[ -z "${given}" ]] || asked=$((asked + 1))
           done
-          # Already published and no new kit asked for (its pin failed, or kit.toml was changed
-          # since): pinned again below.
-          if [[ -n "${latest}" && "${NEW_KIT}" != true ]]; then
-            echo "kit_version=${latest}" >> "${GITHUB_OUTPUT}"
-            echo "published=true" >> "${GITHUB_OUTPUT}"
-            echo "Kit ${latest} is already published: pinning it." | tee -a "${GITHUB_STEP_SUMMARY}"
-            exit 0
+          [[ "${NEW_KIT}" != true ]] || asked=$((asked + 1))
+          if ((asked > 1)); then
+            echo "Give one of Test build, Kit version and New kit, not several." >&2
+            exit 1
           fi
-          echo "published=false" >> "${GITHUB_OUTPUT}"
-          echo "A new kit of ${version} is built from Alboria-Studio/Azura's main." | tee -a "${GITHUB_STEP_SUMMARY}"
+          if [[ -n "${LAUNCHER_BUILD}" ]]; then
+            # A launcher build of this release: x.y.z or x.y.z-test.N. The kit it recorded may be
+            # of an earlier release (a test build that reused it); release-tools reads and checks it.
+            if ! is_release_version "${LAUNCHER_BUILD}" && ! is_test_version "${LAUNCHER_BUILD}"; then
+              echo "Test build must be a launcher version such as ${version}-test.3, not '${LAUNCHER_BUILD}'." >&2
+              exit 1
+            fi
+            if [[ "$(release_of "${LAUNCHER_BUILD}")" != "${version}" ]]; then
+              echo "Launcher ${LAUNCHER_BUILD} is not a build of ${version}." >&2
+              exit 1
+            fi
+            echo "mode=build" >> "${GITHUB_OUTPUT}"
+            echo "launcher_build=${LAUNCHER_BUILD}" >> "${GITHUB_OUTPUT}"
+            echo "Pinning the kit of launcher ${LAUNCHER_BUILD} on release-${version}." | tee -a "${GITHUB_STEP_SUMMARY}"
+          elif [[ -n "${KIT_VERSION}" ]]; then
+            # A kit of this release only: x.y.z, x.y.z-N or x.y.z-test.N (release-tools checks
+            # the form again, and that the kit is published).
+            if [[ "$(release_of "${KIT_VERSION}")" != "${version}" ]]; then
+              echo "Kit ${KIT_VERSION} is not a kit of ${version}." >&2
+              exit 1
+            fi
+            echo "mode=given" >> "${GITHUB_OUTPUT}"
+            echo "kit_version=${KIT_VERSION}" >> "${GITHUB_OUTPUT}"
+            echo "Pinning the published kit ${KIT_VERSION} on release-${version}." | tee -a "${GITHUB_STEP_SUMMARY}"
+          elif [[ "${NEW_KIT}" == true ]]; then
+            echo "mode=new" >> "${GITHUB_OUTPUT}"
+            echo "A new kit of ${version} is built from Alboria-Studio/Azura's main." | tee -a "${GITHUB_STEP_SUMMARY}"
+          else
+            # A kit.toml whose kit differs from main's was pinned for this release, whatever the
+            # kit's version (a test build may have promoted an older kit); one with main's kit is
+            # the previous release's. Only the kit's lines are compared, not the comment header, so
+            # a change to the header alone is no pin. Main's kit.toml is read from a shallow fetch
+            # of main into FETCH_HEAD (the checkout's credentials are enough); a main without
+            # kit.toml counts as different. A pin needs a kit version, so a kit.toml without one is
+            # never pinned again.
+            git fetch -q --depth=1 origin main
+            main_kit="$(git show FETCH_HEAD:kit.toml 2>/dev/null | grep -v '^#' || true)"
+            branch_kit="$(grep -v '^#' kit.toml || true)"
+            pinned="$(sed -n 's/^version = "\([^"]*\)".*$/\1/p' kit.toml | head -n 1)"
+            if [[ -n "${pinned}" && "${branch_kit}" != "${main_kit}" ]]; then
+              echo "mode=pinned" >> "${GITHUB_OUTPUT}"
+              echo "kit_version=${pinned}" >> "${GITHUB_OUTPUT}"
+              echo "kit.toml already pins kit ${pinned} for ${version} (it differs from main's): pinning it again." | tee -a "${GITHUB_STEP_SUMMARY}"
+            else
+              echo "mode=latest" >> "${GITHUB_OUTPUT}"
+            fi
+          fi
 
-  # Builds and publishes the kit when the release needs a new one.
+  # The release's latest published kit (release kits only), when no kit was named or asked for.
+  find:
+    name: Find the kit
+    needs: request
+    if: needs.request.outputs.mode == 'latest'
+    uses: Alboria-Studio/release-tools/.github/workflows/find-kit.yml@v1
+    with:
+      tools_ref: v1
+      launcher_version: ${{ needs.request.outputs.version }}
+      kind: release
+
+  # Builds and publishes a new kit of the release from the runtime's main.
   publish:
     name: Publish the kit
-    needs: request
-    if: needs.request.outputs.published == 'false'
-    uses: ./.github/workflows/publish-kit.yml
+    needs: [request, find]
+    if: >-
+      !cancelled() && needs.request.result == 'success' &&
+      (needs.request.outputs.mode == 'new' ||
+      (needs.request.outputs.mode == 'latest' && needs.find.result == 'success' && needs.find.outputs.published == 'false'))
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-kit.yml@v1
     with:
+      tools_ref: v1
+      runtime_repository: Alboria-Studio/Azura
+      ref: main
       launcher_version: ${{ needs.request.outputs.version }}
+      kind: release
+      archive_prefix: azura-kit
+      linux_toolchain_image: ghcr.io/alboria-studio/azura-toolchain:jammy-2
+      sdk_version: 0.10.0
+      # GitHub's macOS machine, or our own Mac when GitHub has none to give (scripts/mac-runner.sh).
+      mac_runner: ${{ vars.MAC_RUNNER || 'macos-latest' }}
+      r2_bucket: azura-updates
+      # The S3-compatible endpoint of the Cloudflare account that holds the bucket (not a secret).
+      r2_endpoint: https://6055806f7858e57c2d2e0cf2ebd30105.r2.cloudflarestorage.com
     secrets:
-      AZURA_RELEASE_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN }}
+      RUNTIME_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
-  # Pins the kit just published, the release's latest one (by hand), or the event's, on the
-  # release branch.
+  # Pins the event's kit, the one the named launcher build recorded, the one named by hand or
+  # already pinned, the one just published or the
+  # release's latest, on the kit's release branch (release-<x.y.z of the kit version>): each archive
+  # is checked against its SHA-256 before kit.toml is written and pushed.
   pin:
     name: Pin the kit
-    needs: [request, publish]
+    needs: [request, find, publish]
     if: >-
-      always() && (github.event_name == 'repository_dispatch' ||
-      (needs.request.result == 'success' && needs.request.outputs.published == 'true') ||
+      !cancelled() && (github.event_name == 'repository_dispatch' ||
+      (needs.request.result == 'success' && (needs.request.outputs.mode == 'build' || needs.request.outputs.mode == 'given' || needs.request.outputs.mode == 'pinned')) ||
+      (needs.find.result == 'success' && needs.find.outputs.published == 'true' && needs.publish.result == 'skipped') ||
       needs.publish.result == 'success')
-    runs-on: ubuntu-latest
-    env:
-      KIT_VERSION: ${{ github.event.client_payload.version || needs.publish.outputs.kit_version || needs.request.outputs.kit_version }}
-    steps:
-      # The kit version is the launcher version, with the attempt for a release's later kits.
-      - name: Check the kit version
-        id: version
-        run: |
-          set -euo pipefail
-          if [[ ! "${KIT_VERSION}" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-[1-9][0-9]*)?$ ]]; then
-            echo "The event names no kit version: '${KIT_VERSION}'." >&2
-            exit 1
-          fi
-          echo "launcher=${BASH_REMATCH[1]}" >> "${GITHUB_OUTPUT}"
-
-      - name: Check out the release branch
-        uses: actions/checkout@v7
-        with:
-          ref: release-${{ steps.version.outputs.launcher }}
-          token: ${{ secrets.AZURA_RELEASE_TOKEN }}
-
-      - name: Write the kit into kit.toml
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 -o kit-version.toml "${DOWNLOADS_URL}/kits/versions/${KIT_VERSION}.toml"
-          value() { sed -n "s/^$1 = \"\\(.*\\)\"\$/\\1/p" kit-version.toml | head -n 1; }
-          if [[ "$(value version)" != "${KIT_VERSION}" ]]; then
-            echo "kits/versions/${KIT_VERSION}.toml is for version '$(value version)'." >&2
-            exit 1
-          fi
-          revision="$(value revision)"
-          for platform in mac-arm64 linux-amd64 win-amd64; do
-            archive="azura-kit-${platform}.tar.gz"
-            curl -fsSL --retry 3 -o "${archive}" "${DOWNLOADS_URL}/kits/${revision}/${archive}"
-            if [[ "$(sha256sum "${archive}" | cut -d ' ' -f 1)" != "$(value "${platform}")" ]]; then
-              echo "The ${platform} kit does not match its SHA-256 in kits/versions/${KIT_VERSION}.toml." >&2
-              exit 1
-            fi
-            rm -f "${archive}"
-          done
-          # kit.toml keeps its comment header; the values are the published ones.
-          { grep '^#' kit.toml; cat kit-version.toml; } > kit.toml.new
-          mv kit.toml.new kit.toml
-          rm -f kit-version.toml
-          git diff -- kit.toml
-
-      - name: Commit and push
-        env:
-          LAUNCHER_VERSION: ${{ steps.version.outputs.launcher }}
-        run: |
-          set -euo pipefail
-          if git diff --quiet -- kit.toml; then
-            echo "kit.toml already pins kit ${KIT_VERSION}."
-            exit 0
-          fi
-          revision="$(sed -n 's/^revision = "\(.*\)"$/\1/p' kit.toml)"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "Pin the player kit ${KIT_VERSION} (${revision})" -- kit.toml
-          git push -q origin "HEAD:release-${LAUNCHER_VERSION}"
-          echo "Pinned kit ${KIT_VERSION} (${revision}) on release-${LAUNCHER_VERSION}." | tee -a "${GITHUB_STEP_SUMMARY}"
+    uses: Alboria-Studio/release-tools/.github/workflows/pin-kit.yml@v1
+    with:
+      tools_ref: v1
+      # Exactly one of the two: the launcher build (by hand), or a kit version (every other way).
+      launcher_build: ${{ needs.request.outputs.launcher_build }}
+      kit_version: ${{ github.event.client_payload.version || needs.request.outputs.kit_version || needs.publish.outputs.kit_version || needs.find.outputs.kit_version }}
+      files_prefix: launcher-v
+      archive_prefix: azura-kit
+    secrets:
+      PUSH_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN }}

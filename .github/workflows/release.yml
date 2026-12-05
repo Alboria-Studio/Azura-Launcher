@@ -1,20 +1,24 @@
-# Builds and publishes the launcher for macOS, Linux and Windows, each with the player kit of its platform
-# inside, so installed launchers update themselves and then the game. The kits are proprietary: the
-# private Azura runtime repository publishes them to updates.alboria.org, and kit.toml pins the one
-# each release bundles (scripts/fetch-kit.sh downloads it and checks its hash).
+# Builds and publishes the launcher for macOS, Linux and Windows, each with the player kit of its
+# platform inside, so installed launchers update themselves and then the game. The kits are
+# proprietary: built from the private Azura runtime repository and published to updates.alboria.org
+# (Pin kit), and kit.toml pins the one each release bundles (scripts/fetch-kit.sh downloads it and
+# checks its hash). That kit may be a release's own (0.7.5, 0.7.5-2) or a promoted test build's
+# (0.7.5-test.3): the launcher is the release x.y.z either way.
 #
 # A release is published when main has a launcher version that is not released yet: bumping the
 # version in tauri.conf.json, package.json and Cargo.toml is how a release is asked for, so only a
-# push to main that changes tauri.conf.json starts it. It builds only for a version not released yet; by hand with
-# "Publish" off it checks the whole pipeline, and pull requests that change the pipeline itself
-# build without publishing.
+# push to main that changes tauri.conf.json starts it. It builds only for a version not released
+# yet; by hand with "Publish" off it checks the whole pipeline, and pull requests that change the
+# pipeline itself (or the pinned kit) build without publishing.
 #
 # A release publishes the platforms that built: one whose build fails is left out, and a manual run
 # with "Publish" on adds it to that version's release later.
 #
-# Releases go to Alboria's download host, updates.alboria.org (Cloudflare R2, see
-# scripts/release-common.sh), and latest.json also to the legacy GitHub releases repository that
-# launchers older than 0.6.9 read.
+# The building is Azura's own (scripts/release-launcher.sh); deciding whether a version is released
+# and publishing it are Alboria-Studio/release-tools' reusable workflows, at its tag v1. They publish
+# to the release channel: the files under launcher-v<version>/, the installers again under latest/
+# with fixed names, launcher-updates/latest.json, and that latest.json also to the legacy GitHub
+# releases repository that launchers older than 0.6.9 read (scripts/release-common.sh).
 #
 # Secrets:
 #   TAURI_SIGNING_PRIVATE_KEY           the update signing key (its contents)
@@ -37,7 +41,6 @@ on:
     paths:
       - .github/workflows/release.yml
       - scripts/release-launcher.sh
-      - scripts/publish-launcher.sh
       - scripts/release-common.sh
       - scripts/fetch-kit.sh
       - kit.toml
@@ -60,54 +63,75 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # What this run is asked to do. Whether the version is already released is the Status job's;
+  # the launcher and publish jobs combine both.
   version:
     name: Version
-    # Bash, Node and gh only.
+    # Bash and Node only.
     runs-on: ubuntu-latest
     outputs:
-      build: ${{ steps.status.outputs.build }}
-      publish: ${{ steps.status.outputs.publish }}
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
 
-      # Fails with a clear message when the three versions disagree.
+      # Fails with a clear message when the three versions disagree, or when the branch carries
+      # anything but a release (test builds get their version from Publish test build only).
       - name: Check the version
-        id: status
+        id: version
         env:
-          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
-          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+          EVENT: ${{ github.event_name }}
           MANUAL_PUBLISH: ${{ inputs.publish }}
         run: |
-          status="$(scripts/publish-launcher.sh --status)"
-          echo "Launcher version: ${status}"
-          publish=false
-          build=false
-          if [[ "${PULL_REQUEST}" == true ]]; then
-            # A pull request checks the pipeline with the pinned kit; until kit.toml pins one there
-            # is nothing to bundle, so it builds nothing.
-            if grep -q '^revision = ""' kit.toml; then
-              echo "::notice::kit.toml pins no kit yet: the launchers are not built."
-            else
-              build=true
-            fi
-          elif [[ "${status}" == new && ( "${MANUAL}" != true || "${MANUAL_PUBLISH}" == true ) ]]; then
-            publish=true
-            build=true
-          elif [[ "${MANUAL}" == true ]]; then
-            build=true
-            # A released version gets the platforms of this run added to its release.
-            if [[ "${MANUAL_PUBLISH}" == true ]]; then
-              publish=true
-            fi
+          set -euo pipefail
+          source scripts/release-common.sh
+          version="$(launcher_version)"
+          if ! is_release_version "${version}"; then
+            echo "The launcher version must be a release (x.y.z), not ${version}." >&2
+            exit 1
           fi
-          echo "build=${build}" >> "${GITHUB_OUTPUT}"
-          echo "publish=${publish}" >> "${GITHUB_OUTPUT}"
+          echo "Launcher version: ${version}, kit $(sed -n 's/^version = "\(.*\)"$/\1/p' kit.toml | head -n 1)"
+          build=true
+          publish=false
+          case "${EVENT}" in
+            pull_request)
+              # A pull request checks the pipeline with the pinned kit; until kit.toml pins one
+              # there is nothing to bundle, so it builds nothing.
+              if grep -q '^revision = ""' kit.toml; then
+                echo "::notice::kit.toml pins no kit yet: the launchers are not built."
+                build=false
+              fi
+              ;;
+            # A new version is published (the launcher and publish jobs check it is new).
+            push) publish=true ;;
+            # By hand: builds; publishes a new version, or adds this run's platforms to a released
+            # one, only with "Publish" on.
+            workflow_dispatch) publish="${MANUAL_PUBLISH}" ;;
+          esac
+          {
+            echo "version=${version}"
+            echo "build=${build}"
+            echo "publish=${publish}"
+          } >> "${GITHUB_OUTPUT}"
+
+  # "released" when launcher-updates/latest.json already has the version, "new" otherwise; a new
+  # version without its CHANGELOG section fails here, before anything is built.
+  status:
+    name: Status
+    needs: version
+    uses: Alboria-Studio/release-tools/.github/workflows/channel-status.yml@v1
+    with:
+      tools_ref: v1
+      version: ${{ needs.version.outputs.version }}
+      manifest_prefix: launcher-updates
 
   launcher:
     name: Launcher ${{ matrix.platform }}
-    needs: version
-    if: needs.version.outputs.build == 'true'
+    needs: [version, status]
+    # A push builds only a version that is not released yet.
+    if: needs.version.outputs.build == 'true' && (github.event_name != 'push' || needs.status.outputs.status == 'new')
     strategy:
       fail-fast: false
       matrix:
@@ -166,6 +190,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: scripts/release-launcher.sh
 
+      # dist/<version>/ with the platform's files and its manifest entry, which the Publish job
+      # merges with the other platforms'.
       - name: Keep the release
         uses: actions/upload-artifact@v7
         with:
@@ -173,30 +199,33 @@ jobs:
           path: dist/
           retention-days: 7
 
+  # Publishes the platforms that built, even when another one failed (with none, it fails). A push
+  # publishes a new version only; by hand with "Publish" on, a released version gets this run's
+  # platforms added.
   publish:
     name: Publish
-    needs: [version, launcher]
-    # Publishes the platforms that built, even when another one failed; with none, the script fails.
-    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' }}
-    # Bash, Node and gh only, like the version check.
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-
-      # The platforms' files land in dist/<version>/, as one machine would leave them.
-      - name: Get the releases
-        uses: actions/download-artifact@v8
-        with:
-          pattern: launcher-*
-          path: dist
-          merge-multiple: true
-
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: |
-          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
-          scripts/publish-launcher.sh "dist/${version}"
+    needs: [version, status, launcher]
+    if: >-
+      !cancelled() && needs.status.result == 'success' && needs.launcher.result != 'skipped' &&
+      needs.version.outputs.publish == 'true' &&
+      (github.event_name == 'workflow_dispatch' || needs.status.outputs.status == 'new')
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@v1
+    with:
+      tools_ref: v1
+      version: ${{ needs.version.outputs.version }}
+      manifest_prefix: launcher-updates
+      files_prefix: launcher-v
+      installers_prefix: latest
+      # The kit the launchers bundle, recorded as launcher-v<version>/kit.toml (never replaced), so
+      # Pin kit can name this launcher to pin its kit again.
+      kit_toml: kit.toml
+      # The copy of latest.json that launchers older than 0.6.9 read.
+      legacy_releases_repo: Alboria-Studio/azura-releases
+      legacy_release_tag: launcher-updates
+      r2_bucket: azura-updates
+      # The S3-compatible endpoint of the Cloudflare account that holds the bucket (not a secret).
+      r2_endpoint: https://6055806f7858e57c2d2e0cf2ebd30105.r2.cloudflarestorage.com
+    secrets:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
