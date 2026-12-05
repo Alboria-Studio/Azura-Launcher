@@ -318,9 +318,23 @@ async fn launch_game(
     join_code: Option<String>,
     offline: Option<bool>,
 ) -> Result<(), LaunchError> {
-    let args = launch_args(join_code.as_deref(), offline.unwrap_or(false))?;
+    let mut args = launch_args(join_code.as_deref(), offline.unwrap_or(false))?;
+    args.extend(client_arg(env!("CARGO_PKG_VERSION")));
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     play(app, &process, &args)
+}
+
+/// The `client` string the game sends to Alboria (`alboria_client`), from this launcher's own
+/// version (`azura/0.7.5`, or `azura/0.7.5-test.2` for a test build). The service requires the
+/// latest release by it and puts a test build only with the same build (alboria-notes:
+/// release-channels.md). The command line wins over the kit's `azura.toml`, whose stamp drops
+/// anything after the first dash, so a promoted kit reports the launcher that carries it.
+///
+/// The development launcher passes none: it runs a runtime built from a local checkout, not the
+/// kit of its own version, so its version would say nothing true about that runtime; the game keeps
+/// what its own settings say, as before.
+fn client_arg(launcher_version: &str) -> Option<String> {
+    (!cfg!(feature = "dev")).then(|| format!("--alboria_client=azura/{launcher_version}"))
 }
 
 /// The game's arguments for Play: the room to join, if any, and with `offline` (a newer launcher
@@ -1385,6 +1399,19 @@ mod notice_link_tests {
         assert_eq!(launch_args(None, true).unwrap(), ["--network_mode=system_link"]);
         assert_eq!(launch_args(Some("K7QM-2XPA"), false).unwrap(), ["--alboria_join_code=K7QM-2XPA"]);
         assert!(launch_args(Some("--network_mode=online"), false).is_err());
+    }
+
+    #[test]
+    fn the_game_reports_the_launchers_own_version() {
+        use super::client_arg;
+        if cfg!(feature = "dev") {
+            assert_eq!(client_arg("0.7.5"), None);
+            return;
+        }
+        assert_eq!(client_arg("0.7.5").as_deref(), Some("--alboria_client=azura/0.7.5"));
+        assert_eq!(client_arg("0.7.5-test.2").as_deref(), Some("--alboria_client=azura/0.7.5-test.2"));
+        // The version this launcher is built with.
+        assert_eq!(client_arg(env!("CARGO_PKG_VERSION")), Some(format!("--alboria_client=azura/{}", env!("CARGO_PKG_VERSION"))));
     }
 
     #[test]
