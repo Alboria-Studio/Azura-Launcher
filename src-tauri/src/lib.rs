@@ -22,6 +22,7 @@ mod saves;
 mod settings;
 mod system;
 mod toolchain;
+mod update_channel;
 mod updater;
 mod versions;
 
@@ -826,7 +827,18 @@ async fn alboria_sign_in(
     gamertag: String,
 ) -> Result<Session, AlboriaError> {
     let identity = alboria_identity(&app)?;
-    alboria.sign_in(&identity, gamertag.trim()).await
+    let session = alboria.sign_in(&identity, gamertag.trim()).await?;
+    remember_tester(&app, session.tester);
+    Ok(session)
+}
+
+/// Keeps the account's tester flag in `launcher.toml`, where the update check reads it
+/// (`SettingsPaths::testing_channel`). A failure only costs the testing channel until the next
+/// sign-in, so it is logged and the request still succeeds.
+fn remember_tester(app: &tauri::AppHandle, tester: bool) {
+    if let Err(error) = settings_paths(app).and_then(|paths| paths.set_tester(tester)) {
+        log::warn!("The account's tester flag could not be saved: {error}");
+    }
 }
 
 /// Asks for a code sent to `email`: to create an account with `gamertag` ("create") or to link this
@@ -859,7 +871,9 @@ async fn alboria_verify(
     let identity = alboria_identity(&app)?;
     let code = code.as_deref().map(str::trim);
     let gamertag = gamertag.as_deref().map(str::trim);
-    alboria.verify(&identity, &purpose, &email, code, gamertag, language.as_deref().unwrap_or("en")).await
+    let session = alboria.verify(&identity, &purpose, &email, code, gamertag, language.as_deref().unwrap_or("en")).await?;
+    remember_tester(&app, session.tester);
+    Ok(session)
 }
 
 /// How the service is (alboria.rs, Status): whether it sends codes now, maintenance, notices and
@@ -900,11 +914,15 @@ async fn alboria_account_request(
     alboria.account_request(&identity, &gamertag, path, body).await
 }
 
-/// The account as the Account screen shows it: email, gamertag, tag and devices (each with
-/// `current` for this one).
+/// The account as the Account screen shows it: email, gamertag, tag, devices (each with `current`
+/// for this one) and, from a service that sends it, the tester flag, which is kept as well.
 #[tauri::command]
 async fn alboria_account(app: tauri::AppHandle, alboria: tauri::State<'_, Alboria>) -> Result<serde_json::Value, AlboriaError> {
-    alboria_account_request(&app, &alboria, "/v1/account", serde_json::json!({})).await
+    let account = alboria_account_request(&app, &alboria, "/v1/account", serde_json::json!({})).await?;
+    if let Some(tester) = alboria::tester_in(&account) {
+        remember_tester(&app, tester);
+    }
+    Ok(account)
 }
 
 /// Removes a device from the account; this one too, which signs this installation out of it.
@@ -1244,6 +1262,7 @@ pub fn run() {
         .manage(AlboriaEvents::default())
         .manage(LastDiagnostic::default())
         .manage(updater::UpdateState::default())
+        .manage(updater::FoundUpdate::default())
         .invoke_handler(tauri::generate_handler![
             pick_game_folder,
             pick_game_image,

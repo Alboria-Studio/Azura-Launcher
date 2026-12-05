@@ -447,15 +447,20 @@ const simulatedAccount = { account: null, devices: [] };
 const simulatedQuery = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
 const simulatedCodesOff = simulatedQuery.has("codesoff");
 const simulatedVerifyBy = simulatedQuery.get("verifyby");
+// "?tester" in the address makes the simulated account a tester, which shows Testing builds.
+const simulatedTester = simulatedQuery.has("tester");
 const simulatedError = (error, extra = {}) => ({ status: 400, error, message: error, retryIn: null, attemptsLeft: null, ...extra });
 const SIMULATED_CODE = "123456";
 
-/** Signs this installation in with `gamertag`; { gamertag, tag }. Rejects with no_account until it is linked. */
+/**
+ * Signs this installation in with `gamertag`; { gamertag, tag, emailVerified, verifyBy, tester }.
+ * Rejects with no_account until it is linked.
+ */
 export const alboriaSignIn = async (gamertag) => {
   if (isNativeApp) return tauri.core.invoke("alboria_sign_in", { gamertag });
   if (!simulatedAccount.account) throw simulatedError("no_account");
   simulatedAccount.account.gamertag = gamertag;
-  return { gamertag, tag: simulatedAccount.account.tag };
+  return { gamertag, tag: simulatedAccount.account.tag, tester: simulatedTester };
 };
 
 /** Asks for a code: purpose "create" (with the gamertag) or "signin"; { expiresIn, resendIn }. */
@@ -510,7 +515,7 @@ export const alboriaVerify = async ({ purpose, email, code, gamertag = "User", l
   const verified = !simulatedCodesOff && !simulatedVerifyBy;
   simulatedAccount.account = {
     email, gamertag, tag: purpose === "signin" ? 97 : 3290,
-    email_verified: verified, verify_by: verified ? null : simulatedVerifyBy,
+    email_verified: verified, verify_by: verified ? null : simulatedVerifyBy, tester: simulatedTester,
   };
   simulatedAccount.devices = [{ public_key: "this", title_id: "4D5308AB", platform: "Mac", created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), current: true }];
   return {
@@ -518,10 +523,14 @@ export const alboriaVerify = async ({ purpose, email, code, gamertag = "User", l
     tag: simulatedAccount.account.tag,
     emailVerified: simulatedAccount.account.email_verified,
     verifyBy: simulatedAccount.account.verify_by,
+    tester: simulatedTester,
   };
 };
 
-/** The account: { email, gamertag, tag, devices: [{ public_key, title_id, platform, created_at, last_seen_at, current }] }. */
+/**
+ * The account: { email, gamertag, tag, devices: [{ public_key, title_id, platform, created_at,
+ * last_seen_at, current }] }, and `tester` from a service that sends it.
+ */
 export const alboriaAccount = async () => {
   if (isNativeApp) return tauri.core.invoke("alboria_account");
   if (!simulatedAccount.account) throw simulatedError("no_account");

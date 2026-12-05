@@ -463,7 +463,11 @@
     "playVerifyBy": "Az Alboria-fiókod nincs megerősítve. Erősítsd meg az e-mail-címed {date} előtt, különben törlődik.",
     "overlayTitle": "Alboria overlay",
     "overlayHelp": "A barátaid, meghívásaid és szobád a játékban. Nyisd meg ezzel a billentyűvel, vagy kontrolleren a Back nyomva tartásával és az RB megnyomásával.",
-    "overlayKey": "Az Alboria overlay billentyűje"
+    "overlayKey": "Az Alboria overlay billentyűje",
+    "testingTitle": "Tesztverziók",
+    "testingHelp": "Megkapod a következő verziót a megjelenése előtt, hogy kipróbáld. Lehetnek benne hibák, és online csak az azonos verziót használó játékosokkal játszhatsz.",
+    "testingOff": "Ki",
+    "testingOn": "Be"
   },
   "accountErrors": {
     "no_link": "Ezzel a kóddal nem vár böngésző. Ellenőrizd, vagy kérj újat a weboldalon.",
@@ -569,6 +573,7 @@
     "roomGone": "Az a szoba már nincs nyitva",
     "teamFull": "A barátod csapatában nincs több hely",
     "matchStarting": "A meccs most kezdődik, próbáld újra egy pillanat múlva",
+    "wrongBuild": "Más verziót használsz, mint ez a játékos: a tesztverziók csak azonos verzióval játszhatnak",
     "requestToast": "{name} barátkérést küldött",
     "failed": "Az Alboria nem válaszolt. Próbáld újra.",
     "reason": {

@@ -463,7 +463,11 @@
     "playVerifyBy": "你的 Alboria 帳號尚未驗證。請在 {date} 前驗證電子郵件，否則帳號將被刪除。",
     "overlayTitle": "Alboria 覆蓋介面",
     "overlayHelp": "在遊戲中查看好友、邀請和房間。用這個鍵開啟，或在手把上按住 Back 再按 RB。",
-    "overlayKey": "Alboria 覆蓋介面的按鍵"
+    "overlayKey": "Alboria 覆蓋介面的按鍵",
+    "testingTitle": "測試版本",
+    "testingHelp": "在正式推出前搶先取得下一個版本並試玩。可能會有錯誤，線上只能與相同版本的玩家同玩。",
+    "testingOff": "關閉",
+    "testingOn": "開啟"
   },
   "accountErrors": {
     "no_link": "沒有瀏覽器以這組代碼等待。請檢查代碼，或在網站上取得新的代碼。",
@@ -569,6 +573,7 @@
     "roomGone": "該房間已不再開放",
     "teamFull": "好友的隊伍已沒有空位",
     "matchStarting": "比賽正在開始，請稍後再試",
+    "wrongBuild": "你與這位玩家的版本不同：測試版本只能與相同版本同玩",
     "requestToast": "{name} 向你送出好友請求",
     "failed": "Alboria 沒有回應，請再試一次。",
     "reason": {

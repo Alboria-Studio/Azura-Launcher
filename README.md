@@ -313,6 +313,15 @@ against `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` and restarts int
 carries the player kit of its platform, so a new launcher is also how fixes to the game reach
 players: once it has updated, it rebuilds or relinks the runtime from the new kit.
 
+Testers get the next release's test builds (`x.y.z-test.N`) before everyone else
+(`alboria-notes: release-channels.md`). An Alboria account with the tester flag sees a Testing
+builds setting in Account (`testing_builds` in `launcher.toml`, with the flag the service last
+sent as `tester`); with it on, the launcher also reads `launcher-updates/testing/latest.json` and
+takes the higher version. With it off, or once the account loses the flag, a test build goes back
+to the latest release, even a lower one. `src-tauri/src/update_channel.rs` makes that choice with
+no Tauri code, so other Alboria launchers can copy it with its tests; `updater.rs` reads the
+manifests and installs the update the check found.
+
 Releases are published to Alboria's download host, `updates.alboria.org`: a Cloudflare R2 bucket,
 `azura-updates`, public only through that domain (`scripts/release-common.sh`, and the updater
 endpoint in `tauri.conf.json`). Each version's files go under `launcher-v<version>/`, the newest

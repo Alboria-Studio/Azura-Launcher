@@ -205,6 +205,12 @@ const state = {
   minimizeWhilePlaying: true,
   // The key that opens the Alboria overlay in the game (bind_alboria_overlay).
   overlayKey: "F1",
+  // Testing builds (testing_builds): whether the player wants the next release's test builds. It
+  // counts only for an account with the tester flag.
+  testingBuilds: false,
+  // Whether the signed-in account has the tester flag, as the service last said (settings.rs keeps
+  // it; account.js updates it from each sign-in). Shows the Testing builds setting.
+  tester: false,
   // The graphics cards the runtime lists (see src-tauri/src/gpus.rs), once asked for.
   gpus: { devices: [], automatic: null },
 };
@@ -225,10 +231,21 @@ const currentSettings = () => ({
   minimizeWhilePlaying: state.minimizeWhilePlaying,
   account: state.account,
   overlayKey: state.overlayKey,
+  testingBuilds: state.testingBuilds,
 });
 
 /** Pending save timer; null when everything is saved. */
 let saveTimer = null;
+
+/**
+ * Saves the settings at once, instead of SAVE_DELAY_MS later: for a change the native side reads
+ * right after (the update channel). Rejects when saving fails.
+ */
+const persistNow = async () => {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  await saveSettings(currentSettings());
+};
 
 /** Saves the settings SAVE_DELAY_MS after the last call. */
 const persist = () => {
@@ -1669,6 +1686,38 @@ const lookForUpdate = (atStart = false) => {
 };
 
 /**
+ * Looks again after the update channel changed (Testing builds turned on or off, or the account's
+ * tester flag changed): an update found on the other channel is forgotten first, so the one shown
+ * and installed is the new channel's. Nothing changes while an update installs.
+ */
+const lookAgainForUpdate = () => {
+  if (state.updateProgress !== null) return;
+  state.update = null;
+  state.updateFailed = false;
+  renderUpdate();
+  renderService();
+  lookForUpdate();
+};
+
+/** Wires the Testing builds setting (shown by account.js only to testers). */
+const setupTestingBuilds = () => {
+  const select = document.getElementById("testing-builds");
+  select.addEventListener("change", async () => {
+    state.testingBuilds = select.value === "on";
+    try {
+      // Saved before looking: the updater reads the channel from launcher.toml.
+      await persistNow();
+    } catch (error) {
+      console.error("Saving settings failed:", error);
+      toast(t("toast.saveFailed", { detail: String(error) }));
+      return;
+    }
+    console.info(`Testing builds ${state.testingBuilds ? "on" : "off"}: looking for an update on the new channel.`);
+    lookAgainForUpdate();
+  });
+};
+
+/**
  * After an update's restart (updater.rs keeps it across), the launcher's window stays closed while
  * the update window prepares the game from the new kit; then it shows itself, saying the update is
  * installed. A build that fails still shows the launcher, with the build's error on Play.
@@ -2331,13 +2380,21 @@ const loadSavedSettings = async () => {
 
 createSpores();
 // The welcome screen and the Account section; renderPlay reads its player line, so it comes first.
-const account = setupAccount({ state, persist, renderPlay, toast, t, getLocale });
+// A change of the tester flag changes the update channel only while Testing builds is on. The
+// settings are written first: the channel also needs the account choice, which may be unsaved yet.
+const onTesterChange = async () => {
+  if (!state.testingBuilds) return;
+  await persistNow().catch((error) => console.error("Saving settings failed:", error));
+  lookAgainForUpdate();
+};
+const account = setupAccount({ state, persist, renderPlay, toast, t, getLocale, onTesterChange });
 setupNavigation();
 // The controller belongs to the game while it runs.
 setupGamepad({ showView, blocked: () => state.game !== "idle", t, onLocaleChange, onInput: onGamepadInput });
 setupLaunch();
 setupInstall();
 setupGraphics();
+setupTestingBuilds();
 setupLanguages();
 setupSaves();
 setupAchievements();
@@ -2373,6 +2430,8 @@ state.gameLanguageChosen = Boolean(settings.gameLanguageChosen);
 state.achievementsView = achievementView(settings.achievementsView);
 state.seenReleaseNotes = settings.seenReleaseNotes ?? null;
 state.account = settings.account ?? null;
+state.testingBuilds = Boolean(settings.testingBuilds);
+state.tester = Boolean(settings.tester);
 onLocaleChange(renderAll);
 await initI18n(settings.uiLanguage);
 document.getElementById("ui-language").value = getPreference();

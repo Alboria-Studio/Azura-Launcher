@@ -463,7 +463,11 @@
     "playVerifyBy": "Twoje konto Alboria nie jest zweryfikowane. Zweryfikuj adres e-mail przed {date}, inaczej zostanie usunięte.",
     "overlayTitle": "Nakładka Alborii",
     "overlayHelp": "Twoi znajomi, zaproszenia i pokój w grze. Otwórz ją tym klawiszem albo na padzie, przytrzymując Back i naciskając RB.",
-    "overlayKey": "Klawisz nakładki Alborii"
+    "overlayKey": "Klawisz nakładki Alborii",
+    "testingTitle": "Wersje testowe",
+    "testingHelp": "Otrzymuj następną wersję przed premierą, aby ją wypróbować. Może zawierać błędy, a online grasz tylko z graczami na tej samej wersji.",
+    "testingOff": "Wyłączone",
+    "testingOn": "Włączone"
   },
   "accountErrors": {
     "no_link": "Żadna przeglądarka nie czeka z tym kodem. Sprawdź go albo pobierz nowy na stronie.",
@@ -569,6 +573,7 @@
     "roomGone": "Ten pokój nie jest już otwarty",
     "teamFull": "W drużynie znajomego nie ma miejsca",
     "matchStarting": "Mecz się zaczyna, spróbuj za chwilę",
+    "wrongBuild": "Masz inną wersję niż ten gracz: wersje testowe grają tylko z tą samą wersją",
     "requestToast": "{name} wysłał ci zaproszenie do znajomych",
     "failed": "Alboria nie odpowiedziała. Spróbuj ponownie.",
     "reason": {

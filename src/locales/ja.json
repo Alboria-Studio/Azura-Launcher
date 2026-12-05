@@ -463,7 +463,11 @@
     "playVerifyBy": "Alboria アカウントが確認されていません。{date} までにメールアドレスを確認しないと、削除されます。",
     "overlayTitle": "Alboria オーバーレイ",
     "overlayHelp": "ゲーム内でフレンド、招待、ルームを表示します。このキー、またはコントローラーで Back を押したまま RB を押すと開きます。",
-    "overlayKey": "Alboria オーバーレイのキー"
+    "overlayKey": "Alboria オーバーレイのキー",
+    "testingTitle": "テスト版",
+    "testingHelp": "次のバージョンをリリース前に受け取って試せます。不具合がある場合があり、オンラインでは同じビルドのプレイヤーとだけ遊べます。",
+    "testingOff": "オフ",
+    "testingOn": "オン"
   },
   "accountErrors": {
     "no_link": "そのコードで待っているブラウザはありません。確認するか、サイトで新しいコードを取得してください。",
@@ -569,6 +573,7 @@
     "roomGone": "そのルームはもう開いていません",
     "teamFull": "フレンドのチームに空きがありません",
     "matchStarting": "試合を開始しています。少し待ってからもう一度お試しください",
+    "wrongBuild": "このプレイヤーとビルドが異なります。テスト版は同じビルド同士でしか遊べません",
     "requestToast": "{name} からフレンドリクエストが届きました",
     "failed": "Alboria から応答がありません。もう一度お試しください。",
     "reason": {

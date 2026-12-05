@@ -603,6 +603,21 @@
             <select id="overlay-key" data-i18n-attr="aria-label:account.overlayKey"></select>
           </div>
 
+          <!-- Testing builds (testing_builds, settings.rs): only for an account with the tester flag
+               (account.js, renderAccount). On, the updater also reads the testing manifest
+               (update_channel.rs). -->
+          <div class="panel is-alboria place-observatory data-panel" id="testing-panel" hidden>
+            <span class="alb-place" data-i18n="world.observatory"></span>
+            <div>
+              <h2 class="panel-title" data-i18n="account.testingTitle"></h2>
+              <p class="help" data-i18n="account.testingHelp"></p>
+            </div>
+            <select id="testing-builds" data-i18n-attr="aria-label:account.testingTitle">
+              <option value="off" data-i18n="account.testingOff"></option>
+              <option value="on" data-i18n="account.testingOn"></option>
+            </select>
+          </div>
+
           <div class="panel is-alboria place-archive data-panel">
             <span class="alb-place" data-i18n="world.archive"></span>
             <div>

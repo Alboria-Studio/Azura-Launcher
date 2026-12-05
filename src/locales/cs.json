@@ -463,7 +463,11 @@
     "playVerifyBy": "Váš účet Alboria není ověřený. Ověřte svůj e-mail do {date}, jinak bude smazán.",
     "overlayTitle": "Překryv Alborie",
     "overlayHelp": "Tví přátelé, pozvánky a místnost přímo ve hře. Otevři ho touto klávesou, nebo na ovladači podržením Back a stiskem RB.",
-    "overlayKey": "Klávesa překryvu Alborie"
+    "overlayKey": "Klávesa překryvu Alborie",
+    "testingTitle": "Testovací verze",
+    "testingHelp": "Získej příští verzi ještě před vydáním a vyzkoušej ji. Může obsahovat chyby a online hraješ jen s hráči se stejnou verzí.",
+    "testingOff": "Vypnuto",
+    "testingOn": "Zapnuto"
   },
   "accountErrors": {
     "no_link": "S tímto kódem nečeká žádný prohlížeč. Zkontroluj ho nebo si na webu vyžádej nový.",
@@ -569,6 +573,7 @@
     "roomGone": "Ta místnost už není otevřená",
     "teamFull": "V týmu tvého přítele už není místo",
     "matchStarting": "Zápas právě začíná, zkus to za chvíli znovu",
+    "wrongBuild": "Máš jinou verzi než tento hráč: testovací verze hrají jen se stejnou verzí",
     "requestToast": "{name} vám poslal žádost o přátelství",
     "failed": "Alboria neodpověděla. Zkuste to znovu.",
     "reason": {

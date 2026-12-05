@@ -12,6 +12,7 @@ import {
   canJoin,
   createEventQueue,
   friendActivity,
+  friendErrorKey,
   noticesAllowed,
   onlineCount,
   ownAvailability,
@@ -108,4 +109,16 @@ test("a friend comes online when they were offline and now are online or playing
   assert.equal(cameOnline(undefined, playing("joinable")), true);
   assert.equal(cameOnline({ status: "online" }, playing("joinable")), false);
   assert.equal(cameOnline({ status: "online" }, { status: "offline" }), false);
+});
+
+test("each refused request has its own message, and an unknown one the general one", () => {
+  assert.equal(friendErrorKey({ status: 409, error: "wrong_build" }), "wrongBuild");
+  assert.equal(friendErrorKey({ error: "list_full" }), "listFull");
+  assert.equal(friendErrorKey({ error: "invite_only" }), "roomGone");
+  assert.equal(friendErrorKey({ error: "room_not_found" }), "roomGone");
+  assert.equal(friendErrorKey({ error: "team_full" }), "teamFull");
+  assert.equal(friendErrorKey({ error: "match_starting" }), "matchStarting");
+  assert.equal(friendErrorKey({ error: "not_in_room" }), "notInRoom");
+  assert.equal(friendErrorKey({ error: "network" }), "failed");
+  assert.equal(friendErrorKey(null), "failed");
 });

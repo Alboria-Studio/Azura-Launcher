@@ -463,7 +463,11 @@
     "playVerifyBy": "Dein Alboria-Konto ist nicht bestätigt. Bestätige deine E-Mail-Adresse vor dem {date}, sonst wird es gelöscht.",
     "overlayTitle": "Alboria-Overlay",
     "overlayHelp": "Deine Freunde, Einladungen und dein Raum im Spiel. Öffne es mit dieser Taste oder am Controller, indem du Back hältst und RB drückst.",
-    "overlayKey": "Taste des Alboria-Overlays"
+    "overlayKey": "Taste des Alboria-Overlays",
+    "testingTitle": "Testversionen",
+    "testingHelp": "Erhalte die nächste Version vor ihrer Veröffentlichung, um sie auszuprobieren. Sie kann Fehler haben, und online spielst du nur mit Spielern derselben Version.",
+    "testingOff": "Aus",
+    "testingOn": "An"
   },
   "accountErrors": {
     "no_link": "Kein Browser wartet mit diesem Code. Prüfe ihn oder hol dir auf der Website einen neuen.",
@@ -569,6 +573,7 @@
     "roomGone": "Dieser Raum ist nicht mehr offen",
     "teamFull": "Im Team deines Freundes ist kein Platz frei",
     "matchStarting": "Das Match beginnt gerade, versuch es gleich noch einmal",
+    "wrongBuild": "Du hast eine andere Version als dieser Spieler: Testversionen spielen nur mit derselben Version",
     "requestToast": "{name} hat dir eine Freundschaftsanfrage geschickt",
     "failed": "Alboria hat nicht geantwortet. Versuche es erneut.",
     "reason": {
