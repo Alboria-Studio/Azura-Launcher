@@ -300,6 +300,12 @@ const showView = (name) => {
   if (name === "achievements") {
     refreshAchievements();
   }
+  // The add-ons' state follows the runtime and the game files, which can change while the launcher
+  // stays open. Not while a game runs or a package installs: reading it may make RAAM's Shadow's
+  // patch again, in the folder the running game reads or the install is writing.
+  if (name === "install" && state.game === "idle" && !dlc.installing) {
+    refreshDlc();
+  }
 };
 
 const setupNavigation = () => {
@@ -797,6 +803,8 @@ const setupLaunch = () => {
     renderPlay();
     // The game may have unlocked achievements.
     refreshAchievements();
+    // Starting the game prepares the add-ons' patch: their state may have changed.
+    refreshDlc();
   });
 
   document.getElementById("game-log-hide").addEventListener("click", () => {
@@ -830,6 +838,8 @@ const runRuntimeInstall = async () => {
     // The runtime reads the achievements, so they can show now.
     refreshAchievements();
     refreshGpus();
+    // An add-on that waited for this runtime can be prepared now.
+    refreshDlc();
     return true;
   } catch (error) {
     const [key, vars] = buildErrorMessage(error);
