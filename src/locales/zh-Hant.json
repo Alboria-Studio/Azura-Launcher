@@ -665,6 +665,7 @@
       "restart": "重新啟動",
       "game": "遊戲"
     },
+    "stepOf": "第 {step} 步，共 {total} 步",
     "doing": {
       "check": "正在尋找新版本…",
       "download": "正在下載…",

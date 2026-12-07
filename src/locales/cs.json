@@ -665,6 +665,7 @@
       "restart": "Restart",
       "game": "Hra"
     },
+    "stepOf": "Krok {step} z {total}",
     "doing": {
       "check": "Hledám novější verzi…",
       "download": "Stahování…",

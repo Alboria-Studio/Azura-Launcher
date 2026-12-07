@@ -665,6 +665,7 @@
       "restart": "Újraindítás",
       "game": "Játék"
     },
+    "stepOf": "{step}. lépés / {total}",
     "doing": {
       "check": "Újabb verzió keresése…",
       "download": "Letöltés…",
