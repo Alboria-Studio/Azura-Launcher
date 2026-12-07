@@ -260,14 +260,20 @@ async fn install_runtime(
     if process.is_running() {
         return Err(builder::BuildError::AlreadyRunning);
     }
-    let dir = runtime_dir(&app).map_err(builder::BuildError::Io)?;
-    match runtime_source(&app) {
+    build_runtime(&app).await?;
+    get_runtime_status(app).await.map_err(builder::BuildError::Io)
+}
+
+/// Copies or builds the runtime from where it comes from (`install_runtime`).
+async fn build_runtime(app: &tauri::AppHandle) -> Result<(), builder::BuildError> {
+    let dir = runtime_dir(app).map_err(builder::BuildError::Io)?;
+    match runtime_source(app) {
         RuntimeSource::Build(build) => {
             install::install(&build, &dir).map_err(builder::BuildError::Io)?;
         }
         RuntimeSource::Kit(kit) => {
-            let (game, version) = game_build(&app)?;
-            let work = work_dir(&app, &version).map_err(builder::BuildError::Io)?;
+            let (game, version) = game_build(app)?;
+            let work = work_dir(app, &version).map_err(builder::BuildError::Io)?;
             let events = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let folders = builder::BuildFolders { kit: &kit, game: &game, work: &work, runtime: &dir };
@@ -278,7 +284,28 @@ async fn install_runtime(
         }
         RuntimeSource::None => return Err(builder::BuildError::NoKit),
     }
-    get_runtime_status(app).await.map_err(builder::BuildError::Io)
+    Ok(())
+}
+
+/// After a launcher update (`updater::resume`, in the update window's Game step): rebuilds or
+/// relinks the runtime from the new kit when the one installed was not built from it, so Play is
+/// ready when the launcher shows. Nothing to do without a kit, or without a known game in the saved
+/// folder (Play then asks for the game as usual). Resolves to whether it built.
+pub(crate) async fn prepare_runtime_after_update(app: &tauri::AppHandle) -> Result<bool, builder::BuildError> {
+    let status = runtime_status(app).map_err(builder::BuildError::Io)?;
+    let needed = status.source == "kit" && status.build_found && (!status.installed || status.update_available);
+    if !needed {
+        return Ok(false);
+    }
+    if let Err(error) = game_build(app) {
+        log::info!("No known game in the saved folder: the runtime is prepared when Play has one ({error:?}).");
+        return Ok(false);
+    }
+    log::info!(
+        "Preparing the runtime from the new kit ({}).",
+        status.update_kind.unwrap_or(if status.installed { "update" } else { "first build" })
+    );
+    build_runtime(app).await.map(|()| true)
 }
 
 /// Shows a failed build's log in the system's file manager. Only a `build.log` inside the
@@ -1253,25 +1280,26 @@ async fn install_update(app: tauri::AppHandle, process: tauri::State<'_, GamePro
     updater::install(app).await
 }
 
-/// The update under way, for the update window, and for the main one to know it has to prepare
-/// the game before showing itself (see `updater.rs`). `None` when there is none.
+/// The update under way, for the update window (see `updater.rs`). `None` when there is none.
 #[tauri::command]
 fn update_state(state: tauri::State<'_, updater::UpdateState>) -> Option<updater::PendingUpdate> {
     state.get()
 }
 
-/// Ends an update once the game is ready: the update window closes and the launcher shows itself.
-/// Returns the update that ended, if any.
+/// What the start's update check came to (`updater::StartCheckOutcome`), once it has; the main
+/// window also hears it as `update-start-check`.
 #[tauri::command]
-fn finish_update(app: tauri::AppHandle) -> Option<updater::PendingUpdate> {
-    updater::finish(&app)
+fn start_check_outcome(state: tauri::State<'_, updater::StartCheck>) -> Option<updater::StartCheckOutcome> {
+    state.get()
 }
 
-/// Ends the start's update check (updater::end_check): the launcher shows. Whether it was on.
+/// The update that ended in this launcher after its restart (`updater::UpdateDone`), once it has;
+/// the main window also hears it as `update-done`.
 #[tauri::command]
-fn end_update_check(app: tauri::AppHandle) -> bool {
-    updater::end_check(&app)
+fn update_done(state: tauri::State<'_, updater::UpdateDoneState>) -> Option<updater::UpdateDone> {
+    state.get()
 }
+
 
 /// Builds and runs the Tauri application. Blocks until the last window closes.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1290,6 +1318,8 @@ pub fn run() {
         .manage(LastDiagnostic::default())
         .manage(updater::UpdateState::default())
         .manage(updater::FoundUpdate::default())
+        .manage(updater::StartCheck::default())
+        .manage(updater::UpdateDoneState::default())
         .invoke_handler(tauri::generate_handler![
             pick_game_folder,
             pick_game_image,
@@ -1313,8 +1343,8 @@ pub fn run() {
             check_for_update,
             install_update,
             update_state,
-            finish_update,
-            end_update_check,
+            start_check_outcome,
+            update_done,
             get_save_status,
             repair_saves,
             reset_saves,
@@ -1358,6 +1388,24 @@ pub fn run() {
             dev_game_sound_set
         ])
         .setup(|app| {
+            // The launcher's log: the terminal in debug builds, a file in the system's log folder in
+            // release builds (macOS ~/Library/Logs/<identifier>/), kept small, with the interface's
+            // own messages forwarded to it (platform.js). First, so the update's start is in it.
+            let log_target = if cfg!(debug_assertions) {
+                tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout)
+            } else {
+                tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir { file_name: Some("launcher".into()) })
+            };
+            app.handle().plugin(
+                tauri_plugin_log::Builder::new()
+                    .clear_targets()
+                    .target(log_target)
+                    .level(log::LevelFilter::Info)
+                    .max_file_size(2_000_000)
+                    .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(3))
+                    .build(),
+            )?;
+            log::info!("Azura launcher {} starting.", app.package_info().version);
             // The development launcher talks to the Alboria server it chose (Local by default).
             if cfg!(feature = "dev") {
                 let saved = dev_server_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok());
@@ -1373,14 +1421,6 @@ pub fn run() {
             updater::resume(app.handle());
             // Otherwise the launcher first looks for a newer version, as Steam or Discord do.
             updater::open_check(app.handle());
-            // Debug builds log to the terminal that started them; release builds stay quiet.
-            if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
-            }
             Ok(())
         })
         .run(context)

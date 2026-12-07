@@ -1,8 +1,8 @@
 /*
  * The update window (update.html, src-tauri/src/updater.rs): what an update is doing while the
  * launcher is closed. It reads the update under way (update_state) and follows its events: the
- * download's progress, each step, and the game's build in the new launcher. The main window ends it
- * (finish_update) once the game is ready; this window only shows.
+ * download's progress, each step, and the game's build in the new launcher. The native side closes
+ * it once the game is ready (updater.rs resume); this window only shows.
  */
 
 import { initI18n, t, translatePage } from "./i18n.js";
