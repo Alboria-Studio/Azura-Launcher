@@ -329,6 +329,9 @@
     "folderTitle": "Saves folder",
     "folderHelp": "Where your campaign checkpoints, profile and downloadable content live. Changing it moves them there, after a backup.",
     "folderCloseGame": "Close the game to move your saves",
+    "showInFinder": "Show in Finder",
+    "documentsOffer": "Your saves are still in Documents: the launcher could not move them to its own folder, or the game was running.",
+    "moveToDefault": "Move to the launcher's folder",
     "kindBeforeMove": "Before moving",
     "kindBeforeReplace": "Before replacing",
     "eyebrow": "Checkpoints and profile"

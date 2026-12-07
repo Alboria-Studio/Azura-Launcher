@@ -329,6 +329,9 @@
     "folderTitle": "Carpeta de partidas",
     "folderHelp": "Donde viven tus puntos de control, tu perfil y el contenido descargable. Al cambiarla se mueven allí, después de hacer una copia.",
     "folderCloseGame": "Cierra el juego para mover tus partidas",
+    "showInFinder": "Mostrar en el Finder",
+    "documentsOffer": "Tus partidas siguen en Documentos: el launcher no pudo moverlas a su propia carpeta, o el juego estaba abierto.",
+    "moveToDefault": "Mover a la carpeta del launcher",
     "kindBeforeMove": "Antes de mover",
     "kindBeforeReplace": "Antes de reemplazar",
     "eyebrow": "Puntos de control y perfil"

@@ -978,6 +978,8 @@ select:hover, .path:hover { border-color: var(--steel-hi); }
 .path-row > .path, .path-row > select { flex: 1 1 200px; width: auto; }
 .path-row[hidden] { display: none; }
 #saves-conflict { margin-top: 12px; }
+#saves-documents { margin-top: 12px; }
+#reveal-saves[hidden] { display: none; }
 
 /* Folder check result: a coloured dot like a status light, then the message. */
 .check { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-family: var(--font-ui); font-weight: 600; font-size: 18px; letter-spacing: 0.02em; color: var(--text-soft); }

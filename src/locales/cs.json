@@ -329,6 +329,9 @@
     "folderTitle": "Složka uložených pozic",
     "folderHelp": "Zde jsou vaše kontrolní body, profil a stahovatelný obsah. Po změně se sem přesunou, nejprve se vytvoří záloha.",
     "folderCloseGame": "Pro přesun uložených pozic zavřete hru",
+    "showInFinder": "Zobrazit ve Finderu",
+    "documentsOffer": "Tvoje uložené hry jsou stále v Dokumentech: launcher je nemohl přesunout do své složky, nebo hra běžela.",
+    "moveToDefault": "Přesunout do složky launcheru",
     "kindBeforeMove": "Před přesunem",
     "kindBeforeReplace": "Před nahrazením",
     "eyebrow": "Kontrolní body a profil"

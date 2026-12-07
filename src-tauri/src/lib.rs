@@ -763,6 +763,15 @@ async fn open_saves_folder(app: tauri::AppHandle) -> Result<(), String> {
     saves::open_saves_folder_internal(&saves)
 }
 
+/// Shows the saves folder itself in Finder (selected in the folder that holds it), since the
+/// default one is inside Library, which Finder hides.
+#[tauri::command]
+async fn reveal_saves_folder(app: tauri::AppHandle) -> Result<(), String> {
+    let saves = settings_paths(&app)?.saves_folder()?;
+    std::fs::create_dir_all(&saves).map_err(|e| e.to_string())?;
+    reveal(&saves)
+}
+
 /// Opens the file picker for a downloadable content package. Returns `None` when the user cancels.
 #[tauri::command]
 async fn pick_dlc_package(app: tauri::AppHandle) -> Option<String> {
@@ -1267,6 +1276,10 @@ fn end_update_check(app: tauri::AppHandle) -> bool {
 /// Builds and runs the Tauri application. Blocks until the last window closes.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Before the window opens, so nothing reads the saves folder until its saves are in place.
+    #[cfg(target_os = "macos")]
+    saves::move_out_of_documents_at_start(&context.config().identifier);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1308,6 +1321,7 @@ pub fn run() {
             create_save_backup,
             restore_save_backup,
             open_saves_folder,
+            reveal_saves_folder,
             get_achievements,
             get_compiler_status,
             install_compiler,
@@ -1369,7 +1383,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running the Azura launcher");
 }
 
