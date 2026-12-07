@@ -6,6 +6,27 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.7.6
+
+- Online: after a short loss of the connection the game signs back in to Alboria by itself, and
+  says that it is reconnecting.
+- Fire, glows and smoke no longer show square blocks at a render resolution above the console's,
+  such as 4K.
+- Co-op: a player who joins a chapter through a room now gets their character.
+- Our clouds are no longer drawn over buildings and distant scenery on Ultra.
+- With the interface drawn after upscaling, the War Journal, the invite list, the scoreboard and
+  other list screens show their content again.
+- The killer's name no longer runs under their weapon's drawing.
+- macOS: the graphics options no longer lower the frame rate while they are open.
+- macOS: on base Apple chips (no Pro, Max or Ultra), the upscaling presets render at 1280x720 with
+  MetalFX temporal, and frame generation pauses while the graphics card has no time left for it.
+  The performance overlay shows the frames on screen with frame generation on.
+- macOS: saves now live in the launcher's own folder instead of Documents. Saves in the old
+  default folder are moved once, after a backup; a folder you chose is never moved. Saves has a
+  Show in Finder button.
+- Editions are recognised by their game image, so more editions work, including German and
+  Italian. RAAM's Shadow shows its real state right after the runtime is updated.
+
 ## 0.7.5
 
 - Testers can get builds before they are released: an Alboria account marked as a tester sees a
