@@ -329,6 +329,9 @@
     "folderTitle": "Cartella dei salvataggi",
     "folderHelp": "Dove si trovano i checkpoint, il profilo e i contenuti scaricabili. Cambiandola vengono spostati lì, dopo un backup.",
     "folderCloseGame": "Chiudi il gioco per spostare i salvataggi",
+    "showInFinder": "Mostra nel Finder",
+    "documentsOffer": "I tuoi salvataggi sono ancora in Documenti: il launcher non è riuscito a spostarli nella sua cartella, oppure il gioco era aperto.",
+    "moveToDefault": "Sposta nella cartella del launcher",
     "kindBeforeMove": "Prima dello spostamento",
     "kindBeforeReplace": "Prima della sostituzione",
     "eyebrow": "Checkpoint e profilo"

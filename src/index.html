@@ -490,7 +490,14 @@
               <p class="help" data-i18n="saves.folderHelp"></p>
               <div class="path-row">
                 <input class="path" id="saves-path" type="text" readonly>
+                <!-- macOS only: the default folder is inside Library, which Finder hides. -->
+                <button class="btn" id="reveal-saves" data-i18n="saves.showInFinder"></button>
                 <button class="btn" id="pick-saves" data-i18n="install.change"></button>
+              </div>
+              <!-- Shown on macOS when the saves stayed in Documents, to move them to the default. -->
+              <div class="path-row" id="saves-documents" hidden>
+                <p class="check" data-state="warn" data-i18n="saves.documentsOffer"></p>
+                <button class="btn" id="saves-move-default" data-i18n="saves.moveToDefault"></button>
               </div>
               <!-- Shown when the chosen folder already holds saves, to confirm replacing them. -->
               <div class="path-row" id="saves-conflict" hidden>

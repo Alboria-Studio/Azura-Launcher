@@ -329,6 +329,9 @@
     "folderTitle": "セーブデータのフォルダー",
     "folderHelp": "チェックポイント、プロフィール、ダウンロードコンテンツの保存先です。変更すると、バックアップを作成してから移動します。",
     "folderCloseGame": "セーブデータを移動するにはゲームを終了してください",
+    "showInFinder": "Finderで表示",
+    "documentsOffer": "セーブデータはまだ「書類」フォルダにあります。ランチャーが自分のフォルダに移動できなかったか、ゲームが起動中でした。",
+    "moveToDefault": "ランチャーのフォルダに移動",
     "kindBeforeMove": "移動前",
     "kindBeforeReplace": "置き換え前",
     "eyebrow": "チェックポイントとプロフィール"

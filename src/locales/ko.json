@@ -329,6 +329,9 @@
     "folderTitle": "저장 데이터 폴더",
     "folderHelp": "체크포인트, 프로필, 다운로드 콘텐츠가 저장되는 곳입니다. 변경하면 백업을 만든 뒤 그곳으로 옮깁니다.",
     "folderCloseGame": "저장 데이터를 옮기려면 게임을 종료하세요",
+    "showInFinder": "Finder에서 보기",
+    "documentsOffer": "저장 데이터가 아직 문서 폴더에 있습니다. 런처가 자체 폴더로 옮기지 못했거나 게임이 실행 중이었습니다.",
+    "moveToDefault": "런처 폴더로 이동",
     "kindBeforeMove": "이동 전",
     "kindBeforeReplace": "교체 전",
     "eyebrow": "체크포인트와 프로필"

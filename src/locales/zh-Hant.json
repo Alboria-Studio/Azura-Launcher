@@ -329,6 +329,9 @@
     "folderTitle": "存檔資料夾",
     "folderHelp": "你的檢查點、設定檔和下載內容存放的位置。變更後會先備份，再移到新位置。",
     "folderCloseGame": "請關閉遊戲以移動存檔",
+    "showInFinder": "在 Finder 中顯示",
+    "documentsOffer": "你的存檔仍在「文件」中：啟動器無法將其移到自己的資料夾，或遊戲正在執行。",
+    "moveToDefault": "移到啟動器的資料夾",
     "kindBeforeMove": "移動前",
     "kindBeforeReplace": "取代前",
     "eyebrow": "檢查點與設定檔"
