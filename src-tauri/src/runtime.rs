@@ -439,12 +439,26 @@ mod tests {
     }
 
     /// Writes a stand-in runtime: a shell script run as `azura` from `runtime`.
+    ///
+    /// A child shell writes the file, so this test process never holds it open for writing.
+    /// Tests run in parallel threads, and on Linux a process started by another thread inherits
+    /// every descriptor open at that moment until it execs; if one of them were this file's write
+    /// descriptor, starting the script would fail with "Text file busy" (ETXTBSY).
     #[cfg(unix)]
     fn fake_runtime(runtime: &Path, script: &str) {
-        use std::os::unix::fs::PermissionsExt;
+        use std::io::Write;
         let executable = executable_path(runtime);
-        std::fs::write(&executable, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut writer = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("cat > \"$1\" && chmod 755 \"$1\"")
+            .arg("sh")
+            .arg(&executable)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Dropping stdin after the write closes the pipe, so `cat` sees the end of the script.
+        writer.stdin.take().unwrap().write_all(format!("#!/bin/sh\n{script}\n").as_bytes()).unwrap();
+        assert!(writer.wait().unwrap().success(), "cannot write the fake runtime");
     }
 
     #[cfg(unix)]
