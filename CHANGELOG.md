@@ -6,6 +6,16 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.7.7
+
+- Updates: when a new version is out, the launcher installs it before it opens, and never shows
+  itself first. If the check takes too long, the launcher opens and offers the update as usual.
+- Updates: after the launcher updates itself, it also prepares the game for the new version, so
+  the runtime no longer has to be updated on its own afterwards.
+- The update window shows each step as its own piece of the bar, with its name and "Step N of 5",
+  so the current step is clear.
+- The launcher keeps a log file, to help find problems reported by players.
+
 ## 0.7.6
 
 - Online: after a short loss of the connection the game signs back in to Alboria by itself, and
