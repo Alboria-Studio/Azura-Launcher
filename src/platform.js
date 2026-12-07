@@ -340,6 +340,11 @@ export const openSavesFolder = async () => {
   if (isNativeApp) return tauri.core.invoke("open_saves_folder");
 };
 
+/** Shows the saves folder itself, selected, in Finder (macOS). */
+export const revealSavesFolder = async () => {
+  if (isNativeApp) return tauri.core.invoke("reveal_saves_folder");
+};
+
 
 /**
  * The player's achievements for the Achievements section (see src-tauri/src/achievements.rs), for

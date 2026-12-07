@@ -32,16 +32,17 @@ export const resolutionScalesFor = (_os) => RESOLUTION_SCALES;
  * (AutoRenderResolution in runtime/src/menu/pc_options.cpp, which also never goes taller than the
  * screen):
  *   - Apple Silicon with at least 16 GB of memory: 2 with 14 GPU cores or more (Pro, Max and Ultra
- *     chips), 1.5 (1920 x 1080) with 8 or more (the base chips from M1 on);
+ *     chips);
  *   - without a core count, the chip's name: 2 for Pro, Max and Ultra;
- *   - anything else, or an unknown machine: 1, the console's own resolution.
+ *   - anything else, or an unknown machine: 1, the console's own resolution. The base chips (fewer
+ *     than 14 GPU cores) get it too: MetalFX temporal scales it up to the screen, and its cost at a
+ *     larger input leaves them too little GPU time for the game.
  */
 export const autoResolutionScale = (system) => {
   if (!system || (system.arch && system.arch !== "aarch64")) return 1;
   if (system.memoryGb != null && system.memoryGb < 16) return 1;
   if (system.gpuCores != null && system.gpuCores > 0) {
-    if (system.gpuCores >= 14) return 2;
-    return system.gpuCores >= 8 ? 1.5 : 1;
+    return system.gpuCores >= 14 ? 2 : 1;
   }
   return /\b(Pro|Max|Ultra)\b/.test(system.chip ?? "") ? 2 : 1;
 };

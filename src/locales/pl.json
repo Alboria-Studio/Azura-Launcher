@@ -329,6 +329,9 @@
     "folderTitle": "Folder zapisów",
     "folderHelp": "Tu są punkty kontrolne, profil i zawartość do pobrania. Po zmianie zostaną tam przeniesione, po wykonaniu kopii zapasowej.",
     "folderCloseGame": "Zamknij grę, aby przenieść zapisy",
+    "showInFinder": "Pokaż w Finderze",
+    "documentsOffer": "Twoje zapisy są nadal w folderze Dokumenty: launcher nie mógł przenieść ich do własnego folderu albo gra była uruchomiona.",
+    "moveToDefault": "Przenieś do folderu launchera",
     "kindBeforeMove": "Przed przeniesieniem",
     "kindBeforeReplace": "Przed zastąpieniem",
     "eyebrow": "Punkty kontrolne i profil"

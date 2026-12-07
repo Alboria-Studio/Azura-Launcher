@@ -78,6 +78,7 @@ import {
   showBuildLog,
   getSaveStatus,
   openSavesFolder,
+  revealSavesFolder,
   pickGameFolder,
   pickGameImage,
   onPathDropped,
@@ -139,6 +140,10 @@ const state = {
   // Folder for the saves (shown in the Installation view; changed only by moving the saves) and
   // the folder waiting for the player to confirm replacing the saves already in it.
   savesFolder: "",
+  /** The folder saves go to when the player has not chosen one (settings.rs). */
+  savesDefaultFolder: "",
+  /** On macOS, whether the saves stayed in Documents, so the Saves page offers the move. */
+  savesInDocuments: false,
   savesConflict: null,
   // "idle", "starting" (asked to start) or "running" (the process is up).
   game: "idle",
@@ -299,6 +304,12 @@ const showView = (name) => {
   }
   if (name === "achievements") {
     refreshAchievements();
+  }
+  // The add-ons' state follows the runtime and the game files, which can change while the launcher
+  // stays open. Not while a game runs or a package installs: reading it may make RAAM's Shadow's
+  // patch again, in the folder the running game reads or the install is writing.
+  if (name === "install" && state.game === "idle" && !dlc.installing) {
+    refreshDlc();
   }
 };
 
@@ -797,6 +808,8 @@ const setupLaunch = () => {
     renderPlay();
     // The game may have unlocked achievements.
     refreshAchievements();
+    // Starting the game prepares the add-ons' patch: their state may have changed.
+    refreshDlc();
   });
 
   document.getElementById("game-log-hide").addEventListener("click", () => {
@@ -830,6 +843,8 @@ const runRuntimeInstall = async () => {
     // The runtime reads the achievements, so they can show now.
     refreshAchievements();
     refreshGpus();
+    // An add-on that waited for this runtime can be prepared now.
+    refreshDlc();
     return true;
   } catch (error) {
     const [key, vars] = buildErrorMessage(error);
@@ -2072,6 +2087,13 @@ const renderSavesFolder = () => {
   if (state.savesConflict) {
     document.getElementById("saves-conflict-text").textContent = t("install.savesConflict", { folder: state.savesConflict });
   }
+  // Finder hides Library, where the default folder is on macOS (also shown in the browser preview,
+  // which looks like macOS until the system is known).
+  document.getElementById("reveal-saves").hidden = Boolean(state.system?.os) && state.system.os !== "macos";
+  document.getElementById("saves-documents").hidden = !state.savesInDocuments || !state.savesDefaultFolder;
+  const moveDefault = document.getElementById("saves-move-default");
+  moveDefault.disabled = busy;
+  moveDefault.title = busy ? t("saves.folderCloseGame") : "";
 };
 
 const renderSaves = () => {
@@ -2186,6 +2208,7 @@ const setupSaves = () => {
   const moveSaves = async (folder, replace) => {
     try {
       state.savesFolder = await changeSavesFolder(folder, replace);
+      state.savesInDocuments = false;
       state.savesConflict = null;
       toast(t("toast.savesMoved"));
     } catch (error) {
@@ -2202,6 +2225,10 @@ const setupSaves = () => {
     if (folder && folder !== state.savesFolder) await moveSaves(folder, false);
   });
   document.getElementById("saves-replace").addEventListener("click", () => moveSaves(state.savesConflict, true));
+  document.getElementById("saves-move-default").addEventListener("click", () => moveSaves(state.savesDefaultFolder, false));
+  document.getElementById("reveal-saves").addEventListener("click", () =>
+    revealSavesFolder().catch((error) => console.error("Show in Finder failed:", error)),
+  );
   document.getElementById("saves-cancel").addEventListener("click", () => {
     state.savesConflict = null;
     renderSavesFolder();
@@ -2423,6 +2450,8 @@ await refreshRuntime();
 refreshCompiler();
 const settings = await loadSavedSettings();
 state.savesFolder = settings.savesFolder ?? "";
+state.savesDefaultFolder = settings.savesDefaultFolder ?? "";
+state.savesInDocuments = Boolean(settings.savesInDocuments);
 applyStoredGraphics(settings);
 state.userName = TEXT_RULES.gamertag.clean(settings.userName ?? "");
 state.gameLanguage = settings.gameLanguage ?? null;

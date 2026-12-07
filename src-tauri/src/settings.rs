@@ -204,6 +204,15 @@ pub struct Settings {
     /// the saves (`SettingsPaths::set_saves_folder`) changes it, so the interface may leave it out.
     #[serde(default)]
     pub saves_folder: String,
+    /// The folder saves go to when the player has not chosen one (`saves::default_folder`), for
+    /// the Saves page to offer it. Read-only: `save` ignores it.
+    #[serde(default)]
+    pub saves_default_folder: String,
+    /// On macOS, whether the saves are still in Documents (`saves::documents_folder`), where they
+    /// stay when the launcher could not move them out; the Saves page then offers the move.
+    /// Read-only: `save` ignores it.
+    #[serde(default)]
+    pub saves_in_documents: bool,
     /// Whether the launcher minimizes itself while the game runs, so its window costs the game
     /// nothing to draw, and comes back when the game ends.
     #[serde(default = "default_true")]
@@ -249,6 +258,9 @@ struct LauncherFile {
     seen_release_notes: Option<String>,
     gpu: Option<String>,
     saves_folder: Option<String>,
+    /// Whether the launcher has run its one-time move of the saves out of Documents on macOS
+    /// (`saves::move_out_of_documents`), whatever its outcome, so it never runs again.
+    saves_documents_move_done: bool,
     minimize_while_playing: bool,
     account: Option<String>,
     testing_builds: bool,
@@ -266,6 +278,7 @@ impl Default for LauncherFile {
             seen_release_notes: None,
             gpu: None,
             saves_folder: None,
+            saves_documents_move_done: false,
             minimize_while_playing: true,
             account: None,
             testing_builds: false,
@@ -315,6 +328,8 @@ fn set_or_remove(document: &mut DocumentMut, key: &str, item: Option<Item>) {
 pub struct SettingsPaths {
     runtime_config: PathBuf,
     launcher_config: PathBuf,
+    /// The launcher's data folder, which holds the default saves folder on macOS.
+    app_data: PathBuf,
 }
 
 impl SettingsPaths {
@@ -322,6 +337,7 @@ impl SettingsPaths {
         Self {
             runtime_config: app_data_dir.join(RUNTIME_CONFIG),
             launcher_config: app_data_dir.join(LAUNCHER_CONFIG),
+            app_data: app_data_dir.to_path_buf(),
         }
     }
 
@@ -337,11 +353,36 @@ impl SettingsPaths {
 
     /// Folder for the saves: the one chosen, or the default.
     pub fn saves_folder(&self) -> Result<PathBuf, String> {
-        Ok(self
-            .load_launcher_file()?
-            .saves_folder
-            .map(PathBuf::from)
-            .unwrap_or_else(crate::saves::default_folder))
+        Ok(self.chosen_saves_folder()?.unwrap_or_else(|| self.default_saves_folder()))
+    }
+
+    /// The saves folder the player chose (or that the launcher kept for them), `None` when the
+    /// saves are in the default folder.
+    pub fn chosen_saves_folder(&self) -> Result<Option<PathBuf>, String> {
+        Ok(self.load_launcher_file()?.saves_folder.map(PathBuf::from))
+    }
+
+    /// The folder saves go to when the player has not chosen one.
+    pub fn default_saves_folder(&self) -> PathBuf {
+        crate::saves::default_folder(&self.app_data)
+    }
+
+    /// Whether the one-time move of the saves out of Documents has run.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn documents_move_done(&self) -> Result<bool, String> {
+        Ok(self.load_launcher_file()?.saves_documents_move_done)
+    }
+
+    /// Records that the one-time move of the saves out of Documents ran, and, with `kept`, the
+    /// folder the saves stayed in as the saves folder, in one write.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn record_documents_move(&self, kept: Option<&Path>) -> Result<(), String> {
+        let mut file = self.load_launcher_file()?;
+        file.saves_documents_move_done = true;
+        if let Some(folder) = kept {
+            file.saves_folder = Some(folder.to_string_lossy().into_owned());
+        }
+        self.save_launcher_file(&file)
     }
 
     /// Records `folder` as the saves folder (after the saves have been moved there).
@@ -379,10 +420,9 @@ impl SettingsPaths {
             .map_err(|e| format!("{} is not valid TOML: {e}", self.runtime_config.display()))?;
 
         let launcher = self.load_launcher_file()?;
-        let saves_folder = launcher
-            .saves_folder
-            .clone()
-            .unwrap_or_else(|| crate::saves::default_folder().to_string_lossy().into_owned());
+        let default_folder = self.default_saves_folder();
+        let saves_folder = launcher.saves_folder.clone().map(PathBuf::from).unwrap_or_else(|| default_folder.clone());
+        let saves_in_documents = cfg!(target_os = "macos") && saves_folder == crate::saves::documents_folder();
 
         Ok(Settings {
             game_folder: get_string(&runtime, KEY_GAME_DATA_ROOT),
@@ -403,7 +443,9 @@ impl SettingsPaths {
             achievements_view: launcher.achievements_view,
             seen_release_notes: launcher.seen_release_notes,
             gpu: launcher.gpu,
-            saves_folder,
+            saves_folder: saves_folder.to_string_lossy().into_owned(),
+            saves_default_folder: default_folder.to_string_lossy().into_owned(),
+            saves_in_documents,
             minimize_while_playing: launcher.minimize_while_playing,
             account: launcher.account,
             testing_builds: launcher.testing_builds,
@@ -494,6 +536,7 @@ impl SettingsPaths {
             seen_release_notes: settings.seen_release_notes.clone(),
             gpu: settings.gpu.clone(),
             saves_folder: stored.saves_folder,
+            saves_documents_move_done: stored.saves_documents_move_done,
             minimize_while_playing: settings.minimize_while_playing,
             account,
             testing_builds: settings.testing_builds,
@@ -527,7 +570,9 @@ mod tests {
             achievements_view: "badges".into(),
             seen_release_notes: Some("0.1.0".into()),
             gpu: Some("0123456789abcdef0123456789abcdef".into()),
-            saves_folder: crate::saves::default_folder().to_string_lossy().into_owned(),
+            saves_folder: "/Saves".into(),
+            saves_default_folder: "/Saves".into(),
+            saves_in_documents: false,
             minimize_while_playing: false,
             account: Some(ACCOUNT_ALBORIA.into()),
             overlay_key: "F2".into(),
@@ -569,7 +614,8 @@ mod tests {
     fn the_saves_folder_changes_only_through_set_saves_folder() {
         let dir = temp_folder("saves-folder");
         let paths = SettingsPaths::new(&dir);
-        assert_eq!(paths.saves_folder().unwrap(), crate::saves::default_folder());
+        assert_eq!(paths.saves_folder().unwrap(), crate::saves::default_folder(&dir));
+        assert_eq!(paths.chosen_saves_folder().unwrap(), None);
 
         paths.set_saves_folder(Path::new("/Volumes/Backup/Gears")).unwrap();
         let mut settings = sample_settings();
@@ -577,6 +623,29 @@ mod tests {
         paths.save(&settings).unwrap();
         assert_eq!(paths.saves_folder().unwrap(), PathBuf::from("/Volumes/Backup/Gears"));
         assert_eq!(paths.load().unwrap().saves_folder, "/Volumes/Backup/Gears");
+    }
+
+    #[test]
+    fn the_documents_move_is_recorded_with_the_folder_kept() {
+        let dir = temp_folder("documents-move");
+        let paths = SettingsPaths::new(&dir);
+        assert!(!paths.documents_move_done().unwrap());
+
+        paths.record_documents_move(Some(Path::new("/Users/p/Documents/Games Saves/Gears3-Azura"))).unwrap();
+        assert!(paths.documents_move_done().unwrap());
+        assert_eq!(paths.saves_folder().unwrap(), PathBuf::from("/Users/p/Documents/Games Saves/Gears3-Azura"));
+        // Saving the settings from the interface keeps the record.
+        paths.save(&sample_settings()).unwrap();
+        assert!(paths.documents_move_done().unwrap());
+    }
+
+    #[test]
+    fn the_saves_are_in_documents_only_on_macos_when_kept_there() {
+        let dir = temp_folder("in-documents");
+        let paths = SettingsPaths::new(&dir);
+        assert!(!paths.load().unwrap().saves_in_documents);
+        paths.set_saves_folder(&crate::saves::documents_folder()).unwrap();
+        assert_eq!(paths.load().unwrap().saves_in_documents, cfg!(target_os = "macos"));
     }
 
     #[test]
@@ -595,7 +664,10 @@ mod tests {
         let dir = temp_folder("roundtrip");
         let paths = SettingsPaths::new(&dir);
         paths.save(&sample_settings()).unwrap();
-        assert_eq!(paths.load().unwrap(), sample_settings());
+        // The saves folders are read-only: they load as the stored and default ones.
+        let default = paths.default_saves_folder().to_string_lossy().into_owned();
+        let expected = Settings { saves_folder: default.clone(), saves_default_folder: default, ..sample_settings() };
+        assert_eq!(paths.load().unwrap(), expected);
     }
 
     #[test]

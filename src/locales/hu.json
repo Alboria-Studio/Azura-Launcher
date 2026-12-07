@@ -329,6 +329,9 @@
     "folderTitle": "Mentések mappája",
     "folderHelp": "Itt vannak az ellenőrzőpontjaid, a profilod és a letölthető tartalmak. Ha megváltoztatod, biztonsági mentés után oda kerülnek.",
     "folderCloseGame": "Zárd be a játékot a mentések áthelyezéséhez",
+    "showInFinder": "Megjelenítés a Finderben",
+    "documentsOffer": "A mentéseid még a Dokumentumok mappában vannak: a launcher nem tudta áthelyezni őket a saját mappájába, vagy a játék futott.",
+    "moveToDefault": "Áthelyezés a launcher mappájába",
     "kindBeforeMove": "Áthelyezés előtt",
     "kindBeforeReplace": "Felülírás előtt",
     "eyebrow": "Ellenőrzőpontok és profil"

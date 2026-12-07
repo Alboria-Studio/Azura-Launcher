@@ -329,6 +329,9 @@
     "folderTitle": "Pasta de saves",
     "folderHelp": "Onde ficam seus checkpoints, seu perfil e o conteúdo para download. Ao mudá-la, eles são movidos para lá, depois de um backup.",
     "folderCloseGame": "Feche o jogo para mover seus saves",
+    "showInFinder": "Mostrar no Finder",
+    "documentsOffer": "Seus jogos salvos ainda estão em Documentos: o launcher não conseguiu movê-los para a própria pasta, ou o jogo estava aberto.",
+    "moveToDefault": "Mover para a pasta do launcher",
     "kindBeforeMove": "Antes de mover",
     "kindBeforeReplace": "Antes de substituir",
     "eyebrow": "Pontos de controlo e perfil"

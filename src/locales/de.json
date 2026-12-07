@@ -329,6 +329,9 @@
     "folderTitle": "Spielstandordner",
     "folderHelp": "Hier liegen deine Kontrollpunkte, dein Profil und die Zusatzinhalte. Wenn du ihn änderst, werden sie nach einer Sicherung dorthin verschoben.",
     "folderCloseGame": "Schließe das Spiel, um deine Spielstände zu verschieben",
+    "showInFinder": "Im Finder zeigen",
+    "documentsOffer": "Deine Spielstände liegen noch in Dokumente: Der Launcher konnte sie nicht in seinen eigenen Ordner verschieben, oder das Spiel lief.",
+    "moveToDefault": "In den Ordner des Launchers verschieben",
     "kindBeforeMove": "Vor dem Verschieben",
     "kindBeforeReplace": "Vor dem Ersetzen",
     "eyebrow": "Checkpoints und Profil"

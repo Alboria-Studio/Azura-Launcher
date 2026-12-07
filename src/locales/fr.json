@@ -329,6 +329,9 @@
     "folderTitle": "Dossier des sauvegardes",
     "folderHelp": "Là où se trouvent vos points de contrôle, votre profil et le contenu téléchargeable. Le changer les y déplace, après une copie de sécurité.",
     "folderCloseGame": "Fermez le jeu pour déplacer vos sauvegardes",
+    "showInFinder": "Afficher dans le Finder",
+    "documentsOffer": "Vos sauvegardes sont toujours dans Documents : le launcher n'a pas pu les déplacer dans son propre dossier, ou le jeu était lancé.",
+    "moveToDefault": "Déplacer vers le dossier du launcher",
     "kindBeforeMove": "Avant le déplacement",
     "kindBeforeReplace": "Avant le remplacement",
     "eyebrow": "Points de contrôle et profil"

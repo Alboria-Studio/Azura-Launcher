@@ -10,13 +10,14 @@
 //!    every value is big-endian, the file starts with the `XEX2` signature, and an optional header
 //!    table follows, whose execution info entry holds the title ID and media ID;
 //! 2. the title ID must be the game's (from `versions.toml`), otherwise it is another game;
-//! 3. the SHA-256 of the whole executable must match a known build, because recompiled code and
-//!    patches only fit the exact executable they were made from.
+//! 3. the SHA-256 of the whole executable must match a known build, or else the SHA-256 of its image
+//!    (every byte after the header) must match a known build's, because recompiled code and patches
+//!    only fit the code they were made from. Two editions whose image hashes match differ only in
+//!    the header (signature, media ID, region) and run the same code (see `versions.toml`), so an
+//!    edition no entry lists plays as the first one with its image, under its own media ID.
 //!
-//! For a build the project does not know, the result also carries the SHA-256 of the executable's
-//! image (every byte after the header), so the player can report the edition. Two editions whose
-//! image hashes match differ only in the header (signature, media ID, region) and run the same
-//! code (see the comment at the end of `versions.toml`).
+//! For a build the project does not know, the result carries both hashes, so the player can report
+//! the edition.
 //!
 //! The game languages present are found from the engine's per-language config bundles,
 //! `GearGame/CookedXbox360/Coalesced_<LANG>.bin` (INT, FRA, RUS, ...).
@@ -338,13 +339,25 @@ fn identify(
     let Ok(hashes) = hash(info.image_offset) else {
         return FolderCheck::InvalidXex { folder };
     };
-    match registry.find_by_hash(&hashes.whole) {
-        Some(version) => FolderCheck::Ok {
+    if let Some(version) = registry.find_by_hash(&hashes.whole) {
+        return FolderCheck::Ok {
             folder,
             title_id,
             media_id,
             version_id: version.id.clone(),
             version_name: version.name.clone(),
+            languages,
+        };
+    }
+    // An edition no entry lists, with the code of one that is: built and played as that one (its
+    // version ID picks the build and its manifest), named after its own languages.
+    match registry.find_by_image_hash(&hashes.image) {
+        Some(version) => FolderCheck::Ok {
+            folder,
+            title_id,
+            media_id,
+            version_id: version.id.clone(),
+            version_name: unlisted_edition_name(&languages),
             languages,
         },
         None => FolderCheck::UnsupportedVersion {
@@ -355,6 +368,18 @@ fn identify(
             xex_sha256: hashes.whole,
             image_sha256: hashes.image,
         },
+    }
+}
+
+/// The name shown for an edition `versions.toml` does not list but whose code it knows: its own
+/// languages besides the international English every edition has ("DEU", "ITA", "FRA/RUS"), or
+/// "INT" for an edition with no other.
+fn unlisted_edition_name(languages: &[String]) -> String {
+    let own: Vec<&str> = languages.iter().map(String::as_str).filter(|code| *code != "INT").collect();
+    if own.is_empty() {
+        "INT".to_owned()
+    } else {
+        own.join("/")
     }
 }
 
@@ -388,9 +413,11 @@ mod tests {
         hex(&Sha256::digest(bytes))
     }
 
-    /// A registry that knows exactly one executable: `xex`.
+    /// A registry that knows exactly one executable: `xex`, and its image (the bytes after the
+    /// sample header, or the whole of a shorter one).
     fn registry_for(xex: &[u8]) -> Registry {
         let hash = sha256_hex(xex);
+        let image = sha256_hex(xex.get(0x50..).unwrap_or(xex));
         Registry::parse(&format!(
             r#"
             title_id = "4D5308AB"
@@ -399,6 +426,7 @@ mod tests {
             name = "Test"
             media_id = "00000001"
             xex_sha256 = "{hash}"
+            image_sha256 = "{image}"
             manifest = "runtime/azura_00000001.toml"
             "#
         ))
@@ -507,6 +535,40 @@ mod tests {
             FolderCheck::MissingXexInImage { folder: folder(&without_xex) }
         );
         assert!(copy_xex_from_image(&without_xex, &dir.join("default.xex")).is_err());
+    }
+
+    #[test]
+    fn an_unlisted_edition_with_a_known_image_plays_as_that_build() {
+        let dir = temp_folder("unlisted");
+        let known = sample_header(TEST_TITLE_ID, 0x0000_0001);
+        // Another edition: the same image after a header with another media ID.
+        let xex = sample_header(TEST_TITLE_ID, 0x7554_392D);
+        std::fs::write(dir.join(XEX_FILE_NAME), &xex).unwrap();
+        let cooked = dir.join(COOKED_DIR);
+        std::fs::create_dir_all(&cooked).unwrap();
+        for name in ["Coalesced_INT.bin", "Coalesced_DEU.bin"] {
+            std::fs::write(cooked.join(name), b"").unwrap();
+        }
+        assert_eq!(
+            check_folder(&dir, &registry_for(&known)),
+            FolderCheck::Ok {
+                folder: dir.to_string_lossy().into_owned(),
+                title_id: "4D5308AB".into(),
+                media_id: "7554392D".into(),
+                version_id: "test".into(),
+                version_name: "DEU".into(),
+                languages: vec!["DEU".into(), "INT".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn names_an_unlisted_edition_after_its_own_languages() {
+        let names = |codes: &[&str]| unlisted_edition_name(&codes.iter().map(|c| c.to_string()).collect::<Vec<_>>());
+        assert_eq!(names(&["INT", "ITA"]), "ITA");
+        assert_eq!(names(&["FRA", "INT", "RUS"]), "FRA/RUS");
+        assert_eq!(names(&["INT"]), "INT");
+        assert_eq!(names(&[]), "INT");
     }
 
     #[test]

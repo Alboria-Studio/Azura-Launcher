@@ -8,6 +8,11 @@
 //! Before the launcher managed it, the runtime used `~/.local/share/azura`. Its saves are moved to
 //! the chosen folder the first time the game starts from the launcher. The shader cache that
 //! folder also holds is not a save: it goes to the launcher's own cache folder instead.
+//!
+//! On macOS the default saves folder is `Saves` in the launcher's data folder, out of Documents
+//! (which macOS guards with an access prompt). Saves still in the Documents folder Linux and
+//! Windows use by default are moved there once, when the launcher starts
+//! (`move_out_of_documents`).
 
 use std::fs;
 use std::io;
@@ -16,17 +21,26 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-/// Folder for saves when the player has not chosen one, relative to the home folder. The
-/// development launcher has its own, so it never touches the published launcher's saves or its
-/// Alboria identity (which lives in the saves folder).
-const DEFAULT_SAVES: &str = if cfg!(feature = "dev") {
+/// Folder for saves when the player has not chosen one on Linux and Windows, relative to the home
+/// folder; on macOS, the folder `move_out_of_documents` moves saves out of. The development
+/// launcher has its own, so it never touches the published launcher's saves or its Alboria
+/// identity (which lives in the saves folder).
+const DOCUMENTS_SAVES: &str = if cfg!(feature = "dev") {
     "Documents/Games Saves/Gears3-Azura (DEV)"
 } else {
     "Documents/Games Saves/Gears3-Azura"
 };
 
+/// Folder for saves when the player has not chosen one on macOS, inside the launcher's data
+/// folder. The development launcher has its own data folder (its own bundle identifier), so its
+/// saves stay apart from the published launcher's.
+const APP_DATA_SAVES: &str = "Saves";
+
 /// Where the runtime kept its data before the launcher chose the folder, relative to home.
 const LEGACY_USER_DATA: &str = ".local/share/azura";
+
+/// Folder of the launcher's data folder that keeps the save backups.
+const BACKUPS_ENTRY: &str = "backups";
 
 /// Entry of the runtime's user data folder that is a cache, not a save.
 const CACHE_ENTRY: &str = "cache";
@@ -59,9 +73,25 @@ fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// Folder saves go to when the player has not chosen one.
-pub fn default_folder() -> PathBuf {
-    home().join(DEFAULT_SAVES)
+/// Folder saves go to when the player has not chosen one: in the launcher's data folder
+/// (`app_data`) on macOS, in Documents on Linux and Windows.
+pub fn default_folder(app_data: &Path) -> PathBuf {
+    default_folder_for(app_data, cfg!(target_os = "macos"))
+}
+
+/// `default_folder` for macOS (`macos`) or for the other systems, so tests check both anywhere.
+fn default_folder_for(app_data: &Path, macos: bool) -> PathBuf {
+    if macos {
+        app_data.join(APP_DATA_SAVES)
+    } else {
+        documents_folder()
+    }
+}
+
+/// The default saves folder in Documents: the default on Linux and Windows, and on macOS the
+/// folder `move_out_of_documents` moves saves out of.
+pub fn documents_folder() -> PathBuf {
+    home().join(DOCUMENTS_SAVES)
 }
 
 /// Where the runtime kept its data before the launcher managed it.
@@ -212,6 +242,159 @@ pub fn prepare(saves: &Path, cache: &Path) -> Result<(), SavesError> {
     fs::create_dir_all(cache).map_err(|e| SavesError::Io(format!("{}: {e}", cache.display())))
 }
 
+/// What `move_out_of_documents` did with the saves in Documents. The move runs only on macOS; on
+/// the other systems this code is built for its tests alone.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocumentsMove {
+    /// Nothing to move: done on an earlier start, a folder the player chose, or no saves there.
+    NotNeeded,
+    /// The saves are now in the default folder.
+    Moved,
+    /// The game was running, so the saves stay in Documents, which becomes the saves folder.
+    KeptGameRunning,
+    /// Moving failed (the reason is attached) and nothing changed: the saves stay in Documents,
+    /// which becomes the saves folder.
+    KeptFailed(String),
+}
+
+/// Moves, once, the saves of a player who never chose a folder from Documents (`documents`) to
+/// the default folder (`default`), and records that it ran so it never runs again.
+///
+/// It runs when the launcher starts, before anything reads the saves folder: an empty default
+/// would otherwise look like a new player, and the account would make a new `identity.toml`
+/// there. A folder the player chose is never moved. The saves leaving are backed up first
+/// ("Before moving", as when the player moves them from the Saves page), and `identity.toml`
+/// moves with them but stays out of the backup, so its key is never copied.
+///
+/// The whole folder moves in one rename, or is copied and then removed when it is on another
+/// disk, so a failure leaves it complete in Documents, never split between the two. When the game
+/// is running (`game_running`) or the move fails, Documents is recorded as the chosen saves
+/// folder: everything keeps working from there, and the Saves page offers the move.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn move_out_of_documents(
+    settings: &crate::settings::SettingsPaths,
+    documents: &Path,
+    default: &Path,
+    backups: &Path,
+    game_running: impl FnOnce() -> bool,
+) -> DocumentsMove {
+    match settings.documents_move_done() {
+        Ok(false) => {}
+        // Already done, or the settings cannot be read: nothing is moved on a guess.
+        Ok(true) | Err(_) => return DocumentsMove::NotNeeded,
+    }
+    let chosen = settings.chosen_saves_folder().ok().flatten();
+    if chosen.is_some() || !has_saves(documents) {
+        // A folder left with nothing in it but hidden files goes; anything else stays.
+        if chosen.is_none() {
+            remove_empty_folder(documents);
+        }
+        return record(settings, None, DocumentsMove::NotNeeded);
+    }
+    if game_running() {
+        return record(settings, Some(documents), DocumentsMove::KeptGameRunning);
+    }
+    let moved = if has_saves(default) {
+        Err(SavesError::DestinationHasSaves(default.to_string_lossy().into_owned()))
+    } else {
+        backups_before_move(backups, documents, default, false).and_then(|_| relocate_folder(documents, default))
+    };
+    match moved {
+        Ok(()) => {
+            // "Games Saves" may hold other games' saves: it goes only when nothing is left in it.
+            if let Some(parent) = documents.parent() {
+                let _ = fs::remove_dir(parent);
+            }
+            record(settings, None, DocumentsMove::Moved)
+        }
+        Err(error) => record(settings, Some(documents), DocumentsMove::KeptFailed(format!("{error:?}"))),
+    }
+}
+
+/// Runs `move_out_of_documents` for the launcher with bundle `identifier`, whose data folder is
+/// `~/Library/Application Support/<identifier>` (Tauri's `app_data_dir` on macOS), and logs what
+/// it did. Called when the launcher starts, before its window opens.
+#[cfg(target_os = "macos")]
+pub fn move_out_of_documents_at_start(identifier: &str) {
+    let app_data = home().join("Library/Application Support").join(identifier);
+    let settings = crate::settings::SettingsPaths::new(&app_data);
+    let executable = crate::runtime::executable_path(&app_data.join("runtime"));
+    let outcome = move_out_of_documents(
+        &settings,
+        &documents_folder(),
+        &settings.default_saves_folder(),
+        &app_data.join(BACKUPS_ENTRY),
+        || runtime_running(&executable),
+    );
+    match outcome {
+        DocumentsMove::NotNeeded => {}
+        DocumentsMove::Moved => log::info!("Moved the saves out of Documents to {}", settings.default_saves_folder().display()),
+        DocumentsMove::KeptGameRunning => log::warn!("The game is running: the saves stay in Documents"),
+        DocumentsMove::KeptFailed(error) => log::warn!("Moving the saves out of Documents failed, they stay there: {error}"),
+    }
+}
+
+/// Records that `move_out_of_documents` ran (with `kept` as the chosen saves folder when the saves
+/// stayed there) and returns `outcome`. A failure to record is logged: the next start tries again.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn record(settings: &crate::settings::SettingsPaths, kept: Option<&Path>, outcome: DocumentsMove) -> DocumentsMove {
+    if let Err(error) = settings.record_documents_move(kept) {
+        log::warn!("Could not record the move of the saves out of Documents: {error}");
+    }
+    outcome
+}
+
+/// Moves the folder `from` to `to` (which holds no saves): one rename on the same disk, else a
+/// copy followed by removing `from`. A copy that fails is removed, leaving `from` as it was.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn relocate_folder(from: &Path, to: &Path) -> Result<(), SavesError> {
+    let io = |path: &Path, error: io::Error| SavesError::Io(format!("{}: {error}", path.display()));
+    // Only hidden files (or nothing) can be in `to`: the caller checked it holds no saves.
+    remove_entry(to).map_err(|e| io(to, e))?;
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent).map_err(|e| io(parent, e))?;
+    }
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    if let Err(error) = copy_entry(from, to) {
+        let _ = remove_entry(to);
+        return Err(io(from, error));
+    }
+    // Everything is in `to` now; a copy left behind in `from` is harmless, so it is not an error.
+    if let Err(error) = remove_entry(from) {
+        log::warn!("The saves were copied out of {} but it could not be removed: {error}", from.display());
+    }
+    Ok(())
+}
+
+/// Removes `folder` when nothing but hidden files (such as Finder's `.DS_Store`) is left in it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn remove_empty_folder(folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    let empty = entries.filter_map(Result::ok).all(|entry| entry.file_name().to_string_lossy().starts_with('.'));
+    if empty {
+        let _ = fs::remove_dir_all(folder);
+    }
+}
+
+/// Whether a game from the runtime at `executable` is running, including one started by an earlier
+/// run of the launcher (the launcher's own process list starts empty).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn runtime_running(executable: &Path) -> bool {
+    // `pgrep -f` matches the full command line, which starts with the executable's path.
+    std::process::Command::new("pgrep")
+        .arg("-f")
+        .arg(executable)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
 /// Backups kept: making one removes the oldest beyond this many.
 pub const MAX_BACKUPS: usize = 10;
 
@@ -290,7 +473,7 @@ pub fn find_gears3_content_dir(saves_dir: &Path) -> PathBuf {
 
 /// The launcher's backups folder, in its app data folder.
 fn backups_dir(app: &AppHandle) -> Result<PathBuf, SavesError> {
-    let dir = app.path().app_data_dir().map_err(|e| SavesError::Io(e.to_string()))?.join("backups");
+    let dir = app.path().app_data_dir().map_err(|e| SavesError::Io(e.to_string()))?.join(BACKUPS_ENTRY);
     fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -610,6 +793,170 @@ mod tests {
         // A header whose package is gone is broken, as repairing sees it.
         fs::write(content.join("Headers/00000001/PlayerStorage.dat.header"), b"header").unwrap();
         assert!(scan_saves(&content).is_corrupted);
+    }
+
+    #[test]
+    fn the_default_folder_is_in_the_app_data_folder_on_macos_only() {
+        let app_data = Path::new("/Users/p/Library/Application Support/com.gears3azura.launcher");
+        assert_eq!(default_folder_for(app_data, true), app_data.join("Saves"));
+        assert_eq!(default_folder_for(app_data, false), documents_folder());
+        assert!(documents_folder().ends_with(DOCUMENTS_SAVES));
+    }
+
+    /// A player's home for the move out of Documents: the Documents saves folder and the
+    /// launcher's data folder, side by side in a temp folder.
+    struct DocumentsCase {
+        root: TempFolder,
+        documents: PathBuf,
+        app_data: PathBuf,
+    }
+
+    const IDENTITY: &[u8] = b"key_seed = \"0123456789abcdef\"\n";
+
+    impl DocumentsCase {
+        /// With saves (and an `identity.toml`) in Documents when `with_saves`.
+        fn new(name: &str, with_saves: bool) -> Self {
+            let root = TempFolder::new(name);
+            let documents = root.join("Documents/Games Saves/Gears3-Azura");
+            let app_data = root.join("app");
+            fs::create_dir_all(&documents).unwrap();
+            if with_saves {
+                fake_user_data(&documents);
+                fs::write(documents.join("identity.toml"), IDENTITY).unwrap();
+            }
+            Self { root, documents, app_data }
+        }
+
+        fn settings(&self) -> crate::settings::SettingsPaths {
+            crate::settings::SettingsPaths::new(&self.app_data)
+        }
+
+        fn default(&self) -> PathBuf {
+            self.app_data.join("Saves")
+        }
+
+        fn backups(&self) -> PathBuf {
+            self.app_data.join(BACKUPS_ENTRY)
+        }
+
+        fn run(&self, game_running: bool) -> DocumentsMove {
+            move_out_of_documents(&self.settings(), &self.documents, &self.default(), &self.backups(), || game_running)
+        }
+    }
+
+    #[test]
+    fn the_old_default_moves_once_with_its_identity() {
+        let case = DocumentsCase::new("documents-move", true);
+
+        assert_eq!(case.run(false), DocumentsMove::Moved);
+        let saves = case.default();
+        assert!(saves.join("B13EBABEBABEBABE/4D5308AB/00000001/PlayerStorage.dat").is_file());
+        assert!(saves.join("4D5308AB/profile/Marcus").is_dir());
+        assert_eq!(fs::read(saves.join("identity.toml")).unwrap(), IDENTITY);
+        // Documents keeps nothing: the folder and the emptied "Games Saves" are gone.
+        assert!(!case.root.join("Documents/Games Saves").exists());
+        // The saves stay in the default folder, which is not recorded as chosen.
+        let settings = case.settings();
+        assert_eq!(settings.chosen_saves_folder().unwrap(), None);
+        assert_eq!(settings.saves_folder().unwrap(), crate::saves::default_folder(&case.app_data));
+        assert!(settings.documents_move_done().unwrap());
+
+        // A "Before moving" backup of the saves, without the identity's key.
+        let backups = list_backups(&case.backups());
+        assert_eq!(backups.len(), 1);
+        assert_eq!(backups[0].kind, Some(BackupKind::BeforeMove));
+        let backup = case.backups().join(&backups[0].id);
+        assert!(backup.join("00000001/PlayerStorage.dat").is_file());
+        assert!(!backup.join("identity.toml").exists());
+
+        // Saves that appear in Documents later are never moved: it ran once.
+        fake_user_data(&case.documents);
+        assert_eq!(case.run(false), DocumentsMove::NotNeeded);
+        assert!(case.documents.join("4D5308AB/profile/Marcus").is_dir());
+    }
+
+    #[test]
+    fn a_folder_the_player_chose_is_left_alone() {
+        let case = DocumentsCase::new("documents-chosen", true);
+        let chosen = case.root.join("Elsewhere");
+        case.settings().set_saves_folder(&chosen).unwrap();
+
+        let outcome = move_out_of_documents(&case.settings(), &case.documents, &case.default(), &case.backups(), || {
+            panic!("a chosen folder needs no check of the game")
+        });
+        assert_eq!(outcome, DocumentsMove::NotNeeded);
+        assert!(case.documents.join("4D5308AB/profile/Marcus").is_dir());
+        assert_eq!(case.settings().saves_folder().unwrap(), chosen);
+        assert!(!case.default().exists());
+        assert!(list_backups(&case.backups()).is_empty());
+    }
+
+    #[test]
+    fn a_running_game_keeps_the_saves_in_documents() {
+        let case = DocumentsCase::new("documents-running", true);
+
+        assert_eq!(case.run(true), DocumentsMove::KeptGameRunning);
+        assert_eq!(fs::read(case.documents.join("identity.toml")).unwrap(), IDENTITY);
+        assert!(case.documents.join("4D5308AB/profile/Marcus").is_dir());
+        assert!(!case.default().exists());
+        // Documents is now the saves folder, so nothing reads the empty default.
+        let settings = case.settings();
+        assert_eq!(settings.saves_folder().unwrap(), case.documents);
+        assert!(settings.documents_move_done().unwrap());
+        assert!(list_backups(&case.backups()).is_empty());
+    }
+
+    #[test]
+    fn a_failed_move_keeps_the_saves_in_documents() {
+        let case = DocumentsCase::new("documents-failed", true);
+        // The launcher's data folder is a file, so the default folder cannot be made.
+        fs::write(&case.app_data, b"not a folder").unwrap();
+        let settings = crate::settings::SettingsPaths::new(&case.root.join("settings"));
+
+        let outcome = move_out_of_documents(&settings, &case.documents, &case.default(), &case.root.join("backups"), || false);
+        assert!(matches!(outcome, DocumentsMove::KeptFailed(_)), "{outcome:?}");
+        assert_eq!(fs::read(case.documents.join("identity.toml")).unwrap(), IDENTITY);
+        assert!(case.documents.join("B13EBABEBABEBABE/4D5308AB/00000001/PlayerStorage.dat").is_file());
+        assert_eq!(settings.saves_folder().unwrap(), case.documents);
+        assert!(settings.documents_move_done().unwrap());
+    }
+
+    #[test]
+    fn saves_already_in_the_default_are_not_replaced() {
+        let case = DocumentsCase::new("documents-occupied", true);
+        fs::create_dir_all(case.default().join("4D5308AB")).unwrap();
+
+        assert!(matches!(case.run(false), DocumentsMove::KeptFailed(_)));
+        assert!(case.documents.join("4D5308AB/profile/Marcus").is_dir());
+        assert!(case.default().join("4D5308AB").is_dir());
+        assert_eq!(case.settings().saves_folder().unwrap(), case.documents);
+    }
+
+    #[test]
+    fn other_games_saves_keep_their_folder() {
+        let case = DocumentsCase::new("documents-siblings", true);
+        let ghost = case.root.join("Documents/Games Saves/Destiny-Ghost");
+        fs::create_dir_all(&ghost).unwrap();
+
+        assert_eq!(case.run(false), DocumentsMove::Moved);
+        assert!(!case.documents.exists());
+        assert!(ghost.is_dir());
+    }
+
+    #[test]
+    fn an_old_default_without_saves_is_removed_only_when_empty() {
+        let empty = DocumentsCase::new("documents-empty", false);
+        fs::write(empty.documents.join(".DS_Store"), b"").unwrap();
+        assert_eq!(empty.run(false), DocumentsMove::NotNeeded);
+        assert!(!empty.documents.exists());
+        assert!(empty.settings().documents_move_done().unwrap());
+        assert_eq!(empty.settings().chosen_saves_folder().unwrap(), None);
+
+        // A cache is not a save, so there is nothing to move, but it is not deleted either.
+        let cached = DocumentsCase::new("documents-cache", false);
+        fs::create_dir_all(cached.documents.join("cache/shaders")).unwrap();
+        assert_eq!(cached.run(false), DocumentsMove::NotNeeded);
+        assert!(cached.documents.join("cache/shaders").is_dir());
     }
 
     #[test]
