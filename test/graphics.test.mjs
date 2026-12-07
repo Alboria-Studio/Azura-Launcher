@@ -28,8 +28,9 @@ test("render size multiplies the console's 1280x720", () => {
 });
 
 test("automatic resolution follows the GPU's cores", () => {
-  assert.equal(autoResolutionScale({ chip: "Apple M4", memoryGb: 24, gpuCores: 10, arch: "aarch64" }), 1.5);
-  assert.equal(autoResolutionScale({ chip: "Apple M1", memoryGb: 16, gpuCores: 8, arch: "aarch64" }), 1.5);
+  assert.equal(autoResolutionScale({ chip: "Apple M4", memoryGb: 24, gpuCores: 10, arch: "aarch64" }), 1);
+  assert.equal(autoResolutionScale({ chip: "Apple M1", memoryGb: 16, gpuCores: 8, arch: "aarch64" }), 1);
+  assert.equal(autoResolutionScale({ chip: "Apple M4", memoryGb: 32, gpuCores: 13, arch: "aarch64" }), 1);
   assert.equal(autoResolutionScale({ chip: "Apple M3 Pro", memoryGb: 18, gpuCores: 14, arch: "aarch64" }), 2);
   assert.equal(autoResolutionScale({ chip: "Apple M2 Max", memoryGb: 32, gpuCores: 38, arch: "aarch64" }), 2);
   assert.equal(autoResolutionScale({ chip: "Apple M1", memoryGb: 16, gpuCores: 7, arch: "aarch64" }), 1);
