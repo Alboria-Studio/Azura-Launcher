@@ -3,10 +3,13 @@
 # Read by the launcher (to recognise the game folder a player picks) and by scripts/build.sh (to
 # pick the ReXGlue manifest that matches runtime/game/default.xex).
 #
-# A build is identified by the SHA-256 of its default.xex. Two disc editions can share one
-# manifest when their executables differ only in the header (signature, media ID, region) and
-# carry the same encrypted code: the recompiled code is then the same. The media ID names the
-# disc edition and is shown to the player. Every value here comes from a real dump.
+# A build is identified by the SHA-256 of its default.xex (xex_sha256). Two disc editions can share
+# one manifest when their executables differ only in the header (signature, media ID, region) and
+# carry the same encrypted code: the recompiled code is then the same. image_sha256 is the SHA-256
+# of that code, every byte from the image offset the XEX header gives (0x4000 in every edition so
+# far) to the end, so an executable whose own hash is not listed is still recognised by its image:
+# it is built and played as the first entry with that image, under its own media ID. The media ID
+# names the disc edition and is shown to the player. Every value here comes from a real dump.
 
 # Title ID every Gears of War 3 executable carries. A folder with another title ID is another game.
 title_id = "4D5308AB"
@@ -17,6 +20,7 @@ id = "world"
 name = "World"
 media_id = "58122AD6"
 xex_sha256 = "4e5d00b8f584f42951344b26a2ae8292bb30c7634b1a75cec0c70a80b3f8f790"
+image_sha256 = "387bdfa99c137afdbf86a337754822d59743950fa703f6c52f8dcf32c12ebbb6"
 manifest = "runtime/azura_58122AD6.toml"
 
 # Spanish edition. Languages: INT, ESN. Its default.xex differs from the World one only before
@@ -27,6 +31,7 @@ id = "spain"
 name = "España"
 media_id = "6EF14DF9"
 xex_sha256 = "a3ee80eb8fdf8200bf00d6c4d61854d98e77afaad61cf9767d2d84b3073dbd83"
+image_sha256 = "387bdfa99c137afdbf86a337754822d59743950fa703f6c52f8dcf32c12ebbb6"
 manifest = "runtime/azura_58122AD6.toml"
 
 # Latin American edition. Languages: INT, ESM, PTB. Like the Spanish one, its default.xex differs
@@ -37,11 +42,34 @@ id = "latam"
 name = "Latinoamérica"
 media_id = "02EEE060"
 xex_sha256 = "08b60f297efa50847fe8cde12e0c7a714826c99fccc02557977d697966411917"
+image_sha256 = "387bdfa99c137afdbf86a337754822d59743950fa703f6c52f8dcf32c12ebbb6"
 manifest = "runtime/azura_58122AD6.toml"
 
-# To add another edition, hash its default.xex (`shasum -a 256 default.xex`) and compare it with
-# the World one (`cmp -l`). If every difference is in the header and the AES key matches, add an
-# entry pointing to an existing manifest; otherwise the code differs and it needs its own manifest
+# German edition. Languages: DEU, INT. Reported by a player with the launcher's details: the same
+# image as the World one, so it uses the World manifest.
+[[versions]]
+id = "germany"
+name = "Deutschland"
+media_id = "7554392D"
+xex_sha256 = "44642436af45e42365a56c3554e007c55c03d20abc499692a95f7ed29c37b318"
+image_sha256 = "387bdfa99c137afdbf86a337754822d59743950fa703f6c52f8dcf32c12ebbb6"
+manifest = "runtime/azura_58122AD6.toml"
+
+# Italian edition. Languages: INT, ITA. Reported by a player with the launcher's details: the same
+# image as the World one, so it uses the World manifest.
+[[versions]]
+id = "italy"
+name = "Italia"
+media_id = "6EE9A50B"
+xex_sha256 = "c3703897c2c77132fba805c27e32c7b3db48355fd094b00041fff53f822d3aa0"
+image_sha256 = "387bdfa99c137afdbf86a337754822d59743950fa703f6c52f8dcf32c12ebbb6"
+manifest = "runtime/azura_58122AD6.toml"
+
+# To add another edition, hash its default.xex (`shasum -a 256 default.xex`) and its image (the
+# launcher shows both for an edition it does not know). With the image of a listed edition it
+# already plays; add an entry to give it its name. Otherwise compare it with the World one
+# (`cmp -l`): if every difference is in the header and the AES key matches, add an entry pointing
+# to an existing manifest; otherwise the code differs and it needs its own manifest
 # (copy runtime/azura_58122AD6.toml without its mid-function hooks, which are addresses of this
 # edition).
 
