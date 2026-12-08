@@ -30,6 +30,37 @@ const tauri = globalThis.__TAURI__;
 export const isNativeApp = Boolean(tauri);
 
 /**
+ * Inside the app, the page's console.info, warn and error also go to the launcher's log (the
+ * terminal in debug builds, a file in the system's log folder in release builds, lib.rs), so a
+ * player's report can be read. The log plugin's levels: 3 info, 4 warn, 5 error.
+ */
+const forwardConsoleToLog = () => {
+  const levels = { info: 3, warn: 4, error: 5 };
+  const text = (value) => (value instanceof Error ? value.stack || String(value) : typeof value === "object" ? safeJson(value) : String(value));
+  for (const [name, level] of Object.entries(levels)) {
+    const original = console[name].bind(console);
+    console[name] = (...args) => {
+      original(...args);
+      // Tauri's own notice when a call made as the page loads falls back to its other channel: the
+      // call still works, and the notice would fill the log at every start.
+      if (typeof args[0] === "string" && args[0].startsWith("IPC custom protocol failed")) return;
+      tauri.core.invoke("plugin:log|log", { level, message: args.map(text).join(" "), location: location.pathname }).catch(() => {});
+    };
+  }
+};
+
+/** JSON for the log, or the value's own text when it cannot be written as JSON (a cycle). */
+const safeJson = (value) => {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+};
+
+if (isNativeApp) forwardConsoleToLog();
+
+/**
  * Result the browser simulation returns for any folder: the World edition (see versions.toml), or
  * with "?unsupported" in the address an edition the project does not know.
  */
@@ -270,19 +301,34 @@ export const checkForUpdate = async () => (isNativeApp ? tauri.core.invoke("chec
 export const installUpdate = async () => tauri.core.invoke("install_update");
 
 /**
- * The update under way (updater.rs: { from, to, notes, phase }), or null: after an update's
- * restart, the launcher prepares the game before it shows itself.
+ * Calls `listener` once with what the start's update check came to (updater.rs StartCheckOutcome:
+ * { kind: "nothing" }, { kind: "found", update } or { kind: "failed", update, error }), whether it
+ * came before this page listened or after. A browser has no check: nothing is called.
  */
-export const getUpdateState = async () => (isNativeApp ? tauri.core.invoke("update_state") : null);
-
-/** Ends an update: its window closes and the launcher shows itself. Resolves to the update, or null. */
-export const finishUpdate = async () => (isNativeApp ? tauri.core.invoke("finish_update") : null);
+export const onStartCheckOutcome = (listener) => onceFromNative("start_check_outcome", "update-start-check", listener);
 
 /**
- * Ends the start's update check (updater.rs end_check): its window closes and the launcher shows.
- * Resolves to whether the check was still on; a browser has none.
+ * Calls `listener` once with the update that ended in this launcher after its restart (updater.rs
+ * UpdateDone: { from, to, buildError }), whether it ended before this page listened or after. The
+ * update window prepared the game; buildError is set when that failed.
  */
-export const endUpdateCheck = async () => (isNativeApp ? tauri.core.invoke("end_update_check") : false);
+export const onUpdateDone = (listener) => onceFromNative("update_done", "update-done", listener);
+
+/**
+ * A value the native side keeps and also sends as an event: read it now, and hear it if it comes
+ * later, calling `listener` with whichever comes first, once.
+ */
+const onceFromNative = (command, event, listener) => {
+  if (!isNativeApp) return;
+  let heard = false;
+  const once = (value) => {
+    if (heard || !value) return;
+    heard = true;
+    listener(value);
+  };
+  tauri.event.listen(event, ({ payload }) => once(payload));
+  tauri.core.invoke(command).then(once, (error) => console.warn(`Reading ${command} failed:`, error));
+};
 
 /** Calls `listener` with { downloaded, total } while an update downloads. */
 export const onUpdateProgress = (listener) => {

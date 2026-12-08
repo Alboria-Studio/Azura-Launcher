@@ -32,7 +32,6 @@ import {
   canStartUpdate,
   playsOffline,
   shouldAskUpdate,
-  shouldForceUpdate,
   updateBlocksPlay,
   updateButtonState,
 } from "./update.js";
@@ -43,9 +42,6 @@ import {
   devGameSound,
   alboriaStatus,
   checkForUpdate,
-  endUpdateCheck,
-  finishUpdate,
-  getUpdateState,
   checkGameFolder,
   getAppVersion,
   getRuntimeStatus,
@@ -91,6 +87,8 @@ import {
   resetSaves,
   restoreSaveBackup,
   saveSettings,
+  onStartCheckOutcome,
+  onUpdateDone,
 } from "./platform.js";
 import { defaultGameLanguage, gameLanguageName } from "./gameLanguages.js";
 import { setupGamepad } from "./gamepadNav.js";
@@ -164,7 +162,6 @@ const state = {
   // Whether the confirmation under the update button is showing.
   updateConfirming: false,
   // The update was found by the look made as the launcher started (it then installs without asking).
-  updateAtStart: false,
   // The player answered "Later": they play without online until the launcher's next start.
   updateDeferred: false,
   // How Alboria is (alboria_status): undefined before the first answer, null when it could not be
@@ -1534,16 +1531,10 @@ const renderUpdate = () => {
   const confirm = document.getElementById("update-confirm");
   confirm.hidden = !state.updateConfirming;
   if (state.updateConfirming) renderUpdateQuestion();
-  // One found as the launcher started installs without asking; one found later asks once it can
-  // start (at once, or when the game closes), unless the player already answered "Later".
+  // One found at start installed before this window showed (updater.rs); one found since asks once
+  // it can start (at once, or when the game closes), unless the player already answered "Later".
   const game = gameForUpdate();
-  if (shouldForceUpdate(state.update, state.updateProgress, game, state.updateFailed, state.updateAtStart)) {
-    console.info(`Update ${state.update.version} found at start: installing without asking.`);
-    startLauncherUpdate();
-  } else if (
-    !state.updateConfirming &&
-    shouldAskUpdate(state.update, state.updateProgress, game, state.updateFailed, state.updateAtStart, state.updateDeferred)
-  ) {
+  if (!state.updateConfirming && shouldAskUpdate(state.update, state.updateProgress, game, state.updateFailed, state.updateDeferred)) {
     console.info(`Update ${state.update.version} found while open: asking the player.`);
     askForUpdate();
   }
@@ -1630,10 +1621,10 @@ const setupUpdates = () => {
     }
   });
 
-  // Looked for at start, every UPDATE_CHECK_MS while the launcher is open, and when its window
-  // comes back to the front (at most every UPDATE_FOCUS_CHECK_MS). The one found at start installs
-  // at once in its own window (renderUpdate); one found later asks, after the game if it runs.
-  checkAtStart();
+  // Looked for at start by the native side, before this window shows (updater.rs), then every
+  // UPDATE_CHECK_MS while the launcher is open, and when its window comes back to the front (at most
+  // every UPDATE_FOCUS_CHECK_MS). One found while open asks, after the game if it runs.
+  followStartCheck();
   setInterval(lookForUpdate, UPDATE_CHECK_MS);
   window.addEventListener("focus", () => {
     if (Date.now() - lastUpdateCheck >= UPDATE_FOCUS_CHECK_MS) lookForUpdate();
@@ -1643,29 +1634,24 @@ const setupUpdates = () => {
 };
 
 /**
- * The start's check, as Steam or Discord do: the update window says it looks for a newer version
- * while this window waits hidden (updater.rs open_check). An update found installs in that same
- * window and restarts the launcher; otherwise (nothing found, offline, or no answer within
- * START_CHECK_MS) the check ends and the launcher shows, after START_CHECK_MIN_MS at least so the
- * window does not just flash. An answer that comes after the launcher showed asks, as any later one.
+ * What the start's check came to (updater.rs run_start_check). An update it found was installed
+ * before this window showed, so only these reach it: nothing newer; a version that answered after
+ * the launcher showed, which asks as one found while open; or a failed install, which the rail
+ * offers again while the game plays without online.
  */
-const checkAtStart = async () => {
-  const startedAt = Date.now();
-  const timeout = new Promise((resolve) => setTimeout(() => resolve("timeout"), START_CHECK_MS));
-  const result = await Promise.race([lookForUpdate(true), timeout]);
-  console.info(`Start's update check: ${result === "timeout" ? "no answer in time" : result ? `found ${result.version}` : "nothing new"}.`);
-  // The update found is installing in the check's window, which carries on into its steps.
-  if (state.updateProgress !== null) return;
-  await new Promise((resolve) => setTimeout(resolve, Math.max(0, START_CHECK_MIN_MS - (Date.now() - startedAt))));
-  startCheckOpen = false;
-  await endUpdateCheck().catch((error) => console.warn("Ending the start's update check failed:", error));
+const followStartCheck = () => {
+  lastUpdateCheck = Date.now();
+  onStartCheckOutcome((outcome) => {
+    console.info(`Start's update check: ${outcome.kind}${outcome.update ? ` ${outcome.update.version}` : ""}.`);
+    if (outcome.kind === "nothing" || state.updateProgress !== null) return;
+    state.update = outcome.update;
+    state.updateFailed = outcome.kind === "failed";
+    renderUpdate();
+    // The "launcher too old" panel offers the update once the updater found it.
+    renderService();
+    if (state.updateFailed) toast(t("update.failed"));
+  });
 };
-
-/** How long the start's check may keep the launcher waiting, and how long it shows at least. */
-const START_CHECK_MS = 8_000;
-const START_CHECK_MIN_MS = 700;
-/** Whether the start's check window still stands: an update found meanwhile installs without asking. */
-let startCheckOpen = true;
 
 /** How often an open launcher looks for a newer version, and at least how long between two looks. */
 const UPDATE_CHECK_MS = 15 * 60_000;
@@ -1673,22 +1659,19 @@ const UPDATE_FOCUS_CHECK_MS = 60_000;
 let lastUpdateCheck = 0;
 
 /**
- * Asks for a newer launcher; an unreachable endpoint (offline) is only logged. `atStart` marks the
- * look made as the launcher starts: what it finds while the start's check stands installs without
- * asking. Resolves to the update found, or null.
+ * Asks for a newer launcher; an unreachable endpoint (offline) is only logged. What it finds asks
+ * the player (renderUpdate). Resolves to the update found, or null.
  */
-const lookForUpdate = (atStart = false) => {
+const lookForUpdate = () => {
   // Nothing to look for once one is found and not failed, or while one installs.
   if ((state.update && !state.updateFailed) || state.updateProgress !== null) return Promise.resolve(null);
   lastUpdateCheck = Date.now();
   return checkForUpdate()
     .then((update) => {
       if (!update) return null;
-      atStart = atStart === true && startCheckOpen;
-      console.info(`Update ${update.version} found ${atStart ? "at start" : "while open"}.`);
+      console.info(`Update ${update.version} found while open.`);
       state.update = update;
       state.updateFailed = false;
-      state.updateAtStart = atStart === true;
       renderUpdate();
       // The "launcher too old" panel offers the update once the updater found it.
       renderService();
@@ -1733,16 +1716,30 @@ const setupTestingBuilds = () => {
 };
 
 /**
- * After an update's restart (updater.rs keeps it across), the launcher's window stays closed while
- * the update window prepares the game from the new kit; then it shows itself, saying the update is
- * installed. A build that fails still shows the launcher, with the build's error on Play.
+ * After an update's restart, the update window prepared the game from the new kit before this
+ * window showed (updater.rs resume). This window then reads the runtime again and says the update
+ * is installed; a build that failed shows its error on Play, as one started from Play would.
  */
-const resumeUpdate = async () => {
-  const pending = await getUpdateState().catch(() => null);
-  if (!pending) return;
-  if (runtimeNeedsInstall() && state.runtime.source === "kit") await runRuntimeInstall();
-  const done = await finishUpdate().catch(() => null);
-  toast(t("update.installed", { version: done?.to ?? pending.to }));
+const followUpdateDone = () => {
+  onUpdateDone(async (done) => {
+    console.info(`Update to ${done.to} done${done.buildError ? `, preparing the game failed: ${done.buildError.kind}` : ""}.`);
+    await refreshRuntime();
+    if (done.buildError) {
+      const [key, vars] = buildErrorMessage(done.buildError);
+      state.runtimeInstallError = { kind: done.buildError.kind ?? null, key, vars, log: done.buildError.detail?.log ?? null };
+      if (state.runtime.source === "kit") state.build = { tracker: createBuildTracker(), failed: state.runtimeInstallError };
+      else setLogState(key, "error", vars);
+      if (done.buildError.kind === "noCompiler") refreshCompiler();
+    } else {
+      // The runtime reads the achievements, the cards and the add-ons, as after any build.
+      refreshAchievements();
+      refreshGpus();
+      refreshDlc();
+    }
+    renderInstall();
+    renderPlay();
+    toast(t("update.installed", { version: done.to }));
+  });
 };
 
 // --- Alboria's notices and the state of the service --------------------------------------------
@@ -2471,7 +2468,7 @@ await restoreGameFolder(settings.gameFolder);
 if (!state.achievements) refreshAchievements();
 await refreshAndRenderSaves();
 setupUpdates();
-await resumeUpdate();
+followUpdateDone();
 setupService();
 friends = setupFriends({
   state,
