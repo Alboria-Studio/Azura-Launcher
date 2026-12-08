@@ -665,6 +665,7 @@
       "restart": "재시작",
       "game": "게임"
     },
+    "stepOf": "{total}단계 중 {step}단계",
     "doing": {
       "check": "새 버전을 찾는 중…",
       "download": "다운로드 중…",

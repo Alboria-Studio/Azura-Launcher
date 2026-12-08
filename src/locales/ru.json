@@ -665,6 +665,7 @@
       "restart": "Перезапуск",
       "game": "Игра"
     },
+    "stepOf": "Шаг {step} из {total}",
     "doing": {
       "check": "Ищем новую версию…",
       "download": "Загрузка…",

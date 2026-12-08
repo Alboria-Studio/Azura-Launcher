@@ -665,6 +665,7 @@
       "restart": "Reinicio",
       "game": "Juego"
     },
+    "stepOf": "Paso {step} de {total}",
     "doing": {
       "check": "Comprobando si hay una versión nueva…",
       "download": "Descargando…",

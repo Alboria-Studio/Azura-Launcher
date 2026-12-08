@@ -7,7 +7,7 @@
 
 import { initI18n, t, translatePage } from "./i18n.js";
 import { loadSettings } from "./platform.js";
-import { stepIndex, UPDATE_STEPS, updateBarValue } from "./updateSteps.js";
+import { stepFill, stepIndex, UPDATE_STEPS, updateBarValue } from "./updateSteps.js";
 
 const tauri = globalThis.__TAURI__;
 
@@ -21,25 +21,42 @@ const renderSteps = () => {
   document.querySelector(".update").classList.toggle("checking", checking);
   document.querySelector("h1").textContent = t(checking ? "updateWindow.checking" : "updateWindow.title");
   const now = stepIndex(view.phase);
+  const state = (index) => (index < now ? "done" : index === now ? "now" : "");
+  // One piece of bar per step, and its name under it.
+  document.getElementById("update-pieces").replaceChildren(
+    ...UPDATE_STEPS.map((_, index) => {
+      const piece = document.createElement("div");
+      const fill = document.createElement("i");
+      const value = stepFill(view.phase, index, view.download, view.build);
+      piece.className = `update-piece ${state(index)}`;
+      if (index === now && value === null) piece.classList.add("busy");
+      else fill.style.width = `${value}%`;
+      piece.append(fill);
+      return piece;
+    }),
+  );
   document.getElementById("update-steps").replaceChildren(
     ...UPDATE_STEPS.map((step, index) => {
       const item = document.createElement("li");
       item.textContent = t(`updateWindow.step.${step}`);
-      if (index < now) item.className = "done";
-      else if (index === now) item.className = "now";
+      item.className = state(index);
       return item;
     }),
   );
-  document.getElementById("update-step-now").textContent = t(`updateWindow.doing.${view.phase}`);
-  const value = updateBarValue(view.phase, view.download, view.build);
-  const bar = document.querySelector(".update-bar");
-  bar.classList.toggle("busy", value === null);
-  if (value !== null) {
-    document.getElementById("update-fill").style.width = `${value}%`;
-    bar.setAttribute("aria-valuenow", String(Math.round(value)));
+  // "Step 3 of 5 · Installing…"; while it only looks, what it does alone.
+  const doing = document.getElementById("update-step-now");
+  if (checking) {
+    doing.textContent = t(`updateWindow.doing.${view.phase}`);
   } else {
-    bar.removeAttribute("aria-valuenow");
+    const count = document.createElement("b");
+    count.textContent = t("updateWindow.stepOf", { step: now + 1, total: UPDATE_STEPS.length });
+    doing.replaceChildren(count, ` · ${t(`updateWindow.doing.${view.phase}`)}`);
   }
+  // The whole update's progress, for assistive technology.
+  const value = updateBarValue(view.phase, view.download, view.build);
+  const pieces = document.getElementById("update-pieces");
+  if (value !== null) pieces.setAttribute("aria-valuenow", String(Math.round(value)));
+  else pieces.removeAttribute("aria-valuenow");
 };
 
 /** The versions and the notes of the update. */

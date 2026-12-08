@@ -665,6 +665,7 @@
       "restart": "再起動",
       "game": "ゲーム"
     },
+    "stepOf": "ステップ {step}/{total}",
     "doing": {
       "check": "新しいバージョンを探しています…",
       "download": "ダウンロード中…",
