@@ -64,8 +64,8 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 const RUNTIME_KEYS: &[&str] = &[
     "gpu_plugin", "gpu_backend", "fullscreen", "render_resolution", "upscaling_preset",
     "upscaling_sharpness", "present_effect", "swap_post_effect", "anisotropic_override",
-    "field_of_view", "film_grain", "motion_blur", "depth_of_field", "dynamic_shadows", "bloom",
-    "lens_flares", "ambient_occlusion", "anti_aliasing", "frame_rate_limit", "performance_overlay",
+    "field_of_view", "film_grain", "motion_blur", "anti_aliasing", "frame_rate_limit",
+    "performance_overlay",
     "performance_overlay_position", "latency_overlay", "vulkan_allow_present_mode_immediate",
     "vulkan_allow_present_mode_mailbox", "vulkan_async_skip_incomplete_frames",
     "execute_unclipped_draw_vs_on_cpu", "edram_sample_space", "ppc_interpreter_fallback",
