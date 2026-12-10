@@ -235,15 +235,20 @@ fn runtime_status(app: &tauri::AppHandle) -> Result<RuntimeStatus, String> {
                 }
                 _ => builder::UpdateKind::Build,
             };
-            status.update_available = kind != builder::UpdateKind::None;
-            status.update_kind = match kind {
-                builder::UpdateKind::None => None,
-                builder::UpdateKind::Link => Some("link"),
-                builder::UpdateKind::Build => Some("build"),
-            };
+            apply_kit_update_kind(&mut status, kind);
             Ok(status)
         }
     }
+}
+
+/// Records in a kit runtime's status what bringing it up to date with the kit takes.
+fn apply_kit_update_kind(status: &mut RuntimeStatus, kind: builder::UpdateKind) {
+    status.update_available = kind != builder::UpdateKind::None;
+    status.update_kind = match kind {
+        builder::UpdateKind::None => None,
+        builder::UpdateKind::Link => Some("link"),
+        builder::UpdateKind::Build => Some("build"),
+    };
 }
 
 /// Only one runtime build runs at a time.
@@ -293,19 +298,31 @@ async fn build_runtime(app: &tauri::AppHandle) -> Result<(), builder::BuildError
 /// folder (Play then asks for the game as usual). Resolves to whether it built.
 pub(crate) async fn prepare_runtime_after_update(app: &tauri::AppHandle) -> Result<bool, builder::BuildError> {
     let status = runtime_status(app).map_err(builder::BuildError::Io)?;
-    let needed = status.source == "kit" && status.build_found && (!status.installed || status.update_available);
-    if !needed {
+    let game_known = || match game_build(app) {
+        Ok(_) => true,
+        Err(error) => {
+            log::info!("No known game in the saved folder: the runtime is prepared when Play has one ({error:?}).");
+            false
+        }
+    };
+    let Some(preparation) = preparation_after_update(&status, game_known) else {
         return Ok(false);
-    }
-    if let Err(error) = game_build(app) {
-        log::info!("No known game in the saved folder: the runtime is prepared when Play has one ({error:?}).");
-        return Ok(false);
-    }
-    log::info!(
-        "Preparing the runtime from the new kit ({}).",
-        status.update_kind.unwrap_or(if status.installed { "update" } else { "first build" })
-    );
+    };
+    log::info!("Preparing the runtime from the new kit ({preparation}).");
     build_runtime(app).await.map(|()| true)
+}
+
+/// What a launcher update's Game step does with the runtime described by `status`: `None` when it
+/// leaves it alone, else what preparing it takes, for the log ("build", "link", or "update" /
+/// "first build" when the status does not say). Only a runtime built from the kit is prepared, and
+/// only when it is missing or was not built from this kit; `game_known` (whether the saved folder
+/// holds a known game, which the build needs) is asked only then.
+fn preparation_after_update(status: &RuntimeStatus, game_known: impl FnOnce() -> bool) -> Option<&'static str> {
+    let needed = status.source == "kit" && status.build_found && (!status.installed || status.update_available);
+    if !needed || !game_known() {
+        return None;
+    }
+    Some(status.update_kind.unwrap_or(if status.installed { "update" } else { "first build" }))
 }
 
 /// Shows a failed build's log in the system's file manager. Only a `build.log` inside the
@@ -1500,5 +1517,98 @@ mod notice_link_tests {
         assert!(!notice_link_allowed("javascript:alert(1)"));
         assert!(!notice_link_allowed("file:///etc/passwd"));
         assert!(!notice_link_allowed("https://"));
+    }
+}
+
+#[cfg(test)]
+mod update_preparation_tests {
+    use super::{apply_kit_update_kind, builder, preparation_after_update, RuntimeStatus};
+
+    /// A runtime built from the kit, installed, as `runtime_status` reports it before the kit is read.
+    fn kit_status(installed: bool) -> RuntimeStatus {
+        RuntimeStatus {
+            installed,
+            build_found: true,
+            update_available: false,
+            path: String::new(),
+            source: "kit",
+            update_kind: None,
+        }
+    }
+
+    fn keys(build: &str, link: &str) -> builder::KitKeys {
+        builder::KitKeys { build: build.into(), link: link.into() }
+    }
+
+    /// The record of a runtime built from a kit with `built` keys, for game "xex" with compiler "cc".
+    fn built_with(built: builder::KitKeys) -> builder::BuildState {
+        builder::BuildState {
+            kit_revision: "old".into(),
+            keys: Some(built),
+            xex_sha256: "xex".into(),
+            compiler: "cc".into(),
+            objects: vec!["obj/a.o".into()],
+        }
+    }
+
+    /// The status after a launcher update brought the kit `new`, over a runtime built as `state`.
+    fn after_update(state: Option<&builder::BuildState>, new: &builder::KitKeys) -> RuntimeStatus {
+        let installed = state.is_some();
+        let mut status = kit_status(installed);
+        apply_kit_update_kind(&mut status, builder::update_kind(state, new, "xex", "cc", installed, installed));
+        status
+    }
+
+    #[test]
+    fn a_new_kit_whose_generated_code_changed_rebuilds_the_runtime() {
+        let state = built_with(keys("b1", "l1"));
+        let status = after_update(Some(&state), &keys("b2", "l2"));
+        assert_eq!(preparation_after_update(&status, || true), Some("build"));
+    }
+
+    #[test]
+    fn a_new_kit_that_only_changed_the_link_relinks_the_runtime() {
+        let state = built_with(keys("b1", "l1"));
+        let status = after_update(Some(&state), &keys("b1", "l2"));
+        assert_eq!(preparation_after_update(&status, || true), Some("link"));
+    }
+
+    #[test]
+    fn a_runtime_never_built_is_built_after_the_update() {
+        let status = after_update(None, &keys("b1", "l1"));
+        assert_eq!(preparation_after_update(&status, || true), Some("build"));
+    }
+
+    #[test]
+    fn a_runtime_already_built_from_the_new_kit_is_left_alone() {
+        let state = built_with(keys("b1", "l1"));
+        let status = after_update(Some(&state), &keys("b1", "l1"));
+        let mut asked = false;
+        assert_eq!(preparation_after_update(&status, || { asked = true; true }), None);
+        // The game folder is only checked when there is something to build.
+        assert!(!asked);
+    }
+
+    #[test]
+    fn a_stale_runtime_without_a_known_game_waits_for_play() {
+        let state = built_with(keys("b1", "l1"));
+        let status = after_update(Some(&state), &keys("b2", "l2"));
+        assert_eq!(preparation_after_update(&status, || false), None);
+    }
+
+    #[test]
+    fn a_runtime_not_built_from_the_kit_is_left_alone() {
+        for source in ["build", "none"] {
+            let status = RuntimeStatus { source, update_available: true, ..kit_status(false) };
+            assert_eq!(preparation_after_update(&status, || true), None, "source {source}");
+        }
+    }
+
+    #[test]
+    fn a_missing_runtime_without_a_kind_is_a_first_build() {
+        let status = kit_status(false);
+        assert_eq!(preparation_after_update(&status, || true), Some("first build"));
+        let status = RuntimeStatus { update_available: true, ..kit_status(true) };
+        assert_eq!(preparation_after_update(&status, || true), Some("update"));
     }
 }
