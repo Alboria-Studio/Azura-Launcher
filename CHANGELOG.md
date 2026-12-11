@@ -8,6 +8,83 @@ indented lines.
 
 ## 0.7.7
 
+<!-- DRAFT for test2 (docs/077-changelog). Lines between these comment markers never reach the
+notes: the launcher and scripts/release-common.sh read only "- " items and their indented lines.
+Every PENDING block below is a card whose pull request has not reached release-0.7.7 yet: write
+its item where the block is, or delete the block, before Publish test build runs. -->
+
+- Steam Deck and Steam Machine: Options, Video has a Mode row, as on a console: Performance, at 60
+  frames a second, Quality, with the best look at a lower rate the screen shows evenly (30 at
+  60 Hz, 45 on the Steam Deck OLED's 90 Hz screen), and Custom, with every row by hand. Each device
+  starts from a profile of its own, and the render resolution follows the load to keep the frame
+  rate. Other Linux and Windows computers keep the graphics presets.
+- macOS: the same Mode row replaces the presets: Performance at 60 frames a second, Quality at 40
+  on a 120 Hz screen (36 at 144 Hz, 30 at 60 Hz), and Custom, which keeps the presets and every
+  row. The modes start from your chip and learn from how it really runs. Changing a row a mode
+  sets turns it to Custom from the mode's values.
+- macOS: on chips with room to spare (M4 Pro, M4 Max, M5) and a screen that shows 90 evenly,
+  Performance may try 90 frames a second, and Quality 60 once Performance's 90 holds. The Mode row
+  says "on trial" until the rate is confirmed, and the game goes back to the safe rate by itself
+  if it cannot keep it.
+- Dynamic resolution: in the modes, the scene is drawn at a lower resolution while a frame would
+  be late and goes back up when there is room, with the interface always sharp. MetalFX on macOS
+  and AMD FSR 3.1 on the Steam Deck and Steam Machine upscale from whatever size each frame was
+  drawn at.
+- Windows and Linux: the game's shaders are now translated by our own shader compiler, XSC, as on
+  macOS. This is a trial for this version: if you see wrong colours, missing objects or stutters
+  that 0.7.6 did not have, send the game log with Report a problem.
+- Windows and Linux: at 1920x1080 the game is drawn at 1920x1080. Before, it was drawn at
+  2560x1440 and scaled down, which cost a lot more for the same picture.
+- Weapons fire at the Xbox 360's rate at any frame rate. Above 30 frames a second the Lancer, the
+  Retro Lancer and the Hammerburst fired faster (the Lancer about 10% faster at 60), so online the
+  player with more frames did more damage. Taking a weapon out now takes as long as on the Xbox 360
+  too.
+<!-- PENDING card 485 (open part): if the next audit pull request lands, add what else it paces,
+or fold it into the item above. -->
+- The original game's look is the floor of every setting: the game's own depth of field, dynamic
+  shadows, ambient occlusion, bloom and lens flares are always on. Their rows offer Original and our
+  enhanced levels, with no Off, and anisotropic filtering offers Original, 4x, 8x and 16x. Settings
+  that had one of them off start with it on.
+- Fair play: no effect lets you see more than the original game through fog, dust, smoke or the
+  dark. In Versus, Ultra and Enhanced no longer show outlines through a settled smoke grenade
+  cloud, and ambient occlusion no longer darkens the sandstorm's dust or shows through smoke.
+- Smoke grenades: with Particle volume on, the cloud is a lit volume with depth and billows that
+  takes the game's own light, so it no longer brightens dark places. Outside Versus, shots and
+  blasts open holes in it that close by themselves.
+- The graphics presets set what they say, every value a row announces can be chosen, and the rows
+  stay editable after choosing a preset.
+- Frame rate limit: 40 is a new choice, and on a 120 Hz screen its frames are now evenly paced.
+- Shadows: the shadows of characters and moving objects no longer crawl at their edges, and soft
+  shadow edges near buildings are no longer noisy. Contact shadows are removed: they drew a dark
+  patch on the ground that changed shape as the camera turned.
+- Indirect light no longer draws blue squares or a halo around bright lights, such as Marcus's
+  armour lights.
+- No more square blocks in the sky with our clouds on Ultra.
+- The steam at the start of act 1, chapter 2 is thin again with Particle volume, instead of a dense
+  white fog.
+- The cinematic of Prescott's disc no longer flickers.
+- HDR: no grey outline around icons such as the damage indicator over a bright sky. macOS: HDR
+  costs less, and nothing while the window is on a screen without HDR.
+- The progression card at the end of a match fills its experience bar from where you were, level
+  by level, and shows what the match brought.
+- Player builds no longer carry our development tools for reading the game's scripts: they exist
+  only in our development builds.
+<!-- PENDING card 466: debug_open_menu dev-only. If it lands, widen the item above to "...for
+reading the game's scripts or opening menus directly"; it adds nothing a player sees. -->
+<!-- PENDING card 487: XSC zero texture gradients in 3x data draws. Suggested item, only once it
+lands and is checked: "Windows and Linux: the green tint at a render resolution three times the
+console's, such as 4K, stays gone with the new shader compiler." (0.7.5 fixed it in the old
+translator; without 487, XSC brings it back. Must land before test2.) -->
+<!-- PENDING card 407: green tint in cutscenes on Windows at 3x. Suggested item: "Cutscenes no
+longer show a green tint at a render resolution three times the console's, such as 4K." Could
+merge with the 487 item into one about the green tint. -->
+<!-- PENDING card 435: act 1 nightmare light. Suggested item, if the cause is ours: "Act 1: the
+light behind Anya at Marcus's door and the windows of the nightmare corridor look as in the
+original game." If the look is the game's own, no item. -->
+<!-- PENDING card 476: film grain under XSC. Suggested item only if players saw it: "Film grain
+stands still while the game is paused." -->
+<!-- PENDING cards 475 (float24 depth on Metal) and 464 (our SSAO on Vulkan with the game's AO
+off): both only reachable through development settings; no item expected. -->
 - Updates: when a new version is out, the launcher installs it before it opens, and never shows
   itself first. If the check takes too long, the launcher opens and offers the update as usual.
 - Updates: after the launcher updates itself, it also prepares the game for the new version, so
