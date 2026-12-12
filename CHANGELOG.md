@@ -8,6 +8,90 @@ indented lines.
 
 ## 0.7.7
 
+<!-- Comments in this section never reach the notes: the launcher and scripts/release-common.sh
+read only "- " items and their indented lines. They record why some changes have no item. -->
+
+- Steam Deck and Steam Machine: Options, Video has a Mode row, as on a console: Performance, at 60
+  frames a second, Quality, with the best look at a lower rate the screen shows evenly (30 at
+  60 Hz, 45 on the Steam Deck OLED's 90 Hz screen), and Custom, with every row by hand. Each device
+  starts from a profile of its own, and steps its look down by itself when it cannot keep the
+  mode's frame rate. On the Steam Machine, Performance draws at 1280x720 and scales it up to the
+  screen. Other Linux and Windows computers keep the graphics presets.
+<!-- No dynamic resolution claim for the Deck and Machine: Vulkan's dynamic resolution needs
+gfx = hle (dynamic_resolution_supported_ in the Vulkan command processor), and gfx defaults to pm4
+off macOS (REX_GFX_DEFAULT in the hle-gfx patch); the console modes do not set it. Reported to the
+orchestrator on 2026-12-12. Restore the claim if a fix makes the modes run hle. -->
+<!-- Card 494, #578 (a557d0f). The PR says "scaled to the screen" without naming FSR, so the item
+does not either. The Machine's 1280x720 holds while it has no dynamic resolution (pm4): once card
+493 lets it run gfx = hle, it goes back to 1920x1080 by itself and that sentence goes. Costs on
+the devices are extrapolated from the M4, not measured: test2 asks for them. -->
+- macOS: the same Mode row replaces the presets: Performance at 60 frames a second, Quality at 40
+  on a 120 Hz screen (36 at 144 Hz, 30 at 60 Hz), and Custom, which keeps the presets and every
+  row. The modes start from your chip and learn from how it really runs. Changing a row a mode
+  sets turns it to Custom from the mode's values.
+- macOS: on chips with room to spare (M4 Pro, M4 Max, M5) and a screen that shows 90 evenly,
+  Performance may try 90 frames a second, and Quality 60 once Performance's 90 holds. The Mode row
+  says "on trial" until the rate is confirmed, and the game goes back to the safe rate by itself
+  if it cannot keep it.
+- macOS: dynamic resolution: in the modes, the scene is drawn at a lower resolution while a frame
+  would be late and goes back up when there is room, with the interface always sharp. MetalFX
+  upscales from whatever size each frame was drawn at.
+- Windows and Linux: the game's shaders are now translated by our own shader compiler, XSC, as on
+  macOS. This is a trial for this version: if you see wrong colours, missing objects or stutters
+  that 0.7.6 did not have, send the game log with Report a problem.
+<!-- No item for #557 (1920x1080 drawn at 3/2 on Vulkan): it applies only with gfx = hle, which a
+Windows or Linux player has only by editing azura.toml; with the default pm4, 1920x1080 is still
+drawn at 2560x1440 and scaled down. There is no technical section in this file to move it to. -->
+- Weapons fire at the Xbox 360's rate at any frame rate. Above 30 frames a second the Lancer, the
+  Retro Lancer and the Hammerburst fired faster (the Lancer about 10% faster at 60), so online the
+  player with more frames did more damage. Taking a weapon out now takes as long as on the Xbox 360
+  too.
+- The original game's look is the floor of every setting: the game's own depth of field, dynamic
+  shadows, ambient occlusion, bloom and lens flares are always on. Their rows offer Original and our
+  enhanced levels, with no Off, and anisotropic filtering offers Original, 4x, 8x and 16x. Settings
+  that had one of them off start with it on.
+- Fair play: no effect lets you see more than the original game through fog, dust, smoke or the
+  dark. In Versus, Ultra and Enhanced no longer show outlines through a settled smoke grenade
+  cloud, and ambient occlusion no longer darkens the sandstorm's dust or shows through smoke.
+- Smoke grenades: with Particle volume on, the cloud is a lit volume with depth and billows that
+  takes the game's own light, so it no longer brightens dark places. Outside Versus, shots and
+  blasts open holes in it that close by themselves.
+- The graphics presets set what they say, every value a row announces can be chosen, and the rows
+  stay editable after choosing a preset.
+- Frame rate limit: 40 is a new choice, and on a 120 Hz screen its frames are now evenly paced.
+- Shadows: the shadows of characters and moving objects no longer crawl at their edges, and soft
+  shadow edges near buildings are no longer noisy. Contact shadows are removed: they drew a dark
+  patch on the ground that changed shape as the camera turned.
+- Indirect light no longer draws blue squares or a halo around bright lights, such as Marcus's
+  armour lights.
+- No more square blocks in the sky with our clouds on Ultra.
+- The steam at the start of act 1, chapter 2 is thin again with Particle volume, instead of a dense
+  white fog.
+- The cinematic of Prescott's disc no longer flickers.
+- HDR: no grey outline around icons such as the damage indicator over a bright sky. macOS: HDR
+  costs less, and nothing while the window is on a screen without HDR.
+- The progression card at the end of a match fills its experience bar from where you were, level
+  by level, and shows what the match brought.
+- Player builds no longer carry our development tools, such as reading the game's scripts or
+  opening menus directly: they exist only in our development builds.
+<!-- Not an item, on purpose: skip_intro_movies is gone from player builds (card 466, #574), but it
+never existed in 0.7.6. It came in during this cycle (#520/#521, Debug section, off by default,
+not set by the launcher), so for a player upgrading from 0.7.6 the intro movies play as before. -->
+- The game's small colour tables are drawn at the console's own size, as on the Xbox 360. At a
+  render resolution above the console's, such as 1920x1080 on Windows, 2560x1440 or 4K, this
+  removes the red light over act 1's nightmare, the extra red in Sandbar and Thrashball, and the
+  green tint in cutscenes at three times the console's resolution, such as 4K.
+<!-- Card 435, #577 (0534679). Measured by its session: on Windows's Vulkan path (pm4) 1920x1080 is
+drawn at 2x and covered; the 3/2 scale is unchanged.
+Cards 487 and 407 (green tint at 3x, in play and in cutscenes) closed without a PR of their own:
+#577 fixes them; checked on Metal and on Vulkan over MoltenVK, not yet on an NVIDIA card. Off switch: guest_scale_lookup_targets.
+Known issue, card 495, in the test2 notes only: on Vulkan pm4 at 3x the Sandbar tower can show
+black blocks when Sandbar is entered after the campaign (1x and 2x fine in 3 of 3 runs). It also
+shows on 77af2d3 (already on release-0.7.7), so #577 did not bring it. Origin undetermined. -->
+<!-- No item, on purpose: card 475 (#575, float24 depth on Metal) fixes an option that is off by
+default and in no menu; card 464 (#576, our SSAO and the effects before the game's fog on Vulkan
+with the game's AO off) needs the game's AO off, which since card 457 only development builds can
+do (ClampOriginalFloor). Neither changes what a player sees. -->
 - Updates: when a new version is out, the launcher installs it before it opens, and never shows
   itself first. If the check takes too long, the launcher opens and offers the update as usual.
 - Updates: after the launcher updates itself, it also prepares the game for the new version, so
