@@ -619,6 +619,17 @@
     "soundHelp": "預設為靜音：遊戲啟動時沒有聲音。每次開啟 Azura (DEV) 都會恢復靜音。",
     "close": "關閉"
   },
+  "devVersion": {
+    "title": "遊戲建置",
+    "help": "僅限 Azura (DEV)：從其 Azura 提交在此建置並安裝最新的測試版或正式版（含開發工具），或回到你的 checkout 建置。每個頻道的第一次建置需要很久；之後只會重新建置有變更的部分。",
+    "latestTest": "最新測試版",
+    "latestRelease": "最新正式版",
+    "checkout": "我的 checkout",
+    "nowVersion": "已安裝：{version}（{revision}），含開發工具",
+    "nowCheckout": "已安裝：你的 checkout 建置",
+    "building": "建置中：{step}",
+    "failed": "建置失敗：{error}"
+  },
   "world": {
     "arrival": "抵達觀景台",
     "plaza": "光環廣場",

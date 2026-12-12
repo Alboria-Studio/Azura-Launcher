@@ -619,6 +619,17 @@
     "soundHelp": "Ve výchozím stavu ztlumeno: hra se spouští bez zvuku. Při každém otevření Azura (DEV) je opět ztlumeno.",
     "close": "Zavřít"
   },
+  "devVersion": {
+    "title": "Sestavení hry",
+    "help": "Jen Azura (DEV): nainstaluje nejnovější testovací nebo vydanou verzi, sestavenou zde z jejího vlastního commitu Azury s vývojovými nástroji, nebo se vrátí k sestavení tvého checkoutu. První sestavení každého kanálu trvá dlouho; další sestavují jen to, co se změnilo.",
+    "latestTest": "Nejnovější testovací",
+    "latestRelease": "Nejnovější vydaná",
+    "checkout": "Můj checkout",
+    "nowVersion": "Nainstalováno: {version} ({revision}), s vývojovými nástroji",
+    "nowCheckout": "Nainstalováno: sestavení tvého checkoutu",
+    "building": "Sestavuje se: {step}",
+    "failed": "Sestavení selhalo: {error}"
+  },
   "world": {
     "arrival": "Vyhlídka Příchodu",
     "plaza": "Náměstí Prstence",

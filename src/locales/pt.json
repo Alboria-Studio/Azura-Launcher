@@ -619,6 +619,17 @@
     "soundHelp": "Sem som por padrão: o jogo inicia em silêncio. Volta a ficar sem som sempre que o Azura (DEV) é aberto.",
     "close": "Fechar"
   },
+  "devVersion": {
+    "title": "Build do jogo",
+    "help": "Apenas Azura (DEV): instala a versão de teste ou publicada mais recente, compilada aqui a partir do seu próprio commit do Azura com as ferramentas de desenvolvimento, ou volta à build do teu checkout. A primeira compilação de cada canal demora bastante; as seguintes só recompilam o que mudou.",
+    "latestTest": "Última de teste",
+    "latestRelease": "Última publicada",
+    "checkout": "O meu checkout",
+    "nowVersion": "Instalada: {version} ({revision}), com as ferramentas de desenvolvimento",
+    "nowCheckout": "Instalada: a build do teu checkout",
+    "building": "A compilar: {step}",
+    "failed": "A compilação falhou: {error}"
+  },
   "world": {
     "arrival": "O Miradouro da Chegada",
     "plaza": "A Praça do Anel",

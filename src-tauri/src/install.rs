@@ -100,18 +100,39 @@ pub fn find_build() -> Option<PathBuf> {
     None
 }
 
+/// Names the Azura runtime project's checkout goes by, in order of preference.
+const PROJECT_NAMES: [&str; 2] = ["Gears3-Azura", "Azura"];
+
 /// The Azura runtime project a development launcher installs builds from: the folder in
-/// `AZURA_PROJECT` when the launcher was compiled, or else a checkout named `Azura` beside this
-/// repository.
-fn built_in_project() -> PathBuf {
+/// `AZURA_PROJECT` when the launcher was compiled, or else the project's checkout beside this
+/// repository (`../Gears3-Azura` or `../Azura`), also when this repository is a worktree in
+/// `<projects>/.worktrees/<repository>/<name>`.
+pub(crate) fn built_in_project() -> PathBuf {
     match option_env!("AZURA_PROJECT") {
         Some(dir) => PathBuf::from(dir),
-        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Azura"),
+        None => project_beside(&Path::new(env!("CARGO_MANIFEST_DIR")).join("..")),
     }
 }
 
+/// The Azura project beside the launcher repository at `repository`: the first of PROJECT_NAMES
+/// in its parent folder, or in the projects folder when `repository` is a worktree under
+/// `.worktrees`; `../Azura` when none is there.
+fn project_beside(repository: &Path) -> PathBuf {
+    let parent = repository.join("..");
+    let mut folders = vec![parent.clone()];
+    if let Some(projects) = repository.ancestors().find(|dir| dir.file_name().is_some_and(|name| name == ".worktrees")) {
+        folders.push(projects.join(".."));
+    }
+    folders
+        .iter()
+        .flat_map(|folder| PROJECT_NAMES.iter().map(move |name| folder.join(name)))
+        .find(|candidate| candidate.is_dir())
+        .map(|found| found.canonicalize().unwrap_or(found))
+        .unwrap_or_else(|| parent.join("Azura"))
+}
+
 /// The first runtime build of `project` that holds the executable, in PROJECT_BUILDS's order.
-fn project_build(project: &Path) -> Option<PathBuf> {
+pub(crate) fn project_build(project: &Path) -> Option<PathBuf> {
     PROJECT_BUILDS.iter().map(|build| project.join(build)).find(|candidate| executable_path(candidate).is_file())
 }
 
@@ -267,10 +288,24 @@ mod tests {
             fake_build(&dir);
         }
         assert_eq!(project_build(&project), Some(project.join(PROJECT_BUILDS[0])));
-        // Without AZURA_PROJECT, the runtime project is the Azura checkout beside this repository.
-        if option_env!("AZURA_PROJECT").is_none() {
-            assert_eq!(built_in_project(), Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Azura"));
-        }
+    }
+
+    #[test]
+    fn finds_the_project_beside_the_repository_or_its_worktree() {
+        let projects = TempFolder::new("projects");
+        let launcher = projects.join("Azura-Launcher");
+        let worktree = projects.join(".worktrees/Azura-Launcher/some-feature");
+        fs::create_dir_all(&launcher).unwrap();
+        fs::create_dir_all(&worktree).unwrap();
+        // Nothing beside it: the old default name.
+        assert_eq!(project_beside(&launcher), launcher.join("../Azura"));
+        fs::create_dir_all(projects.join("Azura")).unwrap();
+        assert!(project_beside(&launcher).ends_with("Azura"));
+        // Gears3-Azura, the checkout's name today, comes first.
+        fs::create_dir_all(projects.join("Gears3-Azura")).unwrap();
+        assert!(project_beside(&launcher).ends_with("Gears3-Azura"));
+        // From a worktree, the projects folder above .worktrees.
+        assert_eq!(project_beside(&worktree), projects.join("Gears3-Azura").canonicalize().unwrap());
     }
 
     #[test]

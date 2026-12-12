@@ -619,6 +619,17 @@
     "soundHelp": "Alapból némítva: a játék hang nélkül indul. Az Azura (DEV) minden megnyitásakor újra némított.",
     "close": "Bezárás"
   },
+  "devVersion": {
+    "title": "Játék build",
+    "help": "Csak Azura (DEV): telepíti a legújabb teszt- vagy kiadott verziót, itt fordítva a saját Azura-commitjából a fejlesztői eszközökkel, vagy visszatér a checkoutod buildjéhez. Minden csatorna első fordítása sokáig tart; a későbbiek csak azt fordítják újra, ami változott.",
+    "latestTest": "Legújabb teszt",
+    "latestRelease": "Legújabb kiadás",
+    "checkout": "Saját checkout",
+    "nowVersion": "Telepítve: {version} ({revision}), a fejlesztői eszközökkel",
+    "nowCheckout": "Telepítve: a checkoutod buildje",
+    "building": "Fordítás: {step}",
+    "failed": "A fordítás sikertelen: {error}"
+  },
   "world": {
     "arrival": "Az Érkezés Kilátója",
     "plaza": "A Gyűrű Tere",

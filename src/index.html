@@ -704,7 +704,9 @@
 
   <!-- DEVELOPMENT OPTIONS: Azura (DEV) only, from the button beside Play (setupDevOptions in main.js).
        Every option for testing in one window: whether the game starts with sound (muted at each
-       launcher start) and the Alboria server it talks to. The published launcher never shows it.
+       launcher start), the Alboria server it talks to, and which game build it installs (the
+       checkout's, or the latest test or release built here with the development tools). The
+       published launcher never shows it.
        While it is open, the controller moves only between its controls (data-modal, gamepadNav.js),
        and Back or Escape closes it. -->
   <div class="update-dialog dev-options" id="dev-options" data-modal hidden>
@@ -728,6 +730,16 @@
           <button class="btn btn-primary" id="dev-server-apply" data-i18n="devServer.apply" data-rune="orbit"></button>
         </div>
         <p class="help" id="dev-server-now"></p>
+      </section>
+      <section class="dev-option" id="dev-version-panel">
+        <h3 data-i18n="devVersion.title"></h3>
+        <p class="help" data-i18n="devVersion.help"></p>
+        <div class="path-row">
+          <button class="btn" id="dev-version-test" data-i18n="devVersion.latestTest"></button>
+          <button class="btn" id="dev-version-release" data-i18n="devVersion.latestRelease"></button>
+          <button class="btn" id="dev-version-checkout" data-i18n="devVersion.checkout"></button>
+        </div>
+        <p class="help" id="dev-version-now" aria-live="polite"></p>
       </section>
       <div class="update-box-actions">
         <button class="btn" id="dev-options-close" data-pad-back data-i18n="devOptions.close"></button>

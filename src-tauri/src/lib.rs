@@ -8,6 +8,7 @@ mod alboria;
 mod builder;
 mod diagnostics;
 mod disc_image;
+mod dev_versions;
 mod dlc;
 mod game_folder;
 mod gamepad;
@@ -216,7 +217,15 @@ async fn get_runtime_status(app: tauri::AppHandle) -> Result<RuntimeStatus, Stri
 fn runtime_status(app: &tauri::AppHandle) -> Result<RuntimeStatus, String> {
     let dir = runtime_dir(app)?;
     match runtime_source(app) {
-        RuntimeSource::Build(build) => Ok(install::status(&dir, Some(&build))),
+        RuntimeSource::Build(build) => {
+            let mut status = install::status(&dir, Some(&build));
+            // A published version built for Azura (DEV) stays until another is chosen in the
+            // Development options: a newer build of the checkout is not offered over it.
+            if cfg!(feature = "dev") && dev_versions::installed(&dir).is_some() {
+                status.update_available = false;
+            }
+            Ok(status)
+        }
         RuntimeSource::None => Ok(install::status(&dir, None)),
         RuntimeSource::Kit(kit) => {
             let mut status = install::status(&dir, None);
@@ -275,6 +284,7 @@ async fn build_runtime(app: &tauri::AppHandle) -> Result<(), builder::BuildError
     match runtime_source(app) {
         RuntimeSource::Build(build) => {
             install::install(&build, &dir).map_err(builder::BuildError::Io)?;
+            dev_versions::clear_installed(&dir).map_err(builder::BuildError::Io)?;
         }
         RuntimeSource::Kit(kit) => {
             let (game, version) = game_build(app)?;
@@ -527,6 +537,91 @@ fn alboria_server_set(app: tauri::AppHandle, alboria: tauri::State<'_, Alboria>,
     let server = dev_server_from(Some(choice));
     alboria.set_base(server.url.clone());
     Ok(server)
+}
+
+// --- The development launcher's published versions ---------------------------------------------
+
+/// Event with each step of a development build of a published version (dev_install_version).
+const DEV_VERSION_EVENT: &str = "dev-version-progress";
+
+/// Which runtime Azura (DEV) has installed: a published version built here with the development
+/// tools (dev_versions.rs), or, without one, the checkout's build.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DevRuntime {
+    /// Whether this is the development launcher; the published one has no such choice.
+    dev: bool,
+    installed: Option<dev_versions::Published>,
+}
+
+/// The development build's log of `channel`, in the launcher's build folder (so show_build_log
+/// can show it).
+fn dev_version_log(app: &tauri::AppHandle, channel: dev_versions::Channel) -> Result<std::path::PathBuf, String> {
+    let name = if channel == dev_versions::Channel::Test { "dev-test" } else { "dev-release" };
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("build").join(name).join("build.log"))
+}
+
+/// The runtime Azura (DEV) has installed (Development options).
+#[tauri::command]
+fn dev_runtime_version(app: tauri::AppHandle) -> DevRuntime {
+    if !cfg!(feature = "dev") {
+        return DevRuntime { dev: false, installed: None };
+    }
+    DevRuntime { dev: true, installed: runtime_dir(&app).ok().and_then(|dir| dev_versions::installed(&dir)) }
+}
+
+/// Development launcher only: builds the latest version of `channel` (`test` or `release`) from its
+/// Azura commit with the development tools and installs it, sending each step as
+/// `dev-version-progress` events. `async`: the first build of a channel takes a long while.
+#[tauri::command]
+async fn dev_install_version(
+    app: tauri::AppHandle,
+    process: tauri::State<'_, GameProcess>,
+    channel: String,
+) -> Result<dev_versions::Published, String> {
+    if !cfg!(feature = "dev") {
+        return Err("only the development launcher builds published versions".into());
+    }
+    if process.is_running() {
+        return Err("close the game first".into());
+    }
+    let channel = dev_versions::Channel::parse(&channel)?;
+    if BUILDING.swap(true, Ordering::SeqCst) {
+        return Err("a runtime build is already running".into());
+    }
+    let result = dev_install_version_now(&app, channel).await;
+    BUILDING.store(false, Ordering::SeqCst);
+    if let Err(error) = &result {
+        log::warn!("Development build of the latest {channel:?} version failed: {error}");
+    }
+    result
+}
+
+async fn dev_install_version_now(app: &tauri::AppHandle, channel: dev_versions::Channel) -> Result<dev_versions::Published, String> {
+    let step = |text: String| {
+        let _ = app.emit(DEV_VERSION_EVENT, text);
+    };
+    step("Asking for the latest version".into());
+    let published = dev_versions::latest(channel).await?;
+    step(format!("{} ({})", published.version, published.revision));
+    let project = install::built_in_project();
+    let log = dev_version_log(app, channel)?;
+    let runtime = runtime_dir(app)?;
+    let events = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let step = |text: &str| {
+            let _ = events.emit(DEV_VERSION_EVENT, text.to_string());
+        };
+        let started = std::time::Instant::now();
+        let (build, published) = dev_versions::build(&project, &published, &log, &step)?;
+        log::info!("Development build of {} ({}) took {} s.", published.version, published.revision, started.elapsed().as_secs());
+        step("Installing");
+        install::install(&build, &runtime)?;
+        dev_versions::mark_installed(&runtime, &published)?;
+        Ok(published)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The file in the saves folder (the runtime's user data) where the launcher leaves a room code
@@ -1402,7 +1497,9 @@ pub fn run() {
             alboria_server,
             alboria_server_set,
             dev_game_sound,
-            dev_game_sound_set
+            dev_game_sound_set,
+            dev_runtime_version,
+            dev_install_version
         ])
         .setup(|app| {
             // The launcher's log: the terminal in debug builds, a file in the system's log folder in

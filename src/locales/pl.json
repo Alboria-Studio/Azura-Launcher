@@ -619,6 +619,17 @@
     "soundHelp": "Domyślnie wyciszona: gra uruchamia się bez dźwięku. Po każdym otwarciu Azura (DEV) znów jest wyciszona.",
     "close": "Zamknij"
   },
+  "devVersion": {
+    "title": "Kompilacja gry",
+    "help": "Tylko Azura (DEV): instaluje najnowszą wersję testową lub wydaną, skompilowaną tutaj z jej własnego commita Azury z narzędziami deweloperskimi, albo wraca do kompilacji twojego checkoutu. Pierwsza kompilacja każdego kanału trwa długo; kolejne kompilują tylko to, co się zmieniło.",
+    "latestTest": "Najnowsza testowa",
+    "latestRelease": "Najnowsza wydana",
+    "checkout": "Mój checkout",
+    "nowVersion": "Zainstalowano: {version} ({revision}), z narzędziami deweloperskimi",
+    "nowCheckout": "Zainstalowano: kompilację twojego checkoutu",
+    "building": "Kompilowanie: {step}",
+    "failed": "Kompilacja nie powiodła się: {error}"
+  },
   "world": {
     "arrival": "Punkt Widokowy Przybycia",
     "plaza": "Plac Pierścienia",

@@ -786,6 +786,24 @@ export const simulateAlboriaEvent = (event, data) => simulatedEvents.event.forEa
 /** Simulation of the development launcher's game sound, off at each start as the native one. */
 let simulatedGameSound = false;
 
+/**
+ * Azura (DEV) only: the game build installed, { dev, installed } with `installed` the published
+ * version built here ({ channel, version, kitVersion, revision }) or null for the checkout's build.
+ */
+export const devRuntimeVersion = async () =>
+  isNativeApp ? tauri.core.invoke("dev_runtime_version") : { dev: false, installed: null };
+
+/**
+ * Azura (DEV) only: builds the latest version of `channel` ("test" or "release") with the
+ * development tools and installs it; resolves to that version, as devRuntimeVersion describes it.
+ */
+export const devInstallVersion = async (channel) => tauri.core.invoke("dev_install_version", { channel });
+
+/** Calls `listener` with each step (a short text) of devInstallVersion's build. */
+export const onDevVersionProgress = (listener) => {
+  if (isNativeApp) return tauri.event.listen("dev-version-progress", (event) => listener(event.payload));
+};
+
 /** Whether the game starts with sound (Azura (DEV) only; the published launcher always says false). */
 export const devGameSound = async () => (isNativeApp ? tauri.core.invoke("dev_game_sound") : simulatedGameSound);
 

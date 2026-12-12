@@ -619,6 +619,17 @@
     "soundHelp": "Muto per impostazione predefinita: il gioco parte senza audio. Torna muto ogni volta che si apre Azura (DEV).",
     "close": "Chiudi"
   },
+  "devVersion": {
+    "title": "Build del gioco",
+    "help": "Solo Azura (DEV): installa l'ultima versione di test o pubblicata, compilata qui dal suo commit di Azura con gli strumenti di sviluppo, oppure torna alla build del tuo checkout. La prima compilazione di ogni canale richiede parecchio tempo; le successive ricompilano solo ciò che è cambiato.",
+    "latestTest": "Ultima di test",
+    "latestRelease": "Ultima pubblicata",
+    "checkout": "Il mio checkout",
+    "nowVersion": "Installata: {version} ({revision}), con gli strumenti di sviluppo",
+    "nowCheckout": "Installata: la build del tuo checkout",
+    "building": "Compilazione: {step}",
+    "failed": "La compilazione non è riuscita: {error}"
+  },
   "world": {
     "arrival": "Il Belvedere dell'Arrivo",
     "plaza": "La Piazza dell'Anello",
