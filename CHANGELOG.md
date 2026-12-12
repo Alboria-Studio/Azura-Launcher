@@ -8,10 +8,8 @@ indented lines.
 
 ## 0.7.7
 
-<!-- DRAFT for test2 (docs/077-changelog). Lines between these comment markers never reach the
-notes: the launcher and scripts/release-common.sh read only "- " items and their indented lines.
-Every PENDING block below is a card whose pull request has not reached release-0.7.7 yet: write
-its item where the block is, or delete the block, before Publish test build runs. -->
+<!-- Comments in this section never reach the notes: the launcher and scripts/release-common.sh
+read only "- " items and their indented lines. They record why some changes have no item. -->
 
 - Steam Deck and Steam Machine: Options, Video has a Mode row, as on a console: Performance, at 60
   frames a second, Quality, with the best look at a lower rate the screen shows evenly (30 at
@@ -79,18 +77,14 @@ drawn at 2560x1440 and scaled down. There is no technical section in this file t
 <!-- Not an item, on purpose: skip_intro_movies is gone from player builds (card 466, #574), but it
 never existed in 0.7.6. It came in during this cycle (#520/#521, Debug section, off by default,
 not set by the launcher), so for a player upgrading from 0.7.6 the intro movies play as before. -->
-<!-- PENDING card 487: XSC zero texture gradients in 3x data draws. Suggested item, only once it
-lands and is checked: "Windows and Linux: the green tint at a render resolution three times the
-console's, such as 4K, stays gone with the new shader compiler." (0.7.5 fixed it in the old
-translator; without 487, XSC brings it back. Must land before test2.) -->
-<!-- PENDING card 407: green tint in cutscenes on Windows at 3x. Suggested item: "Cutscenes no
-longer show a green tint at a render resolution three times the console's, such as 4K." Could
-merge with the 487 item into one about the green tint. -->
 - The game's small colour tables are drawn at the console's own size, as on the Xbox 360. At a
   render resolution above the console's, such as 1920x1080 on Windows, 2560x1440 or 4K, this
-  removes the red light over act 1's nightmare and the extra red in Sandbar and Thrashball.
+  removes the red light over act 1's nightmare, the extra red in Sandbar and Thrashball, and the
+  green tint in cutscenes at three times the console's resolution, such as 4K.
 <!-- Card 435, #577 (0534679). Measured by its session: on Windows's Vulkan path (pm4) 1920x1080 is
-drawn at 2x and covered; the 3/2 scale is unchanged. Off switch: guest_scale_lookup_targets.
+drawn at 2x and covered; the 3/2 scale is unchanged.
+Cards 487 and 407 (green tint at 3x, in play and in cutscenes) closed without a PR of their own:
+#577 fixes them; checked on Metal and on Vulkan over MoltenVK, not yet on an NVIDIA card. Off switch: guest_scale_lookup_targets.
 Known issue for the test2 notes, not for this list unless it ships: on Vulkan at 3x the Sandbar
 tower can show black blocks (under investigation). -->
 <!-- No item, on purpose: card 475 (#575, float24 depth on Metal) fixes an option that is off by
