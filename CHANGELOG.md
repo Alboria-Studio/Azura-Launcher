@@ -85,8 +85,9 @@ not set by the launcher), so for a player upgrading from 0.7.6 the intro movies 
 drawn at 2x and covered; the 3/2 scale is unchanged.
 Cards 487 and 407 (green tint at 3x, in play and in cutscenes) closed without a PR of their own:
 #577 fixes them; checked on Metal and on Vulkan over MoltenVK, not yet on an NVIDIA card. Off switch: guest_scale_lookup_targets.
-Known issue for the test2 notes, not for this list unless it ships: on Vulkan at 3x the Sandbar
-tower can show black blocks (under investigation). -->
+Known issue, card 495, in the test2 notes only: on Vulkan pm4 at 3x the Sandbar tower can show
+black blocks when Sandbar is entered after the campaign (1x and 2x fine in 3 of 3 runs). It also
+shows on 77af2d3, so #577 did not bring it; where it started is not known. -->
 <!-- No item, on purpose: card 475 (#575, float24 depth on Metal) fixes an option that is off by
 default and in no menu; card 464 (#576, our SSAO and the effects before the game's fog on Vulkan
 with the game's AO off) needs the game's AO off, which since card 457 only development builds can
