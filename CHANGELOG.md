@@ -84,8 +84,10 @@ light behind Anya at Marcus's door and the windows of the nightmare corridor loo
 original game." If the look is the game's own, no item. -->
 <!-- PENDING card 476: film grain under XSC. Suggested item only if players saw it: "Film grain
 stands still while the game is paused." -->
-<!-- No item: card 475 (float24 depth on Metal, #575) and card 464 (our SSAO on Vulkan with the
-game's AO off) are reachable only through development settings. -->
+<!-- No item, on purpose: card 475 (#575, float24 depth on Metal) fixes an option that is off by
+default and in no menu; card 464 (#576, our SSAO and the effects before the game's fog on Vulkan
+with the game's AO off) needs the game's AO off, which since card 457 only development builds can
+do (ClampOriginalFloor). Neither changes what a player sees. -->
 - Updates: when a new version is out, the launcher installs it before it opens, and never shows
   itself first. If the check takes too long, the launcher opens and offers the update as usual.
 - Updates: after the launcher updates itself, it also prepares the game for the new version, so
