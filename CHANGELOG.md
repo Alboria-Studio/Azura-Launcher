@@ -39,8 +39,6 @@ its item where the block is, or delete the block, before Publish test build runs
   Retro Lancer and the Hammerburst fired faster (the Lancer about 10% faster at 60), so online the
   player with more frames did more damage. Taking a weapon out now takes as long as on the Xbox 360
   too.
-<!-- PENDING card 485 (open part): if the next audit pull request lands, add what else it paces,
-or fold it into the item above. -->
 - The original game's look is the floor of every setting: the game's own depth of field, dynamic
   shadows, ambient occlusion, bloom and lens flares are always on. Their rows offer Original and our
   enhanced levels, with no Off, and anisotropic filtering offers Original, 4x, 8x and 16x. Settings
@@ -80,14 +78,12 @@ translator; without 487, XSC brings it back. Must land before test2.) -->
 longer show a green tint at a render resolution three times the console's, such as 4K." Could
 merge with the 487 item into one about the green tint. -->
 - The game's small colour tables are drawn at the console's own size, as on the Xbox 360. At a
-  render resolution two or three times the console's, such as 2560x1440 or 4K, this removes the
-  red light over act 1's nightmare and the extra red in Sandbar and Thrashball.
-<!-- Card 435, #577 (0534679). Its title says "at whole scales": 1920x1080 on Vulkan (3/2) may not
-be covered; test2 asks Windows testers at 1080p and 1440p. Off switch: guest_scale_lookup_targets.
+  render resolution above the console's, such as 1920x1080 on Windows, 2560x1440 or 4K, this
+  removes the red light over act 1's nightmare and the extra red in Sandbar and Thrashball.
+<!-- Card 435, #577 (0534679). Measured by its session: on Windows's Vulkan path (pm4) 1920x1080 is
+drawn at 2x and covered; the 3/2 scale is unchanged. Off switch: guest_scale_lookup_targets.
 Known issue for the test2 notes, not for this list unless it ships: on Vulkan at 3x the Sandbar
 tower can show black blocks (under investigation). -->
-<!-- PENDING card 476: film grain under XSC. Suggested item only if players saw it: "Film grain
-stands still while the game is paused." -->
 <!-- No item, on purpose: card 475 (#575, float24 depth on Metal) fixes an option that is off by
 default and in no menu; card 464 (#576, our SSAO and the effects before the game's fog on Vulkan
 with the game's AO off) needs the game's AO off, which since card 457 only development builds can
