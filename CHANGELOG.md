@@ -16,8 +16,11 @@ its item where the block is, or delete the block, before Publish test build runs
 - Steam Deck and Steam Machine: Options, Video has a Mode row, as on a console: Performance, at 60
   frames a second, Quality, with the best look at a lower rate the screen shows evenly (30 at
   60 Hz, 45 on the Steam Deck OLED's 90 Hz screen), and Custom, with every row by hand. Each device
-  starts from a profile of its own, and the render resolution follows the load to keep the frame
-  rate. Other Linux and Windows computers keep the graphics presets.
+  starts from a profile of its own. Other Linux and Windows computers keep the graphics presets.
+<!-- No dynamic resolution claim for the Deck and Machine: Vulkan's dynamic resolution needs
+gfx = hle (dynamic_resolution_supported_ in the Vulkan command processor), and gfx defaults to pm4
+off macOS (REX_GFX_DEFAULT in the hle-gfx patch); the console modes do not set it. Reported to the
+orchestrator on 2026-12-12. Restore the claim if a fix makes the modes run hle. -->
 - macOS: the same Mode row replaces the presets: Performance at 60 frames a second, Quality at 40
   on a 120 Hz screen (36 at 144 Hz, 30 at 60 Hz), and Custom, which keeps the presets and every
   row. The modes start from your chip and learn from how it really runs. Changing a row a mode
@@ -26,15 +29,15 @@ its item where the block is, or delete the block, before Publish test build runs
   Performance may try 90 frames a second, and Quality 60 once Performance's 90 holds. The Mode row
   says "on trial" until the rate is confirmed, and the game goes back to the safe rate by itself
   if it cannot keep it.
-- Dynamic resolution: in the modes, the scene is drawn at a lower resolution while a frame would
-  be late and goes back up when there is room, with the interface always sharp. MetalFX on macOS
-  and AMD FSR 3.1 on the Steam Deck and Steam Machine upscale from whatever size each frame was
-  drawn at.
+- macOS: dynamic resolution: in the modes, the scene is drawn at a lower resolution while a frame
+  would be late and goes back up when there is room, with the interface always sharp. MetalFX
+  upscales from whatever size each frame was drawn at.
 - Windows and Linux: the game's shaders are now translated by our own shader compiler, XSC, as on
   macOS. This is a trial for this version: if you see wrong colours, missing objects or stutters
   that 0.7.6 did not have, send the game log with Report a problem.
-- Windows and Linux: at 1920x1080 the game is drawn at 1920x1080. Before, it was drawn at
-  2560x1440 and scaled down, which cost a lot more for the same picture.
+<!-- No item for #557 (1920x1080 drawn at 3/2 on Vulkan): it applies only with gfx = hle, which a
+Windows or Linux player has only by editing azura.toml; with the default pm4, 1920x1080 is still
+drawn at 2560x1440 and scaled down. There is no technical section in this file to move it to. -->
 - Weapons fire at the Xbox 360's rate at any frame rate. Above 30 frames a second the Lancer, the
   Retro Lancer and the Hammerburst fired faster (the Lancer about 10% faster at 60), so online the
   player with more frames did more damage. Taking a weapon out now takes as long as on the Xbox 360
