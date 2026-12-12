@@ -619,6 +619,17 @@
     "soundHelp": "Sin sonido por defecto: el juego arranca silenciado. Vuelve a sin sonido cada vez que se abre Azura (DEV).",
     "close": "Cerrar"
   },
+  "devVersion": {
+    "title": "Build del juego",
+    "help": "Solo Azura (DEV): instala la última versión de prueba o publicada, compilada aquí desde su propio commit de Azura con las herramientas de desarrollo, o vuelve a la build de tu checkout. La primera compilación de cada canal tarda bastante; las siguientes solo recompilan lo que cambió.",
+    "latestTest": "Última de prueba",
+    "latestRelease": "Última publicada",
+    "checkout": "Mi checkout",
+    "nowVersion": "Instalada: {version} ({revision}), con las herramientas de desarrollo",
+    "nowCheckout": "Instalada: la build de tu checkout",
+    "building": "Compilando: {step}",
+    "failed": "La compilación falló: {error}"
+  },
   "world": {
     "arrival": "Mirador de la Llegada",
     "plaza": "La Plaza del Anillo",

@@ -40,6 +40,9 @@ import { setupFriends } from "./friendsPanel.js";
 import {
   alboriaServer,
   devGameSound,
+  devInstallVersion,
+  devRuntimeVersion,
+  onDevVersionProgress,
   alboriaStatus,
   checkForUpdate,
   checkGameFolder,
@@ -2005,6 +2008,8 @@ const setupDevOptions = async () => {
     }
   });
 
+  setupDevVersion();
+
   const choice = document.getElementById("dev-server-choice");
   const url = document.getElementById("dev-server-url");
   choice.value = server.choice;
@@ -2030,6 +2035,44 @@ const setupDevOptions = async () => {
       toast(String(error));
     }
   });
+};
+
+/**
+ * The Development options' game build: which one is installed, and the buttons that build the
+ * latest test or release here with the development tools (devInstallVersion) or go back to the
+ * checkout's build (installRuntime). One build at a time: the buttons wait while one runs.
+ */
+const setupDevVersion = async () => {
+  const now = document.getElementById("dev-version-now");
+  const buttons = ["dev-version-test", "dev-version-release", "dev-version-checkout"].map((id) => document.getElementById(id));
+  let shown = { key: "devVersion.nowCheckout", values: {} };
+  const show = (key, values = {}) => {
+    shown = { key, values };
+    now.textContent = t(key, values);
+  };
+  onLocaleChange(() => show(shown.key, shown.values));
+  const showInstalled = (installed) =>
+    installed
+      ? show("devVersion.nowVersion", { version: installed.version, revision: installed.revision.slice(0, 9) })
+      : show("devVersion.nowCheckout");
+  showInstalled((await devRuntimeVersion().catch(() => null))?.installed);
+  onDevVersionProgress((step) => show("devVersion.building", { step }));
+  const run = async (work) => {
+    buttons.forEach((button) => (button.disabled = true));
+    try {
+      showInstalled(await work());
+      await refreshRuntime();
+      renderInstall();
+      renderPlay();
+    } catch (error) {
+      show("devVersion.failed", { error: String(error?.kind ?? error) });
+    } finally {
+      buttons.forEach((button) => (button.disabled = false));
+    }
+  };
+  buttons[0].addEventListener("click", () => run(() => devInstallVersion("test")));
+  buttons[1].addEventListener("click", () => run(() => devInstallVersion("release")));
+  buttons[2].addEventListener("click", () => run(async () => (await installRuntime(), null)));
 };
 
 /** "24 oct 2026, 12:05": a moment in the reader's language and time zone. */

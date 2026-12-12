@@ -619,6 +619,17 @@
     "soundHelp": "기본값은 음소거: 게임이 소리 없이 시작됩니다. Azura (DEV)를 열 때마다 다시 음소거됩니다.",
     "close": "닫기"
   },
+  "devVersion": {
+    "title": "게임 빌드",
+    "help": "Azura (DEV) 전용: 최신 테스트 또는 릴리스 버전을 해당 Azura 커밋에서 개발 도구와 함께 여기서 빌드해 설치하거나, 체크아웃의 빌드로 돌아갑니다. 각 채널의 첫 빌드는 오래 걸리며, 이후에는 바뀐 부분만 다시 빌드합니다.",
+    "latestTest": "최신 테스트",
+    "latestRelease": "최신 릴리스",
+    "checkout": "내 체크아웃",
+    "nowVersion": "설치됨: {version} ({revision}), 개발 도구 포함",
+    "nowCheckout": "설치됨: 체크아웃의 빌드",
+    "building": "빌드 중: {step}",
+    "failed": "빌드 실패: {error}"
+  },
   "world": {
     "arrival": "도착의 전망대",
     "plaza": "고리의 광장",

@@ -619,6 +619,17 @@
     "soundHelp": "Muted by default: the game starts silent. It goes back to muted each time Azura (DEV) opens.",
     "close": "Close"
   },
+  "devVersion": {
+    "title": "Game build",
+    "help": "Azura (DEV) only: install the latest test or release version, built here from its own Azura commit with the development tools, or go back to your checkout's build. The first build of each channel takes a long while; later ones rebuild only what changed.",
+    "latestTest": "Latest test",
+    "latestRelease": "Latest release",
+    "checkout": "My checkout",
+    "nowVersion": "Installed: {version} ({revision}), with the development tools",
+    "nowCheckout": "Installed: your checkout's build",
+    "building": "Building: {step}",
+    "failed": "The build failed: {error}"
+  },
   "world": {
     "arrival": "The Arrival Lookout",
     "plaza": "The Ring Plaza",

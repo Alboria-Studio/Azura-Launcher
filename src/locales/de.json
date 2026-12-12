@@ -619,6 +619,17 @@
     "soundHelp": "Standardmäßig stumm: Das Spiel startet ohne Ton. Bei jedem Öffnen von Azura (DEV) ist es wieder stumm.",
     "close": "Schließen"
   },
+  "devVersion": {
+    "title": "Spiel-Build",
+    "help": "Nur Azura (DEV): installiert die neueste Test- oder Release-Version, hier aus ihrem eigenen Azura-Commit mit den Entwicklungswerkzeugen gebaut, oder kehrt zum Build deines Checkouts zurück. Der erste Build jedes Kanals dauert lange; spätere bauen nur neu, was sich geändert hat.",
+    "latestTest": "Neueste Testversion",
+    "latestRelease": "Neueste Release-Version",
+    "checkout": "Mein Checkout",
+    "nowVersion": "Installiert: {version} ({revision}), mit den Entwicklungswerkzeugen",
+    "nowCheckout": "Installiert: der Build deines Checkouts",
+    "building": "Wird gebaut: {step}",
+    "failed": "Der Build ist fehlgeschlagen: {error}"
+  },
   "world": {
     "arrival": "Der Ankunftsblick",
     "plaza": "Der Ringplatz",

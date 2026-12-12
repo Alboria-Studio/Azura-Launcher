@@ -619,6 +619,17 @@
     "soundHelp": "Muet par défaut : le jeu démarre sans son. Il redevient muet à chaque ouverture d'Azura (DEV).",
     "close": "Fermer"
   },
+  "devVersion": {
+    "title": "Build du jeu",
+    "help": "Azura (DEV) uniquement : installe la dernière version de test ou publiée, compilée ici depuis son propre commit d'Azura avec les outils de développement, ou revient au build de ton checkout. La première compilation de chaque canal est longue ; les suivantes ne recompilent que ce qui a changé.",
+    "latestTest": "Dernière version de test",
+    "latestRelease": "Dernière version publiée",
+    "checkout": "Mon checkout",
+    "nowVersion": "Installé : {version} ({revision}), avec les outils de développement",
+    "nowCheckout": "Installé : le build de ton checkout",
+    "building": "Compilation : {step}",
+    "failed": "La compilation a échoué : {error}"
+  },
   "world": {
     "arrival": "Le Belvédère de l'Arrivée",
     "plaza": "La Place de l'Anneau",
