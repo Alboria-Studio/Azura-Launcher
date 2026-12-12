@@ -79,9 +79,13 @@ translator; without 487, XSC brings it back. Must land before test2.) -->
 <!-- PENDING card 407: green tint in cutscenes on Windows at 3x. Suggested item: "Cutscenes no
 longer show a green tint at a render resolution three times the console's, such as 4K." Could
 merge with the 487 item into one about the green tint. -->
-<!-- PENDING card 435: act 1 nightmare light. Suggested item, if the cause is ours: "Act 1: the
-light behind Anya at Marcus's door and the windows of the nightmare corridor look as in the
-original game." If the look is the game's own, no item. -->
+- The game's small colour tables are drawn at the console's own size, as on the Xbox 360. At a
+  render resolution two or three times the console's, such as 2560x1440 or 4K, this removes the
+  red light over act 1's nightmare and the extra red in Sandbar and Thrashball.
+<!-- Card 435, #577 (0534679). Its title says "at whole scales": 1920x1080 on Vulkan (3/2) may not
+be covered; test2 asks Windows testers at 1080p and 1440p. Off switch: guest_scale_lookup_targets.
+Known issue for the test2 notes, not for this list unless it ships: on Vulkan at 3x the Sandbar
+tower can show black blocks (under investigation). -->
 <!-- PENDING card 476: film grain under XSC. Suggested item only if players saw it: "Film grain
 stands still while the game is paused." -->
 <!-- No item, on purpose: card 475 (#575, float24 depth on Metal) fixes an option that is off by
