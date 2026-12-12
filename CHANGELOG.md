@@ -67,10 +67,11 @@ or fold it into the item above. -->
   costs less, and nothing while the window is on a screen without HDR.
 - The progression card at the end of a match fills its experience bar from where you were, level
   by level, and shows what the match brought.
-- Player builds no longer carry our development tools for reading the game's scripts: they exist
-  only in our development builds.
-<!-- PENDING card 466: debug_open_menu dev-only. If it lands, widen the item above to "...for
-reading the game's scripts or opening menus directly"; it adds nothing a player sees. -->
+- Player builds no longer carry our development tools, such as reading the game's scripts or
+  opening menus directly: they exist only in our development builds.
+<!-- Not an item, on purpose: skip_intro_movies is gone from player builds (card 466, #574), but it
+never existed in 0.7.6. It came in during this cycle (#520/#521, Debug section, off by default,
+not set by the launcher), so for a player upgrading from 0.7.6 the intro movies play as before. -->
 <!-- PENDING card 487: XSC zero texture gradients in 3x data draws. Suggested item, only once it
 lands and is checked: "Windows and Linux: the green tint at a render resolution three times the
 console's, such as 4K, stays gone with the new shader compiler." (0.7.5 fixed it in the old
@@ -83,8 +84,8 @@ light behind Anya at Marcus's door and the windows of the nightmare corridor loo
 original game." If the look is the game's own, no item. -->
 <!-- PENDING card 476: film grain under XSC. Suggested item only if players saw it: "Film grain
 stands still while the game is paused." -->
-<!-- PENDING cards 475 (float24 depth on Metal) and 464 (our SSAO on Vulkan with the game's AO
-off): both only reachable through development settings; no item expected. -->
+<!-- No item: card 475 (float24 depth on Metal, #575) and card 464 (our SSAO on Vulkan with the
+game's AO off) are reachable only through development settings. -->
 - Updates: when a new version is out, the launcher installs it before it opens, and never shows
   itself first. If the check takes too long, the launcher opens and offers the update as usual.
 - Updates: after the launcher updates itself, it also prepares the game for the new version, so
