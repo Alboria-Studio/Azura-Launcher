@@ -21,6 +21,11 @@ its item where the block is, or delete the block, before Publish test build runs
 gfx = hle (dynamic_resolution_supported_ in the Vulkan command processor), and gfx defaults to pm4
 off macOS (REX_GFX_DEFAULT in the hle-gfx patch); the console modes do not set it. Reported to the
 orchestrator on 2026-12-12. Restore the claim if a fix makes the modes run hle. -->
+<!-- PENDING card 494 (PR to come): console mode calibration on the Deck and Machine. The modes
+are new in 0.7.7, so no "fixed" item: once it lands, add to the item above, after "starts from a
+profile of its own": "and steps its look down by itself when it cannot keep the mode's frame
+rate. On the Steam Machine, Performance draws at 1280x720 and upscales it with AMD FSR." Check
+which FSR (1 or 3.1) the PR uses, and drop the 1280x720 sentence if dynamic resolution lands. -->
 - macOS: the same Mode row replaces the presets: Performance at 60 frames a second, Quality at 40
   on a 120 Hz screen (36 at 144 Hz, 30 at 60 Hz), and Custom, which keeps the presets and every
   row. The modes start from your chip and learn from how it really runs. Changing a row a mode
