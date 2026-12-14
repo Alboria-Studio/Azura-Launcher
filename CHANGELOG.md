@@ -85,13 +85,44 @@ not set by the launcher), so for a player upgrading from 0.7.6 the intro movies 
 drawn at 2x and covered; the 3/2 scale is unchanged.
 Cards 487 and 407 (green tint at 3x, in play and in cutscenes) closed without a PR of their own:
 #577 fixes them; checked on Metal and on Vulkan over MoltenVK, not yet on an NVIDIA card. Off switch: guest_scale_lookup_targets.
-Known issue, card 495, in the test2 notes only: on Vulkan pm4 at 3x the Sandbar tower can show
-black blocks when Sandbar is entered after the campaign (1x and 2x fine in 3 of 3 runs). It also
-shows on 77af2d3 (already on release-0.7.7), so #577 did not bring it. Origin undetermined. -->
+The test2 known issue of card 495 (black blocks on the Sandbar tower) is fixed by #580; it has its
+own item below. -->
 <!-- No item, on purpose: card 475 (#575, float24 depth on Metal) fixes an option that is off by
 default and in no menu; card 464 (#576, our SSAO and the effects before the game's fog on Vulkan
 with the game's AO off) needs the game's AO off, which since card 457 only development builds can
 do (ClampOriginalFloor). Neither changes what a player sees. -->
+- Windows and Linux: at three times the console's resolution, such as 4K, the Sandbar tower no
+  longer shows black blocks when you reach Sandbar after playing the campaign.
+<!-- Card 495, #580. The same gap was closed in the Metal render target cache, where the tower was
+already right. -->
+<!-- No item, on purpose: card 493 (#606, broken Sandbar geometry at 3/2) only happens with
+gfx = hle on Vulkan, which a Windows or Linux player has only by editing azura.toml (see #557). -->
+- Reflections on curved surfaces, such as the rim of a hatch, follow the surface's smooth shape
+  instead of breaking into flat polygons.
+- Indirect light no longer draws a bright band along creases, and ambient occlusion no longer
+  darkens the halo of a lamp or the wall it lights.
+- macOS: reflections show again while indirect light is on, as on Ultra.
+- macOS: with MetalFX, the outlines of characters and moving objects no longer flicker while the
+  camera is still, and motion blur and frame smoothing follow moving objects correctly while
+  dynamic resolution draws the scene smaller.
+- Mode row: the modes lower the look only when frames are late for a while, never for a load, a
+  cinematic or a short spike, and can raise it again in the same session. Quality keeps the fog
+  with volume and the indirect light for as long as the device can afford them, and never goes
+  below Enhanced. After this update, Quality starts again from its best look once.
+- Local co-op: each player's HUD fits their own half of the screen, with no stray strips in player
+  2's half, and each player sees their own chapter card.
+- macOS, local co-op: reflections, indirect light, clouds, smoke and motion blur in each half
+  follow that player's own camera, so the shadows no longer flicker and the fog over the far sea no
+  longer warps.
+<!-- Cards 505 and 507 closed as fixed by #609 (split screen only, one run each); Carolina confirms
+them in test 3. Cards 504 (#600) and 521 (#609). -->
+- PlayStation controllers: pressing the touchpad is Back, such as the Versus scoreboard, and
+  Create does nothing.
+- Perfect Ammo now really takes its 15% off the experience and the Arcade score.
+- The game no longer crashes at start when no sound output opens, such as an AirPlay speaker that
+  stopped answering: it starts silent, says so once, and the sound comes on as soon as an output
+  is there.
+- The game no longer crashes after changing chapters several times from the main menu.
 - Updates: when a new version is out, the launcher installs it before it opens, and never shows
   itself first. If the check takes too long, the launcher opens and offers the update as usual.
 - Updates: after the launcher updates itself, it also prepares the game for the new version, so
