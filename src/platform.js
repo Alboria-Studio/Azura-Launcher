@@ -500,6 +500,11 @@ const simulatedCodesOff = simulatedQuery.has("codesoff");
 const simulatedVerifyBy = simulatedQuery.get("verifyby");
 // "?tester" in the address makes the simulated account a tester, which shows Testing builds.
 const simulatedTester = simulatedQuery.has("tester");
+// "?signedin" starts the simulation with this installation already linked to an account, so a
+// screen for a signed-in player shows without going through the welcome screen.
+if (simulatedQuery.has("signedin")) {
+  simulatedAccount.account = { email: "anya@example.com", gamertag: "Anya", tag: 97, email_verified: true, verify_by: null, tester: simulatedTester };
+}
 const simulatedError = (error, extra = {}) => ({ status: 400, error, message: error, retryIn: null, attemptsLeft: null, ...extra });
 const SIMULATED_CODE = "123456";
 
@@ -824,4 +829,56 @@ export const alboriaServer = async () =>
 export const setAlboriaServer = async (choice) => {
   if (isNativeApp) return tauri.core.invoke("alboria_server_set", { choice });
   return { dev: true, choice: choice.startsWith("http") ? "other" : choice, url: choice.startsWith("http") ? choice : "http://127.0.0.1:8080" };
+};
+
+// --- The hand-over to the Alboria app (macOS only, src-tauri/src/handover/) -----------------------
+
+/**
+ * The browser simulation's hand-over, from the address: `?handover=offer`, `working`, `waiting`,
+ * `done` or `failed`; none shows nothing.
+ */
+const simulatedHandover = () => {
+  switch (simulatedQuery.get("handover")) {
+    case "offer":
+      return { kind: "offer", automatic: false, automaticFrom: "2027-03-01" };
+    case "working":
+      return { kind: "working", phase: "download", downloaded: 61_000_000, total: 148_000_000 };
+    case "waiting":
+      return { kind: "waiting" };
+    case "done":
+      return { kind: "done" };
+    case "failed":
+      return { kind: "failed", code: "checksum_mismatch", message: "" };
+    default:
+      return { kind: "none" };
+  }
+};
+
+/**
+ * What the hand-over shows (handover/mod.rs View): { kind: "none" }, an offer { automatic,
+ * automaticFrom }, { kind: "working", phase, downloaded, total }, { kind: "waiting" },
+ * { kind: "done" } or { kind: "failed", code, message }. It reads the signal when it is due (at
+ * the first call, then at most once a day). Only macOS launchers have the hand-over (main.js asks
+ * only there); any error reads as none.
+ */
+export const handoverCheck = async () => {
+  if (!isNativeApp) return simulatedHandover();
+  try {
+    return await tauri.core.invoke("handover_check");
+  } catch {
+    return { kind: "none" };
+  }
+};
+
+/** Starts the hand-over; rejects with { code, message } when it cannot start. */
+export const handoverStart = async () => (isNativeApp ? tauri.core.invoke("handover_start") : undefined);
+
+/** Later, or a failure closed: nothing shows until the next start. */
+export const handoverDismiss = async () => {
+  if (isNativeApp) await tauri.core.invoke("handover_dismiss").catch(() => {});
+};
+
+/** Calls `listener` with each new hand-over view. */
+export const onHandover = (listener) => {
+  if (isNativeApp) return tauri.event.listen("handover", (event) => listener(event.payload));
 };

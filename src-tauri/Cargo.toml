@@ -59,6 +59,9 @@ objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = "0.3"
 objc2-game-controller = "0.3"
+# The hand-over to the Alboria app (handover/): its signal is signed with the updater's minisign
+# key, checked with the crate the updater plugin already uses for its own signatures.
+minisign-verify = "0.2.5"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 gilrs = "0.11"

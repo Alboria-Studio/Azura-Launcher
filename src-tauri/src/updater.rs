@@ -246,9 +246,27 @@ pub async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
     if cfg!(feature = "dev") {
         return Ok(None);
     }
+    if handover_holds_updates(app) {
+        log::info!("No update check: the hand-over to the Alboria app is under way or done.");
+        return Ok(None);
+    }
     let update = find_update(app).await?;
     app.state::<FoundUpdate>().set(update.clone());
     Ok(update.map(|update| UpdateInfo::new(update.version.clone(), update.current_version.clone(), update.body.clone())))
+}
+
+/// Whether the hand-over to the Alboria app holds the launcher's own updates (macOS only): while it
+/// runs, an update would restart the launcher in the middle of it, and once it is done the app
+/// updates the game and the launcher never updates again. Off macOS there is no hand-over and this
+/// is always false.
+fn handover_holds_updates(app: &AppHandle) -> bool {
+    #[cfg(target_os = "macos")]
+    return crate::handover::holds_updates(app);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        false
+    }
 }
 
 /// The channel this launcher is on, from `launcher.toml` (Testing builds and the account's tester
@@ -396,6 +414,9 @@ async fn run_install(app: &AppHandle) -> Result<(), String> {
     }
     if cfg!(feature = "dev") {
         return Err("the development launcher does not update itself".to_owned());
+    }
+    if handover_holds_updates(app) {
+        return Err("no update while the hand-over to the Alboria app is under way or done".to_owned());
     }
     // What the last check found, or, when no check ran yet, what one finds now.
     let update = match app.state::<FoundUpdate>().get() {

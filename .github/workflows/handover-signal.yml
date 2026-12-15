@@ -1,0 +1,55 @@
+# Publishes the hand-over signal (alboria-notes, alboria-app/azura-handover.md, section 2): the
+# file the macOS launcher reads to offer the move to the Alboria app,
+# https://updates.alboria.org/launcher-updates/handover.json, signed with the updater's key. It runs
+# Alboria-Studio/release-tools' publish-handover.yml at its tag v1, and only when the hand-over is
+# opened or closed.
+#
+# Run by hand with the signal's JSON whole. "Dry run" (on by default) checks the signal and its
+# installer (size, SHA-256, and no address or redirect off the download host) and signs it, keeping
+# the signed files as the run's artifact handover-signal; nothing is uploaded. The run's summary
+# shows the installer's SHA-256 as the run computed it.
+#
+# The job runs only on the studio's Mac: start the run, then straight away run
+# `scripts/mac-runner.sh <run URL>` on that Mac, which registers it as the runner for that one job.
+# The job waits in the queue until then; it never asks GitHub for a hosted machine.
+#
+# Secrets: TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (the updater's key,
+# as for the Release workflow), and R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY for the upload.
+
+name: Hand-over signal
+
+on:
+  workflow_dispatch:
+    inputs:
+      signal:
+        description: 'The signal JSON, whole ({"format":1} closes the hand-over)'
+        required: true
+        type: string
+      dry_run:
+        description: Dry run (check and sign only, upload nothing)
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  signal:
+    name: Hand-over signal
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-handover.yml@v1
+    with:
+      tools_ref: v1
+      signal: ${{ inputs.signal }}
+      dry_run: ${{ inputs.dry_run }}
+      manifest_prefix: launcher-updates
+      r2_bucket: azura-updates
+      # The S3-compatible endpoint of the Cloudflare account that holds the bucket (not a secret).
+      r2_endpoint: https://6055806f7858e57c2d2e0cf2ebd30105.r2.cloudflarestorage.com
+      # The signer of the launcher's own @tauri-apps/cli (package.json).
+      tauri_cli_version: 2.12.1
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

@@ -13,6 +13,8 @@ mod dlc;
 mod game_folder;
 mod gamepad;
 mod gpus;
+#[cfg(target_os = "macos")]
+mod handover;
 mod host_env;
 mod install;
 mod release_notes;
@@ -414,6 +416,12 @@ fn launch_args(join_code: Option<&str>, offline: bool) -> Result<Vec<String>, La
 /// that: minimized, its window is not drawn while the game runs, and it comes back when the game
 /// ends (GameEvents::exit in runtime.rs).
 fn play(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -> Result<(), LaunchError> {
+    // While the hand-over to the Alboria app runs, the game stays closed: the launcher quits at
+    // its end.
+    #[cfg(target_os = "macos")]
+    if handover::holds_play(&app) {
+        return Err(LaunchError::StartFailed("the hand-over to the Alboria app is under way".into()));
+    }
     // The development launcher sends the game to the Alboria it chose (dev_server); the published
     // one leaves the game on production, its default.
     let mut args: Vec<String> = extra.iter().map(|arg| arg.to_string()).collect();
@@ -1420,7 +1428,7 @@ pub fn run() {
     // Before the window opens, so nothing reads the saves folder until its saves are in place.
     #[cfg(target_os = "macos")]
     saves::move_out_of_documents_at_start(&context.config().identifier);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
@@ -1431,7 +1439,11 @@ pub fn run() {
         .manage(updater::UpdateState::default())
         .manage(updater::FoundUpdate::default())
         .manage(updater::StartCheck::default())
-        .manage(updater::UpdateDoneState::default())
+        .manage(updater::UpdateDoneState::default());
+    // The hand-over to the Alboria app exists only on macOS (handover/).
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(handover::Handover::default());
+    builder
         .invoke_handler(tauri::generate_handler![
             pick_game_folder,
             pick_game_image,
@@ -1499,7 +1511,15 @@ pub fn run() {
             dev_game_sound,
             dev_game_sound_set,
             dev_runtime_version,
-            dev_install_version
+            dev_install_version,
+            #[cfg(target_os = "macos")]
+            handover::handover_check,
+            #[cfg(target_os = "macos")]
+            handover::handover_view,
+            #[cfg(target_os = "macos")]
+            handover::handover_start,
+            #[cfg(target_os = "macos")]
+            handover::handover_dismiss
         ])
         .setup(|app| {
             // The launcher's log: the terminal in debug builds, a file in the system's log folder in
@@ -1530,6 +1550,12 @@ pub fn run() {
             // A runtime install the launcher was closed in the middle of is finished first.
             if let Ok(dir) = runtime_dir(app.handle()) {
                 builder::recover(&dir);
+            }
+            // After the hand-over to the Alboria app, the app opens in the launcher's place and the
+            // launcher quits, before any update check.
+            #[cfg(target_os = "macos")]
+            if handover::after_handover(app.handle()) {
+                return Ok(());
             }
             // An update installed just before this start carries on in its own window.
             updater::resume(app.handle());

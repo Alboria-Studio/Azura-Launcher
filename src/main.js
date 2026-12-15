@@ -102,6 +102,7 @@ import { LOCK_ICON, completedBanner, renderAchievementsPage } from "./achievemen
 import { setupAccount } from "./account.js";
 import { mirrorSelects, syncMirrors } from "./selectMirror.js";
 import { setupDiagnostics } from "./diagnostics.js";
+import { setupHandover } from "./handover.js";
 
 const SPORE_COUNT = 26;
 /** Launcher version shown in a browser; the app reads its real version (see detectSystem). */
@@ -2527,5 +2528,27 @@ friends.sync();
 setupDevOptions();
 setupReleaseNotes();
 diagnostics = setupDiagnostics({ t, formatSize, gameOutput: shownGameOutput });
+// The hand-over to the Alboria app, dormant until our server opens it. Only a macOS launcher has it
+// (the native commands exist only there), so on Windows and Linux nothing of it is set up and the
+// main screen, the account and Play are as they were; the browser simulation shows it on request
+// (?handover=…). It asks once the start's update check has ended, as the contract reads the signal
+// after the update check.
+if (isNativeApp ? state.system?.os === "macos" : new URLSearchParams(location.search).has("handover")) {
+  const handover = setupHandover({
+    t,
+    account: () => state.account,
+    openApprove: () => account.openApprove(),
+    openDiagnostics: () => {
+      showView("install");
+      const panel = document.getElementById("diagnostic-panel");
+      panel?.scrollIntoView({ block: "center" });
+      document.getElementById("diagnostic-open")?.click();
+    },
+    formatDate: (date) => new Intl.DateTimeFormat(getLocale(), { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`)),
+  });
+  onLocaleChange(() => handover.render());
+  if (isNativeApp) onStartCheckOutcome(() => handover.start());
+  else handover.start();
+}
 // Running the runtime to list the cards takes a moment: the rest of the window is ready first.
 refreshGpus();
