@@ -1750,6 +1750,9 @@ body:has(> .welcome:not([hidden])) .notes-dialog { visibility: hidden; }
    every hand-over screen. */
 .handover .handover-note { margin-top: 14px; }
 .handover .handover-actions { margin-top: 28px; }
+/* The done screen has no buttons: its card is as tall as its text, instead of stretching to the
+   Alborian beside it. */
+.handover .welcome-box:has(> [data-handover="done"]:not([hidden])) { align-self: flex-start; }
 .handover-kept li::before { content: "✓"; flex: none; font-weight: 800; color: #c98a10; }
 .handover-kept li.is-stays::before { content: "•"; color: var(--ink-alb-soft); }
 .handover-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
