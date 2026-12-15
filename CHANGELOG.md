@@ -6,7 +6,7 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
-## 0.7.7
+## 0.8.0
 
 <!-- Comments in this section never reach the notes: the launcher and scripts/release-common.sh
 read only "- " items and their indented lines. They record why some changes have no item. -->
