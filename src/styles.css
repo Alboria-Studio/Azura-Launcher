@@ -1751,18 +1751,17 @@ body:has(> .welcome:not([hidden])) .notes-dialog { visibility: hidden; }
 .handover .handover-note { margin-top: 14px; }
 .handover .handover-actions { margin-top: 28px; }
 .handover-kept li::before { content: "✓"; flex: none; font-weight: 800; color: #c98a10; }
-.handover-kept li.is-stays::before { content: "•"; color: var(--night-soft); }
+.handover-kept li.is-stays::before { content: "•"; color: var(--ink-alb-soft); }
 .handover-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.handover-steps li { display: flex; gap: 12px; align-items: center; color: var(--night-soft); font-family: var(--font-alb); font-size: 17px; }
+.handover-steps li { display: flex; gap: 12px; align-items: center; color: var(--ink-alb-soft); font-family: var(--font-alb); font-size: 17px; }
 .handover-steps li::before {
   content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #d8b866; background: #fff;
 }
 .handover-steps li.is-done::before { background: #d8b866; }
 .handover-steps li.is-now { color: var(--ink-alb); font-weight: 800; }
 .handover-steps li.is-now::before { background: #fff3cc; box-shadow: 0 0 0 4px rgba(255, 214, 120, 0.45); }
-.handover .build-bar span { display: block; height: 100%; }
 /* While the account's dialog is open over it (step 1's code), the hand-over's page steps aside. */
 body:has(> .welcome:not(.handover):not([hidden])) .welcome.handover { visibility: hidden; }
 /* Its bars in Alboria's gold, like the rest of its light panel. */
 .handover .build-bar { background: rgba(255, 255, 255, 0.7); border-color: #e7d29a; }
-.handover .build-bar span { background: linear-gradient(90deg, #e9c46a, #d8a531); box-shadow: 0 0 12px rgba(255, 214, 120, 0.55); }
+.handover .build-bar span { display: block; height: 100%; background: linear-gradient(90deg, #e9c46a, #d8a531); box-shadow: 0 0 12px rgba(255, 214, 120, 0.55); }
