@@ -42,6 +42,7 @@ import {
   openAlboriaBlog,
   openAlboriaDiscord,
 } from "./platform.js";
+import { translatePage } from "./i18n.js";
 import { TEXT_RULES } from "./textRules.js";
 
 /** The account choices saved with the settings (settings.rs). */
@@ -145,6 +146,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
 
   /** Closes the dialog. The welcome screen closes only once the player has chosen. */
   const closeDialog = () => {
+    setApproveTexts("browser");
     if (!state.account) {
       showStep("choose");
       return;
@@ -157,6 +159,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
   /** Opens the welcome screen at its first step, with the gamertag the launcher has. */
   const openWelcome = (message = null) => {
     flow.dialog = false;
+    setApproveTexts("browser");
     $("create-consent").checked = false;
     $("create-gamertag").value = state.userName;
     $("welcome-local-gamertag").value = state.userName;
@@ -167,6 +170,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
   /** Opens one of the account's dialogs (create or sign in from a local account, email, delete). */
   const openDialog = (step) => {
     flow.dialog = true;
+    setApproveTexts("browser");
     $("create-consent").checked = false;
     $("create-gamertag").value = state.userName;
     showStep(step);
@@ -644,6 +648,27 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
     showError(null);
   });
   $("approve-refuse").addEventListener("click", () => attempt(() => answerBrowser(false)));
+  // The approve dialog's texts: for a browser on Alboria's website, or, during the hand-over, for
+  // the Alboria app, whose page then also wears the hand-over's heading and bubble instead of the
+  // welcome's, and drops the welcome's lead text. Each entry is an element and its key for each
+  // kind; the keys are swapped on the elements themselves, so a change of language while the
+  // dialog is open keeps the right ones.
+  const APPROVE_TEXTS = [
+    ['[data-step="approve"] .panel-title', "account.approveTitle", "handover.approveTitle"],
+    ['[data-step="approve"] .help', "account.approveText", "handover.approveText"],
+    ['[data-step="approve"] .field > span', "account.approveCode", "handover.approveCode"],
+    [".welcome-head .eyebrow", "welcome.eyebrow", "handover.eyebrow"],
+    [".welcome-head .page-title", "welcome.title", "handover.title"],
+    ['[data-bubble="greet"]', "welcome.bubbleGreet", "handover.bubbleCode"],
+  ];
+  /** Puts the texts of `kind` ("browser", the welcome's own, or "app") on the welcome page. */
+  const setApproveTexts = (kind) => {
+    for (const [selector, browserKey, appKey] of APPROVE_TEXTS) {
+      welcome.querySelector(selector).dataset.i18n = kind === "app" ? appKey : browserKey;
+    }
+    welcome.querySelector(".welcome-head .lede").hidden = kind === "app";
+    translatePage(welcome);
+  };
   $("account-approve-browser").addEventListener("click", () => {
     $("approve-code").value = "";
     openDialog("approve");
@@ -689,6 +714,12 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
   }
 
   return {
+    /** Opens the approve dialog for the Alboria app during the hand-over, with its own texts. */
+    openApprove: () => {
+      $("approve-code").value = "";
+      openDialog("approve");
+      setApproveTexts("app");
+    },
     /** Shows the welcome screen when the player has not chosen yet, or signs in when they have an account. */
     start: () => {
       renderAll();

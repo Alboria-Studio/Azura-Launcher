@@ -248,6 +248,7 @@ dependencies = [
  "gilrs",
  "libc",
  "log",
+ "minisign-verify",
  "objc2",
  "objc2-foundation",
  "objc2-game-controller",

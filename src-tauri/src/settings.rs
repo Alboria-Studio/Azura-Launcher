@@ -265,6 +265,10 @@ struct LauncherFile {
     account: Option<String>,
     testing_builds: bool,
     tester: bool,
+    /// Whether the Alboria app reported the hand-over done (`handover/`): the launcher then opens
+    /// the app in its place and quits, and never updates itself again.
+    #[cfg(target_os = "macos")]
+    handover_app_done: bool,
 }
 
 impl Default for LauncherFile {
@@ -283,6 +287,8 @@ impl Default for LauncherFile {
             account: None,
             testing_builds: false,
             tester: false,
+            #[cfg(target_os = "macos")]
+            handover_app_done: false,
         }
     }
 }
@@ -400,6 +406,23 @@ impl SettingsPaths {
             return Ok(());
         }
         file.tester = tester;
+        self.save_launcher_file(&file)
+    }
+
+    /// Whether the Alboria app reported the hand-over done.
+    #[cfg(target_os = "macos")]
+    pub fn handover_app_done(&self) -> Result<bool, String> {
+        Ok(self.load_launcher_file()?.handover_app_done)
+    }
+
+    /// Records that the Alboria app reported the hand-over done.
+    #[cfg(target_os = "macos")]
+    pub fn record_handover_app_done(&self) -> Result<(), String> {
+        let mut file = self.load_launcher_file()?;
+        if file.handover_app_done {
+            return Ok(());
+        }
+        file.handover_app_done = true;
         self.save_launcher_file(&file)
     }
 
@@ -541,6 +564,8 @@ impl SettingsPaths {
             account,
             testing_builds: settings.testing_builds,
             tester,
+            #[cfg(target_os = "macos")]
+            handover_app_done: stored.handover_app_done,
         };
         self.save_launcher_file(&launcher)
     }
@@ -623,6 +648,19 @@ mod tests {
         paths.save(&settings).unwrap();
         assert_eq!(paths.saves_folder().unwrap(), PathBuf::from("/Volumes/Backup/Gears"));
         assert_eq!(paths.load().unwrap().saves_folder, "/Volumes/Backup/Gears");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_hand_over_stays_done_through_saves() {
+        let dir = temp_folder("settings-handover");
+        let paths = SettingsPaths::new(&dir);
+        assert!(!paths.handover_app_done().unwrap());
+        paths.record_handover_app_done().unwrap();
+        assert!(paths.handover_app_done().unwrap());
+        // Saving the interface's settings keeps it.
+        paths.save(&sample_settings()).unwrap();
+        assert!(paths.handover_app_done().unwrap());
     }
 
     #[test]

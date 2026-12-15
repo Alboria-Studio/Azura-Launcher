@@ -912,6 +912,66 @@
       </div>
     </div>
   </div>
+  <!-- THE HAND-OVER to the Alboria app (macOS only, handover.js): the explanation with Install
+       and Later, the launcher's own progress, the wait while the app finishes, and the end, after
+       which the launcher moves itself to the Trash. A page over the whole window like the welcome
+       screen, under it, so the account's "Approve a browser" dialog opens on top while the app
+       signs in. -->
+  <div class="welcome handover" id="handover" data-modal hidden>
+    <div class="welcome-page">
+      <header class="page-head welcome-head">
+        <p class="eyebrow" data-i18n="handover.eyebrow"></p>
+        <h1 class="page-title" id="handover-heading" data-i18n="handover.title"></h1>
+        <p class="lede" data-i18n="handover.lede"></p>
+      </header>
+      <div class="welcome-wrap">
+      <div class="welcome-box panel is-alboria place-gate" role="dialog" aria-modal="true" aria-labelledby="handover-heading">
+        <span class="alb-place" data-i18n="world.gate"></span>
+        <div data-handover="offer" hidden>
+          <h2 class="panel-title" data-i18n="handover.keptTitle"></h2>
+          <ul class="handover-kept" id="handover-kept"></ul>
+          <p class="help handover-note" id="handover-when"></p>
+          <div class="account-actions handover-actions">
+            <button class="btn" type="button" id="handover-later" data-pad-back data-i18n="handover.later" data-rune="back"></button>
+            <button class="btn btn-primary" type="button" id="handover-go" data-i18n="handover.go" data-rune="key"></button>
+          </div>
+        </div>
+        <div data-handover="working" hidden>
+          <h2 class="panel-title" data-i18n="handover.workingTitle"></h2>
+          <ol class="handover-steps" id="handover-steps"></ol>
+          <div class="build-bar" id="handover-bar"><span></span></div>
+          <p class="help" id="handover-bar-text"></p>
+        </div>
+        <div data-handover="waiting" hidden>
+          <h2 class="panel-title" data-i18n="handover.waitingTitle"></h2>
+          <p class="help" id="handover-waiting-text"></p>
+          <p class="help" data-i18n="handover.waitingNote"></p>
+          <div class="account-actions handover-actions">
+            <button class="btn btn-primary" type="button" id="handover-approve" data-i18n="handover.approve" data-rune="key"></button>
+          </div>
+        </div>
+        <div data-handover="done" hidden>
+          <h2 class="panel-title" data-i18n="handover.doneTitle"></h2>
+          <p class="help" data-i18n="handover.doneText"></p>
+        </div>
+        <div data-handover="failed" hidden>
+          <h2 class="panel-title" data-i18n="handover.failedTitle"></h2>
+          <p class="save-detail-msg is-error" id="handover-failed-text"></p>
+          <p class="help" data-i18n="handover.failedHelp"></p>
+          <div class="account-actions handover-actions">
+            <button class="btn" type="button" id="handover-failed-close" data-pad-back data-i18n="handover.close" data-rune="back"></button>
+            <button class="btn" type="button" id="handover-diagnostic" data-i18n="handover.diagnostic"></button>
+            <button class="btn btn-primary" type="button" id="handover-retry" data-i18n="handover.retry"></button>
+          </div>
+        </div>
+      </div>
+      <div class="welcome-side" aria-hidden="true">
+        <p class="bubble"><span data-bubble="handover" id="handover-bubble"></span></p>
+        <img class="alborian" data-who="greeter" src="world/greeter.webp" alt="" width="260" height="268">
+      </div>
+      </div>
+    </div>
+  </div>
   <!-- The controller buttons and what they do, while a controller is in use (gamepadNav.js). Outside
        the shell, so it stays above the on-screen keyboard. -->
   <div class="pad-hints" id="pad-hints" hidden></div>

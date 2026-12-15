@@ -1736,3 +1736,35 @@ body:has(> .welcome:not([hidden])) .notes-dialog { visibility: hidden; }
 }
 .approve-code { font-family: var(--mono, ui-monospace, monospace); font-size: 22px; letter-spacing: 0.18em; text-transform: uppercase; text-align: center; }
 .approve-who { font-weight: 700; }
+
+/* The hand-over to the Alboria app (handover.js): the welcome screen's page, under it, so the
+   account's "Approve a browser" dialog opens on top while the app signs in. */
+.welcome.handover { z-index: 39; }
+.handover [data-bubble="handover"] { display: block; }
+.handover-kept { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.handover-kept li {
+  display: flex; gap: 12px; align-items: flex-start; padding: 9px 16px; border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72); color: var(--ink-alb); font-family: var(--font-alb); font-size: 16px; line-height: 1.35;
+}
+/* The note under the list stands apart from it, and the buttons get clear space above them on
+   every hand-over screen. */
+.handover .handover-note { margin-top: 14px; }
+.handover .handover-actions { margin-top: 28px; }
+/* The done screen has no buttons: its card is as tall as its text, instead of stretching to the
+   Alborian beside it. */
+.handover .welcome-box:has(> [data-handover="done"]:not([hidden])) { align-self: flex-start; }
+.handover-kept li::before { content: "✓"; flex: none; font-weight: 800; color: #c98a10; }
+.handover-kept li.is-stays::before { content: "•"; color: var(--ink-alb-soft); }
+.handover-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.handover-steps li { display: flex; gap: 12px; align-items: center; color: var(--ink-alb-soft); font-family: var(--font-alb); font-size: 17px; }
+.handover-steps li::before {
+  content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #d8b866; background: #fff;
+}
+.handover-steps li.is-done::before { background: #d8b866; }
+.handover-steps li.is-now { color: var(--ink-alb); font-weight: 800; }
+.handover-steps li.is-now::before { background: #fff3cc; box-shadow: 0 0 0 4px rgba(255, 214, 120, 0.45); }
+/* While the account's dialog is open over it (step 1's code), the hand-over's page steps aside. */
+body:has(> .welcome:not(.handover):not([hidden])) .welcome.handover { visibility: hidden; }
+/* Its bars in Alboria's gold, like the rest of its light panel. */
+.handover .build-bar { background: rgba(255, 255, 255, 0.7); border-color: #e7d29a; }
+.handover .build-bar span { display: block; height: 100%; background: linear-gradient(90deg, #e9c46a, #d8a531); box-shadow: 0 0 12px rgba(255, 214, 120, 0.55); }

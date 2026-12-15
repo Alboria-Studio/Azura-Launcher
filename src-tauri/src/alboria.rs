@@ -157,6 +157,14 @@ fn write_identity(path: &Path, identity: &Identity) -> io::Result<()> {
     fs::rename(&temporary, path)
 }
 
+/// The public key (base64) of the identity kept in `saves_folder`, without making one when there is
+/// none: for the hand-over's export, which names the installation but never its seed.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn installation_key(saves_folder: &Path) -> Option<String> {
+    let text = fs::read_to_string(saves_folder.join(IDENTITY_FILE)).ok()?;
+    parse_identity(&text)?.public_key().ok()
+}
+
 /// The identity kept in `saves_folder`, made and saved there when the game has not made one yet.
 /// A file that is not a valid identity is kept aside as `identity.toml.bad` and replaced, as the
 /// game does (`LoadOrCreatePlayerIdentity`).
@@ -315,6 +323,10 @@ pub struct Session {
     pub email_verified: bool,
     pub verify_by: Option<String>,
     pub tester: bool,
+    /// The account's id, when the service's answer names it (`account_id`): the hand-over's export
+    /// tells the Alboria app whose sign-in to expect. A service that does not send it leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<u64>,
 }
 
 /// A code on its way (`/v1/account/code`); or, while the service sends no codes, that none is
@@ -412,6 +424,8 @@ pub struct Alboria {
     base: Mutex<String>,
     client: String,
     token: Mutex<Option<String>>,
+    /// Who the token signs in, for the hand-over's export.
+    session: Mutex<Option<Session>>,
 }
 
 impl Default for Alboria {
@@ -427,6 +441,7 @@ impl Default for Alboria {
             base: Mutex::new(std::env::var("ALBORIA_API_URL").unwrap_or_else(|_| DEFAULT_API_URL.into())),
             client: format!("azura-launcher/{}", env!("CARGO_PKG_VERSION")),
             token: Mutex::new(None),
+            session: Mutex::new(None),
         }
     }
 }
@@ -476,10 +491,22 @@ impl Alboria {
 
     /// Keeps the token of an answer that signed in, and gives who the player is.
     fn keep_session(&self, answer: &Value) -> Session {
+        let session = session_from(answer);
         if let Some(token) = answer.get("token").and_then(Value::as_str) {
             *self.token.lock().unwrap() = Some(token.to_string());
+            let mut kept = self.session.lock().unwrap();
+            // The account's id is kept from the first answer that has it, so an answer without
+            // it does not take it away.
+            let account_id = session.account_id.or_else(|| kept.as_ref().and_then(|previous| previous.account_id));
+            *kept = Some(Session { account_id, ..session.clone() });
         }
-        session_from(answer)
+        session
+    }
+
+    /// Who this device is signed in as, while it has a token.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn session(&self) -> Option<Session> {
+        self.session.lock().ok().and_then(|session| session.clone())
     }
 
     /// Whether the service is up and how it is, for the game `title_id` when given (its own
@@ -615,6 +642,7 @@ impl Alboria {
     /// Forgets the token: the device signed out, or was removed from the account.
     pub fn forget_token(&self) {
         *self.token.lock().unwrap() = None;
+        *self.session.lock().unwrap() = None;
     }
 }
 
@@ -684,6 +712,7 @@ fn session_from(answer: &Value) -> Session {
         email_verified: answer.get("email_verified").and_then(Value::as_bool).unwrap_or(true),
         verify_by: answer.get("verify_by").and_then(Value::as_str).map(str::to_string),
         tester: tester_in(answer).unwrap_or(false),
+        account_id: answer.get("account_id").and_then(Value::as_u64),
     }
 }
 
@@ -779,6 +808,59 @@ mod tests {
         let older = session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500 }));
         assert!(older.email_verified);
         assert_eq!(older.verify_by, None);
+    }
+
+    #[test]
+    fn reads_the_account_id_when_the_service_sends_it() {
+        let named = |id: Value| session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "account_id": id })).account_id;
+        assert_eq!(named(json!(42)), Some(42));
+        assert_eq!(named(json!("42")), None, "the service sends a number");
+        assert_eq!(named(json!(null)), None);
+        assert_eq!(session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500 })).account_id, None);
+    }
+
+    #[test]
+    fn a_server_answer_without_the_account_id_still_signs_in() {
+        // A server from before the hand-over sends no account_id: the player stays signed in as before.
+        let alboria = Alboria::default();
+        let session = alboria.keep_session(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "tester": true }));
+        assert_eq!((session.gamertag.as_str(), session.tag, session.tester, session.account_id), ("Anya", 1500, true, None));
+        assert!(alboria.session().is_some());
+        assert_eq!(alboria.token.lock().unwrap().as_deref(), Some("t"));
+    }
+
+    #[test]
+    fn the_interface_s_session_names_the_account_id_only_when_known() {
+        // The session the interface receives (the only place a session is written out) is the same
+        // as before when the id is unknown, and carries it as a number when known.
+        let without = serde_json::to_value(session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500 }))).unwrap();
+        assert!(without.get("accountId").is_none());
+        assert_eq!(without["gamertag"], "Anya");
+        let with = serde_json::to_value(session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "account_id": 42 }))).unwrap();
+        assert_eq!(with["accountId"], 42);
+    }
+
+    #[test]
+    fn the_session_is_kept_while_signed_in_and_forgotten_with_the_token() {
+        let alboria = Alboria::default();
+        assert!(alboria.session().is_none());
+        alboria.keep_session(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500 }));
+        assert_eq!(alboria.session().map(|session| session.gamertag), Some("Anya".into()));
+        // The id is kept from the first answer that has it.
+        alboria.keep_session(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "account_id": 42 }));
+        alboria.keep_session(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500 }));
+        assert_eq!(alboria.session().and_then(|session| session.account_id), Some(42));
+        alboria.forget_token();
+        assert!(alboria.session().is_none());
+    }
+
+    #[test]
+    fn the_installation_key_is_read_without_making_an_identity() {
+        let folder = TempFolder::new("alboria-installation-key");
+        assert_eq!(installation_key(&folder), None);
+        assert!(!identity_path(&folder).exists());
+        let identity = load_or_create_identity(&folder).unwrap();
+        assert_eq!(installation_key(&folder), Some(identity.public_key().unwrap()));
     }
 
     #[test]
