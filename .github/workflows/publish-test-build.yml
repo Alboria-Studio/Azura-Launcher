@@ -203,7 +203,7 @@ jobs:
       # ncnn on Linux and Windows). Its downloads are pinned by SHA-256 and kept between runs.
       - name: Set up uv (the Core ML conversion's Python)
         if: startsWith(matrix.platform, 'mac-')
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Cache the upscaler's downloads
         uses: actions/cache@v6
