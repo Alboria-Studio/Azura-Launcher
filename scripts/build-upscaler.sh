@@ -50,6 +50,21 @@ sha256() {
   if command -v shasum >/dev/null; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi
 }
 
+# Unpacks the zip $1 into the folder $2. Git Bash on Windows has no unzip, so there it falls back
+# to 7-Zip and then to PowerShell's Expand-Archive.
+unpack_zip() {
+  if command -v unzip >/dev/null; then
+    unzip -q "$1" -d "$2"
+  elif command -v 7z >/dev/null; then
+    7z x -y -bd -o"$2" "$1" >/dev/null
+  elif command -v powershell >/dev/null; then
+    powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$1")' -DestinationPath '$(cygpath -w "$2")' -Force"
+  else
+    echo "no program to unpack $1 (unzip, 7z or PowerShell)" >&2
+    exit 1
+  fi
+}
+
 # Downloads $1 into downloads/$2 unless it is there, and checks it against the SHA-256 $3.
 fetch() {
   local url="$1" name="$2" expected="$3" file="${DOWNLOADS}/$2"
@@ -98,7 +113,7 @@ case "${platform}" in
     unpack="${OUT}/unpack"
     rm -rf "${unpack}"
     mkdir -p "${unpack}"
-    unzip -q "${DOWNLOADS}/${zip}" -d "${unpack}"
+    unpack_zip "${DOWNLOADS}/${zip}" "${unpack}"
     program="realesrgan-ncnn-vulkan"
     [[ "${platform}" == windows ]] && program="realesrgan-ncnn-vulkan.exe"
     found="$(find "${unpack}" -name "${program}" -type f | head -n 1)"
