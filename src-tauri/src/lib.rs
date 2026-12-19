@@ -15,6 +15,7 @@ mod gamepad;
 mod gpus;
 mod host_env;
 mod install;
+mod level_images;
 mod release_notes;
 #[cfg(test)]
 mod test_support;
@@ -780,8 +781,103 @@ async fn shader_storage_bytes(app: tauri::AppHandle) -> Result<u64, String> {
         .sum())
 }
 
+// --- The level images' upscale (level_images.rs) ------------------------------------------------
+
+/// Event with each picture the upscale makes ({ done, total }).
+const LEVEL_IMAGES_PROGRESS_EVENT: &str = "level-images-progress";
+
+/// Whether the level images' upscale is running, and the player's request to stop it. The step and
+/// the game never run together: the step refuses to start while the game runs, and the game while
+/// the step runs.
+#[derive(Default)]
+struct LevelImageStep {
+    running: AtomicBool,
+    cancel: AtomicBool,
+}
+
+/// Clears `running` when the step ends, however it ends.
+struct StepRunning<'a>(&'a AtomicBool);
+
+impl Drop for StepRunning<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Whether this platform's upscaler ships with this launcher, and how many pictures the last step
+/// left made: the interface offers the step after an install, an update or a new pack.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LevelImagesState {
+    available: bool,
+    running: bool,
+    made: usize,
+}
+
+#[tauri::command]
+async fn level_images_state(app: tauri::AppHandle, step: tauri::State<'_, LevelImageStep>) -> Result<LevelImagesState, String> {
+    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let saves = settings_paths(&app)?.saves_folder()?;
+    let manifest = level_images::read_manifest(&saves.join(level_images::GENERATED_FOLDER));
+    Ok(LevelImagesState {
+        available: level_images::Engine::for_platform(&resources).is_present(),
+        running: step.running.load(Ordering::SeqCst),
+        made: manifest.textures.len(),
+    })
+}
+
+/// The installation step that upscales the game's level images (see level_images.rs). It reports
+/// each picture as `level-images-progress` and returns how it ended; a cancelled step keeps what it
+/// made and the next one goes on from there.
+#[tauri::command]
+async fn upscale_level_images(
+    app: tauri::AppHandle,
+    process: tauri::State<'_, GameProcess>,
+    step: tauri::State<'_, LevelImageStep>,
+) -> Result<level_images::Outcome, String> {
+    if process.is_running() {
+        return Err("the game is running".into());
+    }
+    if step.running.swap(true, Ordering::SeqCst) {
+        return Err("the level images are already being upscaled".into());
+    }
+    let _running = StepRunning(&step.running);
+    step.cancel.store(false, Ordering::SeqCst);
+    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let paths = settings_paths(&app)?;
+    let game = paths.load()?.game_folder.map(std::path::PathBuf::from).ok_or("no game folder is chosen")?;
+    let saves = paths.saves_folder()?;
+    let runtime = runtime_dir(&app)?;
+    let scratch = cache_dir(&app)?.join("level-images");
+    let folders = level_images::StepFolders { runtime_dir: &runtime, game: &game, saves: &saves, scratch: &scratch };
+    let engine = level_images::Engine::for_platform(&resources);
+    let outcome = level_images::run_step(&folders, &engine, &step.cancel, |progress| {
+        let _ = app.emit(LEVEL_IMAGES_PROGRESS_EVENT, progress);
+    })?;
+    log::info!(
+        "level images: {} of {} ready, {} made, {} failed{} in {:.1} s",
+        outcome.done,
+        outcome.total,
+        outcome.made,
+        outcome.failed,
+        if outcome.cancelled { ", cancelled" } else { "" },
+        outcome.seconds
+    );
+    Ok(outcome)
+}
+
+/// Stops the level images' upscale after the picture in progress (which is dropped).
+#[tauri::command]
+fn cancel_level_images(step: tauri::State<'_, LevelImageStep>) {
+    step.cancel.store(true, Ordering::SeqCst);
+}
+
 /// Starts the runtime as the game, with `extra` arguments.
 fn start_runtime(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -> Result<(), LaunchError> {
+    // The level images' upscale is an installation step: the game waits for it.
+    if app.state::<LevelImageStep>().running.load(Ordering::SeqCst) {
+        return Err(LaunchError::StartFailed("the level images are still being upscaled".into()));
+    }
     let runtime = runtime_dir(&app).map_err(LaunchError::StartFailed)?;
     let cache = cache_dir(&app).map_err(LaunchError::StartFailed)?;
     let paths = settings_paths(&app).map_err(LaunchError::StartFailed)?;
@@ -1425,6 +1521,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .manage(GameProcess::default())
+        .manage(LevelImageStep::default())
         .manage(Alboria::default())
         .manage(AlboriaEvents::default())
         .manage(LastDiagnostic::default())
@@ -1433,6 +1530,9 @@ pub fn run() {
         .manage(updater::StartCheck::default())
         .manage(updater::UpdateDoneState::default())
         .invoke_handler(tauri::generate_handler![
+            level_images_state,
+            upscale_level_images,
+            cancel_level_images,
             pick_game_folder,
             pick_game_image,
             check_game_folder,

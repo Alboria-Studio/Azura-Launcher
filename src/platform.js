@@ -222,7 +222,7 @@ export const dlcState = async () =>
   isNativeApp ? tauri.core.invoke("dlc_state") : { packages: [], raamsShadow: false, raamsShadowPlayable: false };
 
 /** Listeners for the simulated game in a browser; the app uses Tauri events instead. */
-const simulated = { output: new Set(), exit: new Set() };
+const simulated = { output: new Set(), exit: new Set(), levelImages: new Set() };
 
 /** Lines the browser simulation prints, to design the log panel without a runtime. */
 const SIMULATED_OUTPUT = [
@@ -261,6 +261,37 @@ export const prepareShaders = async () => {
   });
   setTimeout(() => simulated.output.forEach((listener) => listener({ stream: "stdout", line: `AZURA_SHADERS_DONE ${total}` })), 1500);
   setTimeout(() => simulated.exit.forEach((listener) => listener({ code: 0, success: true })), 1700);
+};
+
+/**
+ * The level images' upscale (level_images.rs): { available } when this platform's upscaler ships
+ * with the launcher, { running } while the step runs, { made } pictures already upscaled.
+ */
+export const levelImagesState = async () =>
+  isNativeApp ? tauri.core.invoke("level_images_state") : { available: true, running: false, made: 0 };
+
+/**
+ * Runs the installation step that upscales the game's level images; resolves to
+ * { done, total, made, failed, cancelled, seconds }. Its progress arrives through
+ * onLevelImagesProgress. Rejects while the game runs.
+ */
+export const upscaleLevelImages = async () => {
+  if (isNativeApp) return tauri.core.invoke("upscale_level_images");
+  const total = 65;
+  for (let done = 0; done <= total; done += 13) {
+    simulated.levelImages.forEach((listener) => listener({ done, total }));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return { done: total, total, made: total, failed: 0, cancelled: false, seconds: 2 };
+};
+
+/** Stops the level images' upscale; the pictures made so far are kept. */
+export const cancelLevelImages = async () => (isNativeApp ? tauri.core.invoke("cancel_level_images") : undefined);
+
+/** Calls `listener` with { done, total } for every picture the upscale makes. */
+export const onLevelImagesProgress = (listener) => {
+  if (isNativeApp) return tauri.event.listen("level-images-progress", (event) => listener(event.payload));
+  simulated.levelImages.add(listener);
 };
 
 /** Bytes of the stored pipeline descriptions, to tell new ones from those already prepared. */
