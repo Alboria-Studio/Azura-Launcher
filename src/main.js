@@ -58,6 +58,10 @@ import {
   setDevGameSound,
   launchGame,
   prepareShaders,
+  levelImagesState,
+  upscaleLevelImages,
+  cancelLevelImages,
+  onLevelImagesProgress,
   shaderStorageBytes,
   listGpus,
   loadSettings,
@@ -151,6 +155,9 @@ const state = {
   game: "idle",
   // Prepare shaders: "idle", "running", "done" or "failed", with the pipelines made and queued.
   shaders: { status: "idle", done: 0, total: 0 },
+  // The level images' upscale, an installation step after an install, an update or a new pack:
+  // "idle" or "running", with the pictures ready of all the game has. Play waits while it runs.
+  levelImages: { status: "idle", done: 0, total: 0 },
   // The last Prepare shaders that finished ({ total, bytes, at }) and the stored pipelines' size
   // now, to offer preparing again when the game has stored new ones since.
   shadersPrepared: null,
@@ -488,13 +495,19 @@ const renderPlay = () => {
 
   const button = document.getElementById("launch");
   button.classList.toggle("is-install", !isInstalled());
-  button.disabled = state.game !== "idle" || state.installingRuntime;
+  const upscaling = state.levelImages.status === "running";
+  button.disabled = state.game !== "idle" || state.installingRuntime || upscaling;
   let label = "play.install";
   let sub = "play.installSub";
   const fromKit = state.runtime.source === "kit";
+  let subValues = {};
   if (isInstalled() && building) {
     label = "play.building";
     sub = "play.buildingSub";
+  } else if (isInstalled() && upscaling) {
+    label = "play.levelImages";
+    sub = state.levelImages.total ? "play.levelImagesSub" : "play.levelImagesStarting";
+    subValues = { done: state.levelImages.done, total: state.levelImages.total };
   } else if (isInstalled() && fromKit && state.game === "idle" && !state.runtime.installed) {
     // From the kit the button installs first, and says so; it turns to Play once installed.
     label = "play.installRuntime";
@@ -511,7 +524,8 @@ const renderPlay = () => {
   button.querySelector(".btn-launch-label").textContent = t(label);
   const subLine = document.getElementById("launch-sub");
   subLine.hidden = !sub;
-  subLine.textContent = sub ? t(sub) : "";
+  subLine.textContent = sub ? t(sub, subValues) : "";
+  document.getElementById("level-images-cancel").hidden = !(isInstalled() && upscaling);
   renderLogState();
 
   // macOS: the chip is the GPU too, "Apple M4 · 24 GB · Metal". Linux and Windows: the processor
@@ -846,6 +860,8 @@ const runRuntimeInstall = async () => {
     refreshGpus();
     // An add-on that waited for this runtime can be prepared now.
     refreshDlc();
+    // The runtime exports the level images, so their upscale comes right after it.
+    runLevelImages();
     return true;
   } catch (error) {
     const [key, vars] = buildErrorMessage(error);
@@ -861,6 +877,43 @@ const runRuntimeInstall = async () => {
     renderPlay();
     // An update found during the build was waiting for it.
     renderUpdate();
+  }
+};
+
+/** localStorage key set while a level images' upscale has pictures left to make. */
+const LEVEL_IMAGES_PENDING_KEY = "azura.levelImagesPending";
+
+/**
+ * The installation step that upscales the game's level images for the loading screen
+ * (level_images.rs): after the runtime is installed or updated, after a new pack, and at start-up
+ * when an earlier step was cancelled or cut short. Play waits for it; a cancelled step lets the
+ * game play with the runtime's softened pictures and goes on at the next start.
+ */
+const runLevelImages = async () => {
+  // Marked first: a step that cannot run now (the game is open, the runtime is not installed yet)
+  // runs at the next start instead.
+  localStorage.setItem(LEVEL_IMAGES_PENDING_KEY, "1");
+  if (state.levelImages.status === "running" || state.game !== "idle" || !state.runtime.installed) return;
+  let available = false;
+  try {
+    available = (await levelImagesState()).available;
+  } catch (error) {
+    console.warn("Reading the level images' state failed:", error);
+  }
+  if (!available) return;
+  state.levelImages = { status: "running", done: 0, total: 0 };
+  renderPlay();
+  try {
+    const outcome = await upscaleLevelImages();
+    console.info(
+      `Level images: ${outcome.done} of ${outcome.total} ready (${outcome.made} made, ${outcome.failed} failed) in ${outcome.seconds.toFixed(1)} s`,
+    );
+    if (!outcome.cancelled && outcome.failed === 0) localStorage.removeItem(LEVEL_IMAGES_PENDING_KEY);
+  } catch (error) {
+    console.warn("The level images' upscale failed:", error);
+  } finally {
+    state.levelImages = { status: "idle", done: 0, total: 0 };
+    renderPlay();
   }
 };
 
@@ -1275,7 +1328,8 @@ const renderGameLanguages = () => {
 /** Stores a folder check, saves the folder when it is valid and refreshes the views. */
 const applyGameCheck = (check) => {
   state.gameCheck = check;
-  if (check.status === "ok" && check.folder !== state.savedGameFolder) {
+  const newGame = check.status === "ok" && check.folder !== state.savedGameFolder;
+  if (newGame) {
     state.savedGameFolder = check.folder;
     persist();
   }
@@ -1283,6 +1337,9 @@ const applyGameCheck = (check) => {
   renderGameLanguages();
   renderPlay();
   refreshAchievements();
+  // Another copy of the game has its own pictures: the upscale goes over them (it redoes only
+  // those whose source changed).
+  if (newGame) runLevelImages();
 };
 
 /**
@@ -1324,6 +1381,8 @@ const setupInstall = () => {
     try {
       const name = await installDlc(pkg);
       toast(t("install.dlcInstalled", { name }));
+      // A pack brings its own level images: the upscale makes those (and only those).
+      runLevelImages();
     } catch (error) {
       toast(t("install.dlcFailed", { detail: String(error) }));
     }
@@ -2489,6 +2548,11 @@ await detectSystem();
 await refreshRuntime();
 // In the background: it compiles a small program, and nothing below waits for it.
 refreshCompiler();
+onLevelImagesProgress(({ done, total }) => {
+  if (state.levelImages.status !== "running") return;
+  state.levelImages = { status: "running", done, total };
+  renderPlay();
+});
 const settings = await loadSavedSettings();
 state.savesFolder = settings.savesFolder ?? "";
 state.savesDefaultFolder = settings.savesDefaultFolder ?? "";
@@ -2508,6 +2572,16 @@ document.getElementById("ui-language").value = getPreference();
 // Before anything else the player sees: the welcome screen when they have not chosen an account.
 account.start();
 await restoreGameFolder(settings.gameFolder);
+// A level images' upscale cancelled, cut short or waiting goes on where it stopped; with no picture
+// made yet (a launcher that has just brought its upscaler to an installed game) it starts.
+if (isInstalled()) {
+  levelImagesState()
+    .then(({ available, made }) => {
+      if (available && (made === 0 || localStorage.getItem(LEVEL_IMAGES_PENDING_KEY))) runLevelImages();
+    })
+    .catch((error) => console.warn("Reading the level images' state failed:", error));
+}
+document.getElementById("level-images-cancel").addEventListener("click", () => cancelLevelImages());
 // Without a valid folder restoreGameFolder reads nothing; the section still needs its locked page.
 if (!state.achievements) refreshAchievements();
 await refreshAndRenderSaves();

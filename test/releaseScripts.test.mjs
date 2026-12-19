@@ -76,9 +76,11 @@ function makeRepo(version = "0.7.5", { crlf = false } = {}) {
 /** Runs a command in bash in `root`; resolves with its exit code and output, never rejects. */
 function bash(root, args, env = {}) {
   return new Promise((resolve) => {
-    const childEnv = { ...process.env, ...env };
+    // The machine's own signing key and kit never reach the scripts; a test passes its own in `env`.
+    const childEnv = { ...process.env };
     delete childEnv.TAURI_SIGNING_PRIVATE_KEY;
     delete childEnv.AZURA_RELEASE_KIT;
+    Object.assign(childEnv, env);
     execFile("bash", args, { cwd: root, env: childEnv }, (error, stdout, stderr) => {
       resolve({ code: error ? (error.code ?? 1) : 0, stdout, stderr });
     });
@@ -245,6 +247,19 @@ test("a release build checks its version and notes before anything else", { skip
   assert.match(publish.stderr, /takes no arguments/);
   rmSync(root, { recursive: true });
   rmSync(noNotes, { recursive: true });
+});
+
+test("a release build stops when the level images' upscaler is missing", { skip }, async () => {
+  // Past the key and the kit, a release without scripts/build-upscaler.sh's output stops before
+  // building: the launcher would otherwise skip the upscale for every player.
+  const root = makeRepo("0.7.5-test.2");
+  const kitPlatform = process.platform === "darwin" ? "mac-arm64" : "linux-amd64";
+  mkdirSync(join(root, "kit", kitPlatform), { recursive: true });
+  writeFileSync(join(root, "kit", kitPlatform, "kit.json"), JSON.stringify({ platform: kitPlatform, revision: "abc1234" }));
+  const result = await bash(root, ["scripts/release-launcher.sh"], { TAURI_SIGNING_PRIVATE_KEY: "not-a-key" });
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /No level images' upscaler in .*upscaler-build\/(macos|linux)\. Make it with scripts\/build-upscaler\.sh/);
+  rmSync(root, { recursive: true });
 });
 
 test("a kit is fetched by its published version without kit.toml", { skip }, async () => {
