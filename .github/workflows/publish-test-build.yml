@@ -199,6 +199,23 @@ jobs:
       - name: Get the kit ${{ needs.kit.outputs.kit_version }}
         run: scripts/fetch-kit.sh "${{ matrix.platform }}" --version "${KIT_VERSION}"
 
+      # The level images' upscaler the launcher bundles (Real-ESRGAN x4plus: Core ML on macOS,
+      # ncnn on Linux and Windows). Its downloads are pinned by SHA-256 and kept between runs.
+      - name: Set up uv (the Core ML conversion's Python)
+        if: startsWith(matrix.platform, 'mac-')
+        uses: astral-sh/setup-uv@v10
+
+      - name: Cache the upscaler's downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            src-tauri/upscaler-build/downloads
+            src-tauri/upscaler-build/convert-venv
+          key: upscaler-${{ matrix.platform }}-${{ hashFiles('scripts/build-upscaler.sh') }}
+
+      - name: Build the upscaler
+        run: scripts/build-upscaler.sh
+
       # Before the version is set: npm ci installs exactly what package-lock.json says.
       - name: Install the launcher's packages
         run: npm ci
