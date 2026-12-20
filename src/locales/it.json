@@ -352,19 +352,6 @@
     "cancel": "Annulla",
     "page": "Pagina"
   },
-  "shaders": {
-    "title": "Prepara gli shader",
-    "help": "Compila gli shader delle tue sessioni precedenti prima di giocare, così il gioco non deve farlo mentre giochi. Richiede un momento e il gioco deve essere chiuso.",
-    "prepare": "Prepara ora",
-    "starting": "Avvio…",
-    "progress": "{done} di {total} pipeline pronte",
-    "done": "{total} pipeline pronte. Il gioco parte con esse già pronte.",
-    "empty": "Nessuno shader salvato ancora: vengono conservati mentre giochi, quindi gioca un po' e torna qui.",
-    "failed": "Non è stato possibile preparare gli shader. Apri il registro del gioco per i dettagli.",
-    "prepareAgain": "Prepara di nuovo",
-    "prepared": "{total} pipeline preparate il {date}.",
-    "newSince": "Il gioco ha salvato nuovi shader dall'ultima volta ({date}): preparali di nuovo."
-  },
   "welcome": {
     "eyebrow": "Ti diamo il benvenuto in Azura",
     "lede": "Per giocare via internet con i tuoi amici ti serve un account Alboria, il nostro ecosistema online. È gratuito e senza password: accedi con un codice che ricevi via email.",

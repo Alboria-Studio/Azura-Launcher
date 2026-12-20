@@ -352,19 +352,6 @@
     "cancel": "Anuluj",
     "page": "Strona"
   },
-  "shaders": {
-    "title": "Przygotuj shadery",
-    "help": "Kompiluje shadery z twoich poprzednich sesji przed grą, aby gra nie musiała tego robić w trakcie rozgrywki. Zajmuje to chwilę, a gra musi być zamknięta.",
-    "prepare": "Przygotuj teraz",
-    "starting": "Uruchamianie…",
-    "progress": "Gotowe {done} z {total} pipeline'ów",
-    "done": "Gotowe {total} pipeline'ów. Gra uruchomi się z nimi już przygotowanymi.",
-    "empty": "Nie ma jeszcze zapisanych shaderów: zapisują się podczas gry, więc zagraj chwilę i wróć.",
-    "failed": "Nie udało się przygotować shaderów. Szczegóły znajdziesz w dzienniku gry.",
-    "prepareAgain": "Przygotuj ponownie",
-    "prepared": "Przygotowano {total} pipeline'ów {date}.",
-    "newSince": "Gra zapisała nowe shadery od ostatniego razu ({date}): przygotuj je ponownie."
-  },
   "welcome": {
     "eyebrow": "Witaj w Azurze",
     "lede": "Aby grać przez internet ze znajomymi, potrzebujesz konta Alboria, naszego ekosystemu online. Jest bezpłatne i nie ma hasła: logujesz się kodem wysłanym na Twój e-mail.",
