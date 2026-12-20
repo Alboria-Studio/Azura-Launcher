@@ -4,3 +4,5 @@ src-tauri/target/
 # The player kit, downloaded by scripts/fetch-kit.sh (proprietary, never committed).
 kit/
 .DS_Store
+# The level images' upscaler, made by scripts/build-upscaler.sh (downloads and converted model).
+src-tauri/upscaler-build/

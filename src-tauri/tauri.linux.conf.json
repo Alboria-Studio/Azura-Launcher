@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "resources": {
+      "../LICENSE": "licenses/LICENSE",
+      "../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
+      "licenses/rust-crates.txt": "licenses/rust-crates.txt",
+      "upscaler-build/linux/": "upscaler/"
+    }
+  }
+}

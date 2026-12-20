@@ -17,5 +17,18 @@ fn main() {
     )
     .expect("cannot write the crate licenses placeholder");
   }
+  // tauri.<platform>.conf.json bundles the level images' upscaler (resources/upscaler/), made by
+  // scripts/build-upscaler.sh before a published build. Without it (tests, CI, a quick local
+  // build) the folder is left empty: the launcher then finds no upscaler and skips the step, and
+  // the runtime softens the game's pictures instead.
+  let platform = match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+    Ok("macos") => "macos",
+    Ok("windows") => "windows",
+    _ => "linux",
+  };
+  let upscaler = Path::new("upscaler-build").join(platform);
+  if !upscaler.exists() {
+    fs::create_dir_all(&upscaler).expect("cannot create the upscaler folder");
+  }
   tauri_build::build()
 }

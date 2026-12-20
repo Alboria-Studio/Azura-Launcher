@@ -12,6 +12,9 @@
 #   3. check the player kit of the platform is there (scripts/fetch-kit.sh downloads the one
 #      kit.toml pins, or a published kit version): it goes into the bundle's resources as kit/,
 #      where the launcher's builder looks for it;
+#   3b. check the level images' upscaler of the platform is there (scripts/build-upscaler.sh makes
+#      it in src-tauri/upscaler-build/<platform>/, which tauri.<platform>.conf.json bundles as
+#      upscaler/): a release never ships without it, since the launcher then skips the step;
 #   4. build the bundle and its signed update archive: on macOS the .app (its update archive is
 #      the .app.tar.gz) and the .dmg players download; on Linux the AppImage, which is both; on
 #      Windows the NSIS installer, which is both too (the updater runs it);
@@ -89,6 +92,18 @@ fi
 readonly KIT_FILE_PLATFORM="$(json_field "${KIT}/kit.json" platform)"
 if [[ "${KIT_FILE_PLATFORM}" != "${KIT_PLATFORM}" ]]; then
   echo "The kit in ${KIT} is for ${KIT_FILE_PLATFORM}, not ${KIT_PLATFORM}." >&2
+  exit 1
+fi
+
+# The upscaler's program, as level_images.rs looks for it in the bundle.
+case "${KIT_PLATFORM}" in
+  mac-*) readonly UPSCALER_PLATFORM="macos" UPSCALER_PROGRAM="azura-upscale" ;;
+  win-*) readonly UPSCALER_PLATFORM="windows" UPSCALER_PROGRAM="realesrgan-ncnn-vulkan.exe" ;;
+  *) readonly UPSCALER_PLATFORM="linux" UPSCALER_PROGRAM="realesrgan-ncnn-vulkan" ;;
+esac
+readonly UPSCALER="${ROOT}/src-tauri/upscaler-build/${UPSCALER_PLATFORM}"
+if [[ ! -f "${UPSCALER}/${UPSCALER_PROGRAM}" ]]; then
+  echo "No level images' upscaler in ${UPSCALER}. Make it with scripts/build-upscaler.sh." >&2
   exit 1
 fi
 
