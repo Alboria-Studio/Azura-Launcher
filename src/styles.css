@@ -1097,7 +1097,7 @@ input[type="range"] { width: 100%; accent-color: var(--imulsion); }
 .toggle input:checked + .toggle-ui::after { transform: translateX(20px); background: var(--imulsion); box-shadow: 0 0 8px var(--imulsion-glow); }
 .toggle input:focus-visible + .toggle-ui { outline: 2px solid var(--imulsion); outline-offset: 2px; }
 
-/* ---------- Runtime build, shaders and the game log ---------- */
+/* ---------- Runtime build and the game log ---------- */
 
 .build-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .build-card-percent { font-family: var(--font-display); font-size: 34px; line-height: 1; color: var(--imulsion-hot); }
