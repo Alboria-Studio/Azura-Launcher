@@ -808,6 +808,13 @@ async fn upscale_level_images(
     if process.is_running() {
         return Err("the game is running".into());
     }
+    // The step runs the installed runtime: never one that is being built, nor one older than the
+    // launcher's kit, which may not know the export option and would start the game instead.
+    let status = runtime_status(&app)?;
+    if let Some(reason) = level_images_refusal(BUILDING.load(Ordering::SeqCst), &status) {
+        log::info!("level images: not started, {reason}");
+        return Err(reason.into());
+    }
     if step.running.swap(true, Ordering::SeqCst) {
         return Err("the level images are already being upscaled".into());
     }
@@ -834,6 +841,23 @@ async fn upscale_level_images(
         outcome.seconds
     );
     Ok(outcome)
+}
+
+/// Why the level images' upscale must not run the installed runtime now, or `None` when it may.
+/// `building` is whether a runtime build runs ([`BUILDING`]); `status` is the runtime as
+/// `runtime_status` reports it. The step needs a runtime that is installed and current: from the
+/// kit, one built from this launcher's kit for the game in the saved folder; from a project build,
+/// the newest one. An older runtime may not know `--export_level_images` and start the game.
+fn level_images_refusal(building: bool, status: &RuntimeStatus) -> Option<&'static str> {
+    if building {
+        Some("a runtime build is under way: the level images wait for it")
+    } else if !status.installed {
+        Some("the runtime is not installed")
+    } else if status.update_available {
+        Some("the installed runtime is older than the launcher's: it has to be built again first")
+    } else {
+        None
+    }
 }
 
 /// Stops the level images' upscale after the picture in progress (which is dropped).
@@ -1682,6 +1706,60 @@ mod notice_link_tests {
         assert!(!notice_link_allowed("javascript:alert(1)"));
         assert!(!notice_link_allowed("file:///etc/passwd"));
         assert!(!notice_link_allowed("https://"));
+    }
+}
+
+#[cfg(test)]
+mod level_images_refusal_tests {
+    use super::{apply_kit_update_kind, builder, level_images_refusal, RuntimeStatus};
+
+    /// A runtime built from the kit, as `runtime_status` reports it, before its update kind is set.
+    fn kit_status(installed: bool) -> RuntimeStatus {
+        RuntimeStatus {
+            installed,
+            build_found: true,
+            update_available: false,
+            path: String::new(),
+            source: "kit",
+            update_kind: None,
+        }
+    }
+
+    #[test]
+    fn a_current_runtime_runs_the_step() {
+        let mut status = kit_status(true);
+        apply_kit_update_kind(&mut status, builder::UpdateKind::None);
+        assert_eq!(level_images_refusal(false, &status), None);
+    }
+
+    #[test]
+    fn a_runtime_build_under_way_holds_the_step() {
+        // Even over a runtime that reads as current: the build replaces it.
+        let reason = level_images_refusal(true, &kit_status(true)).unwrap();
+        assert!(reason.contains("build is under way"), "{reason}");
+    }
+
+    #[test]
+    fn a_runtime_older_than_the_kit_holds_the_step() {
+        // After a launcher update, until the Game step has built or relinked it.
+        for kind in [builder::UpdateKind::Build, builder::UpdateKind::Link] {
+            let mut status = kit_status(true);
+            apply_kit_update_kind(&mut status, kind);
+            let reason = level_images_refusal(false, &status).unwrap();
+            assert!(reason.contains("older than the launcher's"), "{kind:?}: {reason}");
+        }
+    }
+
+    #[test]
+    fn a_missing_runtime_holds_the_step() {
+        let reason = level_images_refusal(false, &kit_status(false)).unwrap();
+        assert!(reason.contains("not installed"), "{reason}");
+    }
+
+    #[test]
+    fn a_newer_project_build_holds_the_step() {
+        let status = RuntimeStatus { source: "build", update_available: true, ..kit_status(true) };
+        assert!(level_images_refusal(false, &status).is_some());
     }
 }
 
