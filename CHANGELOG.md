@@ -130,6 +130,73 @@ them in test 3. Cards 504 (#600) and 521 (#609). -->
 - The update window shows each step as its own piece of the bar, with its name and "Step N of 5",
   so the current step is clear.
 - The launcher keeps a log file, to help find problems reported by players.
+- Azura has its own menus, now on by default: the title screen, main menu, campaign with its save
+  slots and Arcade mutators, Versus, Horde and Beast with their online, private and offline ways to
+  play, Settings, the pause (one per player in split screen), Players and friends, the Service
+  Record, and the message boxes. They show everything the game's menus showed, play the game's own
+  sounds, and work with a controller, the keyboard or the mouse, with Azura's own cursor. Where a
+  screen is not ours yet, the game's own screen still shows.
+- Our own private room for Versus, Horde and Beast: the leader sets the mode, its rules, Horde's
+  difficulty, starting wave and mutators, and how the map is chosen, and the party sees the changes
+  as they are made. In a private Versus match where the host picks the map, the host starts the
+  match with Start.
+- Our own pre-game lobby: the mode and its rules, the map vote, the countdown, the teams with each
+  player's level, and the loadout, with a picker for your character, weapons and their skins. In
+  split screen each player sets their own loadout. The loading screen now runs from the end of the
+  countdown until the match's map is in, for the host and for everyone who joined.
+- Our own screens in a match: the round card and the boards between rounds in Versus, the end of
+  wave card and the failed-wave options in Horde and Beast, the campaign's game over options, the
+  progression card, one per player in split screen, and the match summary. Long lists of awards
+  scroll. Holding Back on the board lets you pick another player to add as a friend, mute, block or
+  report.
+- Players and friends has a Recent players tab and a report form: say what happened, add a comment
+  if you like, and block the player too.
+- Multiplayer settings: the items the game once sold, such as weapon skins and characters, are
+  unlocked and can be chosen.
+- In-game text chat with your party and your team, in the lobby and during a match, with masked
+  words. In a match, closed lines sit between the kill feed and the score, and fade after a while.
+- LAN Connection: a new main menu row finds and creates parties on your local network, in a screen
+  of our own.
+- New loading screens: a level's load shows its picture, the act, chapter and name in your language,
+  and a thin progress line. The start of the game and every return to the main menu show a hologram
+  of Sera, traced from the globe in Gears of War 3, that turns slowly and names places of Sera from
+  every game at random. The game's own loading screen never shows.
+- At start, Alboria's short intro plays after the studio logos. From the second start on, any key or
+  button skips it.
+- The title screen says, in your language, that Azura is an unofficial fan project, not affiliated
+  with or endorsed by Microsoft, Xbox, The Coalition or Epic Games.
+- Keyboard and mouse prompts are drawn as key caps that match the controller buttons.
+- The launcher upscales the game's chapter and map pictures on your computer for the new loading
+  screens, once after the game is set up. Nothing it makes leaves your computer, and it can be
+  cancelled from its card.
+- New mutators: Deadly Restart and Turbulent Friendships in Arcade, and Straight to the Grave in
+  Arcade and Horde.
+- Shaders: objects, shadows and effects no longer drop out for a frame while their shaders are still
+  being prepared, and a level waits at its load for the shaders it needs. The shaders are prepared
+  in the background in the main menu, which shows how far along they are.
+- macOS: the title screen no longer waits several seconds for the stored shaders, and a match keeps
+  60 frames a second while shaders are still being prepared in the background.
+- Gnasher and Boltok: reloading one or two rounds leaves time for the active reload again, as in
+  Gears of War: E-Day.
+- HUD: weapon names show in your language, heat bars and battery or fuel bars warn at the right end,
+  a downed Versus player still counts as alive on the board, and a ridden Silverback shows its other
+  weapon under the one in use.
+- Split screen: both players can search for a matchmade match together, and a second player online
+  plays on the same team as the first.
+- Short audio dropouts in pre-rendered cinematics, at loads and during the start-up logos are gone.
+- In act 4, chapter 4, the picture no longer turns darker for single frames as the camera turns.
+- No more blocky noise clouds around lamps on rough walls and dull metal.
+- Myrrah's Tempest no longer turns the screen into a flat grey sheet.
+- macOS: with MetalFX, the top and left edges of the picture no longer flicker.
+- macOS: the modes keep the frame rate first, then the full resolution, then the effects, so a mode
+  lowers its look before it draws the scene smaller for long. Saved calibrations start again once.
+- macOS: plugging in another screen, moving the game to it or changing its refresh makes the modes
+  pick the right frame rate for it.
+- Options, Video, Interface: the ping display switch now sits under the FPS one.
+- Controller settings changed in the controls menu are kept after restarting the game.
+- Online search: the "coming soon" Ranked panel is gone from Versus, and the screen behind the
+  search no longer shows through it.
+- Online: a security fix for the data sent between players when a player's network address changes.
 
 ## 0.7.6
 
