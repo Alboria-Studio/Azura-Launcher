@@ -315,6 +315,13 @@ export const installUpdate = async () => tauri.core.invoke("install_update");
 export const onStartCheckOutcome = (listener) => onceFromNative("start_check_outcome", "update-start-check", listener);
 
 /**
+ * The launcher update under way (updater.rs PendingUpdate: { from, to, notes, phase }), or null.
+ * After an update's restart its phase is "game" until the update window has prepared the game from
+ * the new kit. A browser has no updater: always null.
+ */
+export const getUpdateUnderWay = async () => (isNativeApp ? tauri.core.invoke("update_state") : null);
+
+/**
  * Calls `listener` once with the update that ended in this launcher after its restart (updater.rs
  * UpdateDone: { from, to, buildError }), whether it ended before this page listened or after. The
  * update window prepared the game; buildError is set when that failed.

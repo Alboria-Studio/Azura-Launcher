@@ -59,6 +59,7 @@ import {
   launchGame,
   levelImagesState,
   upscaleLevelImages,
+  getUpdateUnderWay,
   cancelLevelImages,
   onLevelImagesProgress,
   listGpus,
@@ -100,6 +101,7 @@ import { setupGamepad } from "./gamepadNav.js";
 import { TEXT_RULES } from "./textRules.js";
 import { achievementView } from "./achievements.js";
 import { createBuildTracker } from "./buildProgress.js";
+import { levelImagesDue, levelImagesHold } from "./levelImages.js";
 import { LOCK_ICON, completedBanner, renderAchievementsPage } from "./achievementsPage.js";
 import { setupAccount } from "./account.js";
 import { mirrorSelects, syncMirrors } from "./selectMirror.js";
@@ -153,6 +155,9 @@ const state = {
   // The level images' upscale, an installation step after an install, an update or a new pack:
   // "idle" or "running", with the pictures ready of all the game has. Play waits while it runs.
   levelImages: { status: "idle", done: 0, total: 0 },
+  // True from this window's start while the update window's Game step prepares the game from the
+  // new kit (updater.rs resume), until update-done: the level images' upscale waits for it.
+  updatePreparing: false,
   // Message shown in the log header: a translation key, its values and "ok" / "error" / "".
   logState: null,
   // Newer launcher version ({ version, ... }) when one is published, and the install progress:
@@ -710,6 +715,7 @@ const setupLaunch = () => {
  */
 const runRuntimeInstall = async () => {
   const fromKit = state.runtime.source === "kit";
+  let installed = false;
   state.installingRuntime = true;
   state.runtimeInstallError = null;
   state.buildProgress = null;
@@ -732,8 +738,7 @@ const runRuntimeInstall = async () => {
     refreshGpus();
     // An add-on that waited for this runtime can be prepared now.
     refreshDlc();
-    // The runtime exports the level images, so their upscale comes right after it.
-    runLevelImages();
+    installed = true;
     return true;
   } catch (error) {
     const [key, vars] = buildErrorMessage(error);
@@ -749,6 +754,9 @@ const runRuntimeInstall = async () => {
     renderPlay();
     // An update found during the build was waiting for it.
     renderUpdate();
+    // The runtime exports the level images, so their upscale comes right after it, once the
+    // install no longer holds it back.
+    if (installed) runLevelImages();
   }
 };
 
@@ -762,10 +770,20 @@ const LEVEL_IMAGES_PENDING_KEY = "azura.levelImagesPending";
  * game play with the runtime's softened pictures and goes on at the next start.
  */
 const runLevelImages = async () => {
-  // Marked first: a step that cannot run now (the game is open, the runtime is not installed yet)
-  // runs at the next start instead.
+  // Marked first: a step that cannot run now (the game is open, the runtime is being built or is
+  // older than the launcher's, an update prepares the game) runs at the next chance instead.
   localStorage.setItem(LEVEL_IMAGES_PENDING_KEY, "1");
-  if (state.levelImages.status === "running" || state.game !== "idle" || !state.runtime.installed) return;
+  const hold = levelImagesHold({
+    status: state.levelImages.status,
+    game: state.game,
+    runtime: state.runtime,
+    installingRuntime: state.installingRuntime,
+    updatePreparing: state.updatePreparing,
+  });
+  if (hold) {
+    console.info(`Level images: not started now (${hold}); kept for later.`);
+    return;
+  }
   let available = false;
   try {
     available = (await levelImagesState()).available;
@@ -788,6 +806,17 @@ const runLevelImages = async () => {
     renderPlay();
   }
 };
+
+/**
+ * Starts the level images' upscale when it is due (levelImagesDue): at this window's start, and
+ * after an update's Game step, which holds back the start's one while it prepares the game.
+ */
+const resumeLevelImages = () =>
+  levelImagesState()
+    .then((step) => {
+      if (levelImagesDue(step, Boolean(localStorage.getItem(LEVEL_IMAGES_PENDING_KEY)))) runLevelImages();
+    })
+    .catch((error) => console.warn("Reading the level images' state failed:", error));
 
 /** Redraws the build's bar and time left every second while a build runs (the time moves on even
  * when no file finishes). */
@@ -1658,6 +1687,7 @@ const setupTestingBuilds = () => {
 const followUpdateDone = () => {
   onUpdateDone(async (done) => {
     console.info(`Update to ${done.to} done${done.buildError ? `, preparing the game failed: ${done.buildError.kind}` : ""}.`);
+    state.updatePreparing = false;
     await refreshRuntime();
     if (done.buildError) {
       const [key, vars] = buildErrorMessage(done.buildError);
@@ -1674,6 +1704,9 @@ const followUpdateDone = () => {
     renderInstall();
     renderPlay();
     toast(t("update.installed", { version: done.to }));
+    // The upscale the Game step held back starts now, over the runtime it prepared. After a failed
+    // build the runtime is still older than the launcher's: it stays pending until one succeeds.
+    if (isInstalled()) resumeLevelImages();
   });
 };
 
@@ -2418,6 +2451,13 @@ const detectSystem = async () => {
 // The machine is detected before the settings load, because "Automatic" resolves from it.
 await detectSystem();
 await refreshRuntime();
+// After an update's restart the update window prepares the game from the new kit while this
+// window loads hidden (updater.rs resume): until update-done, nothing here may run the runtime.
+try {
+  state.updatePreparing = (await getUpdateUnderWay())?.phase === "game";
+} catch (error) {
+  console.warn("Reading the update under way failed:", error);
+}
 // In the background: it compiles a small program, and nothing below waits for it.
 refreshCompiler();
 onLevelImagesProgress(({ done, total }) => {
@@ -2445,14 +2485,9 @@ document.getElementById("ui-language").value = getPreference();
 account.start();
 await restoreGameFolder(settings.gameFolder);
 // A level images' upscale cancelled, cut short or waiting goes on where it stopped; with no picture
-// made yet (a launcher that has just brought its upscaler to an installed game) it starts.
-if (isInstalled()) {
-  levelImagesState()
-    .then(({ available, made }) => {
-      if (available && (made === 0 || localStorage.getItem(LEVEL_IMAGES_PENDING_KEY))) runLevelImages();
-    })
-    .catch((error) => console.warn("Reading the level images' state failed:", error));
-}
+// made yet (a launcher that has just brought its upscaler to an installed game) it starts. During an
+// update's Game step it is only marked, and followUpdateDone starts it once the game is prepared.
+if (isInstalled()) resumeLevelImages();
 document.getElementById("level-images-cancel").addEventListener("click", () => cancelLevelImages());
 // Without a valid folder restoreGameFolder reads nothing; the section still needs its locked page.
 if (!state.achievements) refreshAchievements();
