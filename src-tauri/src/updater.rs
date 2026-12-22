@@ -14,13 +14,19 @@
 //! so what the player was shown is what gets installed.
 //!
 //! How an update looks (alboria-notes: launcher-updates.md, the same for every Alboria launcher):
-//! the interface looks for one every few minutes and when the window comes to the front, and starts
-//! it on its own once the game is closed. The main window then closes and a small window of its own
-//! (`update.html`, 560 × 400, not resizable) shows the steps: download, signature, install, restart
-//! and, in the new launcher, preparing the game from the new player kit. A file in the app's data
-//! folder (`update-pending.json`) carries the update across the restart; the new launcher opens the
-//! update window again at once, the interface rebuilds the game when it needs to, and
-//! `finish_update` closes the window and shows the main one.
+//! - At start this module owns the whole update, so the launcher never shows before it is current:
+//!   the update window looks for a newer version ([`open_check`]) while the main window loads
+//!   hidden, and installs what it finds in that same window. The main window shows only when there
+//!   is nothing to install (none published, offline, no answer within [`START_CHECK`]) or the
+//!   install failed. The outcome reaches the interface as [`StartCheckOutcome`].
+//! - While the launcher is open, the interface looks every few minutes and when the window comes
+//!   to the front, and asks the player; it starts the install once the game is closed.
+//! - Installing closes the main window; a small window of its own (`update.html`, 560 × 400, not
+//!   resizable) shows the steps: download, signature, install, restart and, in the new launcher,
+//!   preparing the game from the new player kit. A file in the app's data folder
+//!   (`update-pending.json`) carries the update across the restart; the new launcher opens the
+//!   update window again at once, prepares the runtime from the new kit itself ([`resume`]) and
+//!   only then shows the main window, telling the interface with [`UpdateDone`].
 //!
 //! The game runtime is not downloaded: it is built on the player's machine from their own copy of
 //! the game. A new launcher brings a new player kit, and the builder then rebuilds or relinks the
@@ -28,6 +34,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -46,9 +53,17 @@ const WINDOW: &str = "update";
 const PAGE: &str = "update.html";
 /// Its fixed size, in logical pixels.
 const WINDOW_SIZE: (f64, f64) = (560.0, 400.0);
-/// How long the start's check may keep the main window hidden at most: if the interface never ends
-/// it (it failed to load), the launcher shows itself anyway.
-const CHECK_GIVE_UP: std::time::Duration = std::time::Duration::from_secs(45);
+/// How long the start's check waits for the update manifests before the launcher shows without
+/// them. An answer that comes later still reaches the interface, which then asks the player.
+const START_CHECK: Duration = Duration::from_secs(15);
+/// How long the start's check window shows at least, so it never just flashes.
+const START_CHECK_MIN: Duration = Duration::from_millis(700);
+/// A last safety net: if the start's check never ends (its task died), the launcher shows anyway.
+const CHECK_GIVE_UP: Duration = Duration::from_secs(45);
+/// Event carrying the start check's outcome ([`StartCheckOutcome`]) to the main window.
+pub const START_CHECK_EVENT: &str = "update-start-check";
+/// Event carrying the end of an update ([`UpdateDone`]) to the main window, after the restart.
+pub const DONE_EVENT: &str = "update-done";
 /// The file that carries an update across the launcher's restart.
 const PENDING_FILE: &str = "update-pending.json";
 /// The testing channel's manifest, beside the release one (`plugins.updater.endpoints` in
@@ -142,6 +157,63 @@ impl FoundUpdate {
     }
 }
 
+/// What the start's check came to, for the interface: it reads it with `start_check_outcome` or
+/// hears it as [`START_CHECK_EVENT`], whichever comes first (the main window may load after it).
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum StartCheckOutcome {
+    /// No newer version, or none could be read (offline, the host did not answer in time).
+    Nothing,
+    /// A newer version answered after the launcher had shown (late, or the player closed the
+    /// check's window): the interface asks, as for one found while it is open.
+    Found { update: UpdateInfo },
+    /// A newer version was found and its install failed: the launcher shows, playing without
+    /// online, and offers it again.
+    Failed { update: UpdateInfo, error: String },
+}
+
+/// The start check's outcome, once it has one.
+#[derive(Default)]
+pub struct StartCheck(Mutex<Option<StartCheckOutcome>>);
+
+impl StartCheck {
+    pub fn get(&self) -> Option<StartCheckOutcome> {
+        self.0.lock().ok().and_then(|outcome| outcome.clone())
+    }
+
+    fn set(&self, value: StartCheckOutcome) {
+        if let Ok(mut outcome) = self.0.lock() {
+            *outcome = Some(value);
+        }
+    }
+}
+
+/// An update that ended in this launcher (after its restart): the versions, and why preparing the
+/// game failed if it did (a `BuildError` as the interface reads it), for the toast and Play.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDone {
+    pub from: String,
+    pub to: String,
+    pub build_error: Option<serde_json::Value>,
+}
+
+/// The update that ended in this launcher, once it has.
+#[derive(Default)]
+pub struct UpdateDoneState(Mutex<Option<UpdateDone>>);
+
+impl UpdateDoneState {
+    pub fn get(&self) -> Option<UpdateDone> {
+        self.0.lock().ok().and_then(|done| done.clone())
+    }
+
+    fn set(&self, value: UpdateDone) {
+        if let Ok(mut done) = self.0.lock() {
+            *done = Some(value);
+        }
+    }
+}
+
 /// The version to pretend is published, in a development launcher with AZURA_SIMULATE_UPDATE set.
 fn simulated_version() -> Option<String> {
     if !cfg!(feature = "dev") {
@@ -160,7 +232,8 @@ fn pending_file(app: &AppHandle) -> Result<PathBuf, String> {
 pub async fn check(app: &AppHandle) -> Result<Option<UpdateInfo>, String> {
     if let Some(version) = simulated_version() {
         // Once the simulated update "installed", the launcher is up to date.
-        if app.state::<UpdateState>().get().is_some() || pending_file(app).is_ok_and(|file| file.exists()) {
+        let installing = app.state::<UpdateState>().get().is_some_and(|pending| pending.phase != UpdatePhase::Check);
+        if installing || pending_file(app).is_ok_and(|file| file.exists()) {
             return Ok(None);
         }
         return Ok(Some(UpdateInfo::new(
@@ -387,7 +460,10 @@ async fn simulate_install(app: &AppHandle, current: String, version: String) -> 
 }
 
 /// At start: an update that has just been installed shows its window again at once, at the step of
-/// preparing the game. One that did not take (the launcher is still the old version) is forgotten.
+/// preparing the game, and prepares it here (`prepare_runtime_after_update` in lib.rs: the runtime
+/// rebuilt or relinked from the new kit when it needs it). Only then does the main window show,
+/// told how it went by [`DONE_EVENT`]. One that did not take (the launcher is still the old
+/// version) is forgotten.
 pub fn resume(app: &AppHandle) {
     let Ok(file) = pending_file(app) else { return };
     let Ok(text) = std::fs::read(&file) else { return };
@@ -395,20 +471,52 @@ pub fn resume(app: &AppHandle) {
     let pending = serde_json::from_slice::<PendingUpdate>(&text).ok();
     let took = pending.as_ref().is_some_and(|pending| pending.to == current || simulated_version().is_some());
     if !took {
+        log::warn!(
+            "An update to {} did not take (this launcher is {current}): forgotten.",
+            pending.as_ref().map_or("?", |pending| pending.to.as_str())
+        );
         let _ = std::fs::remove_file(&file);
         return;
     }
+    log::info!("Update to {current} installed: preparing the game before the launcher shows.");
     app.state::<UpdateState>().set(pending);
     if let Err(error) = open_window(app) {
         log::warn!("The update window could not open: {error}");
-        finish(app);
     }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let started = Instant::now();
+        let build_error = match crate::prepare_runtime_after_update(&app).await {
+            Ok(true) => {
+                log::info!("The runtime was prepared from the new kit.");
+                None
+            }
+            Ok(false) => {
+                log::info!("The runtime needed nothing from the new kit.");
+                None
+            }
+            Err(error) => {
+                log::warn!("Preparing the runtime from the new kit failed: {error:?}");
+                serde_json::to_value(&error).ok()
+            }
+        };
+        tokio::time::sleep(START_CHECK_MIN.saturating_sub(started.elapsed())).await;
+        wait_for_main_window(&app).await;
+        let ended = finish(&app);
+        let done = UpdateDone {
+            from: ended.as_ref().map(|pending| pending.from.clone()).unwrap_or_default(),
+            to: ended.map(|pending| pending.to).unwrap_or_default(),
+            build_error,
+        };
+        app.state::<UpdateDoneState>().set(done.clone());
+        let _ = app.emit(DONE_EVENT, done);
+    });
 }
 
 /// As the launcher starts, unless an update carries on (`resume`): the update window opens saying it
 /// looks for a newer version, while the main window (hidden at start, tauri.conf.json) loads behind
-/// it. The interface looks and then either installs what it found in this same window or ends the
-/// check (`end_check`), which shows the launcher.
+/// it. The look happens here, without waiting for the interface ([`run_start_check`]): what it finds
+/// installs in this same window, so the launcher never shows before it is current.
 pub fn open_check(app: &AppHandle) {
     if app.state::<UpdateState>().get().is_some() {
         return;
@@ -435,6 +543,8 @@ pub fn open_check(app: &AppHandle) {
             }
         });
     }
+    let checking = app.clone();
+    tauri::async_runtime::spawn(async move { run_start_check(&checking).await });
     let watched = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(CHECK_GIVE_UP).await;
@@ -442,6 +552,71 @@ pub fn open_check(app: &AppHandle) {
             log::warn!("The start's update check was never ended: showing the launcher anyway.");
         }
     });
+}
+
+/// The start's look for a newer version. Found while the check's window still stands, it installs
+/// at once (the main window stays hidden, and the launcher restarts into the new version). Nothing
+/// found, or no answer within [`START_CHECK`], ends the check and shows the launcher; an answer
+/// that comes later is still given to the interface ([`StartCheckOutcome::Found`]), which asks.
+async fn run_start_check(app: &AppHandle) {
+    let started = Instant::now();
+    let look = check(app);
+    tokio::pin!(look);
+    let answer = match tokio::time::timeout(START_CHECK, &mut look).await {
+        Ok(answer) => answer,
+        Err(_) => {
+            log::warn!("The start's update check had no answer in {} s: showing the launcher.", START_CHECK.as_secs());
+            wait_for_main_window(app).await;
+            end_check(app);
+            look.await
+        }
+    };
+    let update = match answer {
+        Ok(update) => update,
+        Err(error) => {
+            log::info!("The start's update check could not read the manifests: {error}");
+            None
+        }
+    };
+    let Some(update) = update else {
+        log::info!("The start's update check found nothing newer.");
+        tokio::time::sleep(START_CHECK_MIN.saturating_sub(started.elapsed())).await;
+        wait_for_main_window(app).await;
+        end_check(app);
+        tell_start_outcome(app, StartCheckOutcome::Nothing);
+        return;
+    };
+    // The check's window may be gone: no answer in time, or the player closed it.
+    let still_checking = app.state::<UpdateState>().get().is_some_and(|pending| pending.phase == UpdatePhase::Check);
+    if !still_checking {
+        log::info!("Update {} found after the launcher showed: the interface asks.", update.version);
+        tell_start_outcome(app, StartCheckOutcome::Found { update });
+        return;
+    }
+    log::info!("Update {} found at start: installing it before the launcher shows.", update.version);
+    // `install` only returns on a failure, having shown the launcher again.
+    if let Err(error) = install(app.clone()).await {
+        log::warn!("Installing update {} at start failed: {error}", update.version);
+        tell_start_outcome(app, StartCheckOutcome::Failed { update, error });
+    }
+}
+
+/// Waits until the main window exists (it is created hidden as the app starts, maybe after this
+/// module's work began), so closing the update window can show it; ten seconds at most.
+async fn wait_for_main_window(app: &AppHandle) {
+    for _ in 0..200 {
+        if app.get_webview_window("main").is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    log::warn!("The main window did not appear in 10 s.");
+}
+
+/// Keeps the start check's outcome for the interface and tells it.
+fn tell_start_outcome(app: &AppHandle, outcome: StartCheckOutcome) {
+    app.state::<StartCheck>().set(outcome.clone());
+    let _ = app.emit(START_CHECK_EVENT, outcome);
 }
 
 /// Ends the start's check when it is still on (nothing was found, or the look failed): its window

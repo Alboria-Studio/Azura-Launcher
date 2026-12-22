@@ -29,6 +29,10 @@
     "installSub": "Nastavte herní soubory",
     "running": "Hraje se",
     "runtimeWillInstall": "Nejprve nainstaluje běhové prostředí",
+    "levelImages": "PŘÍPRAVA",
+    "levelImagesSub": "Zvětšování obrázků úrovní · {done} / {total}",
+    "levelImagesStarting": "Zvětšování obrázků úrovní",
+    "levelImagesCancel": "Zatím přeskočit",
     "building": "INSTALACE",
     "buildingSub": "Hra se sestavuje pro tento počítač",
     "installRuntime": "INSTALOVAT",
@@ -348,19 +352,6 @@
     "cancel": "Zrušit",
     "page": "Stránka"
   },
-  "shaders": {
-    "title": "Připravit shadery",
-    "help": "Zkompiluje shadery z vašich dřívějších her ještě před hraním, aby to hra nemusela dělat během hraní. Chvíli to trvá a hra musí být zavřená.",
-    "prepare": "Připravit nyní",
-    "starting": "Spouštím…",
-    "progress": "Připraveno {done} z {total} pipeline",
-    "done": "Připraveno {total} pipeline. Hra se spustí s nimi už hotovými.",
-    "empty": "Zatím nejsou uložené žádné shadery: ukládají se během hraní, tak si chvíli zahrajte a vraťte se.",
-    "failed": "Shadery se nepodařilo připravit. Podrobnosti najdete v záznamu hry.",
-    "prepareAgain": "Připravit znovu",
-    "prepared": "{total} pipeline připraveno {date}.",
-    "newSince": "Hra od minula ({date}) uložila nové shadery: připravte je znovu."
-  },
   "welcome": {
     "eyebrow": "Vítejte v Azuře",
     "lede": "Ke hraní přes internet s přáteli potřebujete účet Alboria, náš online ekosystém. Je zdarma a nemá heslo: přihlašujete se kódem, který vám přijde e-mailem.",
@@ -619,6 +610,17 @@
     "soundHelp": "Ve výchozím stavu ztlumeno: hra se spouští bez zvuku. Při každém otevření Azura (DEV) je opět ztlumeno.",
     "close": "Zavřít"
   },
+  "devVersion": {
+    "title": "Sestavení hry",
+    "help": "Jen Azura (DEV): nainstaluje nejnovější testovací nebo vydanou verzi, sestavenou zde z jejího vlastního commitu Azury s vývojovými nástroji, nebo se vrátí k sestavení tvého checkoutu. První sestavení každého kanálu trvá dlouho; další sestavují jen to, co se změnilo.",
+    "latestTest": "Nejnovější testovací",
+    "latestRelease": "Nejnovější vydaná",
+    "checkout": "Můj checkout",
+    "nowVersion": "Nainstalováno: {version} ({revision}), s vývojovými nástroji",
+    "nowCheckout": "Nainstalováno: sestavení tvého checkoutu",
+    "building": "Sestavuje se: {step}",
+    "failed": "Sestavení selhalo: {error}"
+  },
   "world": {
     "arrival": "Vyhlídka Příchodu",
     "plaza": "Náměstí Prstence",
@@ -665,6 +667,7 @@
       "restart": "Restart",
       "game": "Hra"
     },
+    "stepOf": "Krok {step} z {total}",
     "doing": {
       "check": "Hledám novější verzi…",
       "download": "Stahování…",

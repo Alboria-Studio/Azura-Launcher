@@ -29,6 +29,10 @@
     "installSub": "Játékfájlok beállítása",
     "running": "Játékban",
     "runtimeWillInstall": "Előbb telepíti a futtatókörnyezetet",
+    "levelImages": "ELŐKÉSZÍTÉS",
+    "levelImagesSub": "A pályák képeinek felskálázása · {done} / {total}",
+    "levelImagesStarting": "A pályák képeinek felskálázása",
+    "levelImagesCancel": "Most kihagyom",
     "building": "TELEPÍTÉS",
     "buildingSub": "A játék épül ehhez a számítógéphez",
     "installRuntime": "TELEPÍTÉS",
@@ -348,19 +352,6 @@
     "cancel": "Mégse",
     "page": "Oldal"
   },
-  "shaders": {
-    "title": "Shaderek előkészítése",
-    "help": "Játék előtt lefordítja a korábbi játékaid shadereit, hogy a játéknak ne játék közben kelljen. Egy kis ideig tart, és a játéknak bezárva kell lennie.",
-    "prepare": "Előkészítés most",
-    "starting": "Indítás…",
-    "progress": "{done} / {total} pipeline kész",
-    "done": "{total} pipeline kész. A játék ezekkel már elkészítve indul.",
-    "empty": "Még nincsenek mentett shaderek: játék közben mentődnek, ezért játssz egy kicsit, és gyere vissza.",
-    "failed": "A shadereket nem sikerült előkészíteni. A részletekért nyisd meg a játék naplóját.",
-    "prepareAgain": "Előkészítés újra",
-    "prepared": "{total} pipeline előkészítve: {date}.",
-    "newSince": "A játék új shadereket mentett a legutóbbi óta ({date}): készítsd elő őket újra."
-  },
   "welcome": {
     "eyebrow": "Üdvözöl az Azura",
     "lede": "Ahhoz, hogy az interneten játssz a barátaiddal, Alboria-fiók kell, ez az online ökoszisztémánk. Ingyenes, és nincs jelszava: egy e-mailben kapott kóddal lépsz be.",
@@ -619,6 +610,17 @@
     "soundHelp": "Alapból némítva: a játék hang nélkül indul. Az Azura (DEV) minden megnyitásakor újra némított.",
     "close": "Bezárás"
   },
+  "devVersion": {
+    "title": "Játék build",
+    "help": "Csak Azura (DEV): telepíti a legújabb teszt- vagy kiadott verziót, itt fordítva a saját Azura-commitjából a fejlesztői eszközökkel, vagy visszatér a checkoutod buildjéhez. Minden csatorna első fordítása sokáig tart; a későbbiek csak azt fordítják újra, ami változott.",
+    "latestTest": "Legújabb teszt",
+    "latestRelease": "Legújabb kiadás",
+    "checkout": "Saját checkout",
+    "nowVersion": "Telepítve: {version} ({revision}), a fejlesztői eszközökkel",
+    "nowCheckout": "Telepítve: a checkoutod buildje",
+    "building": "Fordítás: {step}",
+    "failed": "A fordítás sikertelen: {error}"
+  },
   "world": {
     "arrival": "Az Érkezés Kilátója",
     "plaza": "A Gyűrű Tere",
@@ -665,6 +667,7 @@
       "restart": "Újraindítás",
       "game": "Játék"
     },
+    "stepOf": "{step}. lépés / {total}",
     "doing": {
       "check": "Újabb verzió keresése…",
       "download": "Letöltés…",

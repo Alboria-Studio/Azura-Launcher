@@ -66,21 +66,32 @@ body { background: var(--panel-solid); color: var(--text); font-family: var(--fo
 
 /* The start's check: the mark and "Checking for updates" in the middle, a busy bar below. */
 .update.checking .update-top { flex: 1; justify-content: center; }
-.update.checking .update-notes, .update.checking .update-steps { display: none; }
+.update.checking .update-notes, .update.checking .update-steps, .update.checking .update-pieces { display: none; }
+.update:not(.checking) .update-bar { display: none; }
 .update-versions.only-from .update-arrow, .update-versions.only-from em { display: none; }
 
 .update-low { flex: none; padding: 16px 24px 14px; background: var(--well); border-top: 1px solid var(--steel-line); }
-.update-bar { height: 8px; border-radius: 4px; background: var(--steel); overflow: hidden; }
-.update-bar i { display: block; height: 100%; width: 0; background: var(--gold-fill); box-shadow: 0 0 12px var(--imulsion-glow); transition: width 0.3s linear; }
-/* While a step's length is unknown, the bar's light runs along it. */
-.update-bar.busy i { width: 100% !important; background: linear-gradient(90deg, transparent, var(--imulsion) 40%, var(--imulsion-hot) 50%, var(--imulsion) 60%, transparent) 0 0 / 40% 100% no-repeat, var(--steel); animation: sweep 1.4s linear infinite; box-shadow: none; }
-.update-steps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; justify-content: space-between; font: 500 14px var(--font-ui); letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-faint); }
-.update-steps li.now { color: var(--text); }
+/* The start's check: one bar whose light runs along it. */
+.update-bar { height: 8px; border-radius: 4px; overflow: hidden; background: linear-gradient(90deg, transparent, var(--imulsion) 40%, var(--imulsion-hot) 50%, var(--imulsion) 60%, transparent) 0 0 / 40% 100% no-repeat, var(--steel); animation: sweep 1.4s linear infinite; }
+
+/* An update: one piece of bar per step. Done pieces are full and green; the one under way has a
+   gold outline and fills with its own measure, or its light runs along it while it has none; the
+   ones to come are empty. The names sit under their pieces, the one under way in gold. */
+.update-pieces, .update-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.update-piece { height: 8px; border-radius: 4px; background: var(--steel); overflow: hidden; }
+.update-piece i { display: block; height: 100%; width: 0; background: var(--gold-fill); box-shadow: 0 0 12px var(--imulsion-glow); transition: width 0.3s linear; }
+.update-piece.done i { width: 100%; background: var(--ok); box-shadow: none; }
+.update-piece.now { outline: 1px solid var(--imulsion); outline-offset: 2px; }
+.update-piece.busy i { width: 100% !important; background: linear-gradient(90deg, transparent, var(--imulsion) 40%, var(--imulsion-hot) 50%, var(--imulsion) 60%, transparent) 0 0 / 40% 100% no-repeat, var(--steel); animation: sweep 1.4s linear infinite; box-shadow: none; }
+.update-steps { list-style: none; margin: 8px 0 0; padding: 0; font: 500 13px var(--font-ui); letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-faint); }
+.update-steps li { overflow-wrap: anywhere; }
+.update-steps li.now { color: var(--imulsion); font-weight: 600; }
 .update-steps li.done { color: var(--ok); }
 .update-now { margin: 6px 0 0; min-height: 1.2em; font: 500 14px var(--font-ui); letter-spacing: 0.04em; color: var(--text-dim); }
+.update-now b { color: var(--text); font-weight: 600; }
 
 @keyframes turn { to { transform: rotate(360deg); } }
 @keyframes sweep { from { background-position: -40% 0, 0 0; } to { background-position: 140% 0, 0 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .update-mark, .update-bar.busy i { animation: none; }
+  .update-mark, .update-bar, .update-piece.busy i { animation: none; }
 }

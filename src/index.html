@@ -147,6 +147,9 @@
               <span class="btn-launch-label"></span>
             </button>
             <span class="btn-launch-sub" id="launch-sub"></span>
+            <!-- While the level images are upscaled after an install (runLevelImages): stops the
+                 step, and the game plays with the runtime's softened pictures until it goes on. -->
+            <button class="btn btn-small" id="level-images-cancel" data-i18n="play.levelImagesCancel" hidden></button>
           </div>
           <!-- Azura (DEV) only: opens the Development options (setupDevOptions in main.js). The
                published launcher never shows it. -->
@@ -200,20 +203,6 @@
               <div class="build-card-actions" id="build-card-actions" hidden>
                 <button class="btn btn-small btn-primary" id="build-card-retry" data-i18n="build.retry"></button>
                 <button class="btn btn-small" id="build-card-log" data-i18n="build.openLog"></button>
-              </div>
-            </div>
-
-            <!-- Prepare shaders: makes the shaders of earlier sessions before playing, with a bar while
-                 it runs; renderShaderCard() fills it. -->
-            <div class="panel build-card shader-card" id="shader-card" hidden>
-              <div class="build-card-head">
-                <h2 class="panel-title" data-i18n="shaders.title"></h2>
-                <span class="build-card-percent" id="shader-card-percent"></span>
-              </div>
-              <div class="build-bar" id="shader-card-bar-track" hidden><span id="shader-card-bar"></span></div>
-              <p class="help build-card-detail" id="shader-card-detail"></p>
-              <div class="build-card-actions">
-                <button class="btn btn-small" id="shader-card-prepare" data-i18n="shaders.prepare"></button>
               </div>
             </div>
 
@@ -704,7 +693,9 @@
 
   <!-- DEVELOPMENT OPTIONS: Azura (DEV) only, from the button beside Play (setupDevOptions in main.js).
        Every option for testing in one window: whether the game starts with sound (muted at each
-       launcher start) and the Alboria server it talks to. The published launcher never shows it.
+       launcher start), the Alboria server it talks to, and which game build it installs (the
+       checkout's, or the latest test or release built here with the development tools). The
+       published launcher never shows it.
        While it is open, the controller moves only between its controls (data-modal, gamepadNav.js),
        and Back or Escape closes it. -->
   <div class="update-dialog dev-options" id="dev-options" data-modal hidden>
@@ -728,6 +719,16 @@
           <button class="btn btn-primary" id="dev-server-apply" data-i18n="devServer.apply" data-rune="orbit"></button>
         </div>
         <p class="help" id="dev-server-now"></p>
+      </section>
+      <section class="dev-option" id="dev-version-panel">
+        <h3 data-i18n="devVersion.title"></h3>
+        <p class="help" data-i18n="devVersion.help"></p>
+        <div class="path-row">
+          <button class="btn" id="dev-version-test" data-i18n="devVersion.latestTest"></button>
+          <button class="btn" id="dev-version-release" data-i18n="devVersion.latestRelease"></button>
+          <button class="btn" id="dev-version-checkout" data-i18n="devVersion.checkout"></button>
+        </div>
+        <p class="help" id="dev-version-now" aria-live="polite"></p>
       </section>
       <div class="update-box-actions">
         <button class="btn" id="dev-options-close" data-pad-back data-i18n="devOptions.close"></button>

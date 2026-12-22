@@ -29,6 +29,10 @@
     "installSub": "Skonfiguruj pliki gry",
     "running": "W grze",
     "runtimeWillInstall": "Najpierw instaluje środowisko",
+    "levelImages": "PRZYGOTOWANIE",
+    "levelImagesSub": "Skalowanie obrazów poziomów · {done} / {total}",
+    "levelImagesStarting": "Skalowanie obrazów poziomów",
+    "levelImagesCancel": "Na razie pomiń",
     "building": "INSTALOWANIE",
     "buildingSub": "Gra jest budowana dla tego komputera",
     "installRuntime": "ZAINSTALUJ",
@@ -348,19 +352,6 @@
     "cancel": "Anuluj",
     "page": "Strona"
   },
-  "shaders": {
-    "title": "Przygotuj shadery",
-    "help": "Kompiluje shadery z twoich poprzednich sesji przed grą, aby gra nie musiała tego robić w trakcie rozgrywki. Zajmuje to chwilę, a gra musi być zamknięta.",
-    "prepare": "Przygotuj teraz",
-    "starting": "Uruchamianie…",
-    "progress": "Gotowe {done} z {total} pipeline'ów",
-    "done": "Gotowe {total} pipeline'ów. Gra uruchomi się z nimi już przygotowanymi.",
-    "empty": "Nie ma jeszcze zapisanych shaderów: zapisują się podczas gry, więc zagraj chwilę i wróć.",
-    "failed": "Nie udało się przygotować shaderów. Szczegóły znajdziesz w dzienniku gry.",
-    "prepareAgain": "Przygotuj ponownie",
-    "prepared": "Przygotowano {total} pipeline'ów {date}.",
-    "newSince": "Gra zapisała nowe shadery od ostatniego razu ({date}): przygotuj je ponownie."
-  },
   "welcome": {
     "eyebrow": "Witaj w Azurze",
     "lede": "Aby grać przez internet ze znajomymi, potrzebujesz konta Alboria, naszego ekosystemu online. Jest bezpłatne i nie ma hasła: logujesz się kodem wysłanym na Twój e-mail.",
@@ -619,6 +610,17 @@
     "soundHelp": "Domyślnie wyciszona: gra uruchamia się bez dźwięku. Po każdym otwarciu Azura (DEV) znów jest wyciszona.",
     "close": "Zamknij"
   },
+  "devVersion": {
+    "title": "Kompilacja gry",
+    "help": "Tylko Azura (DEV): instaluje najnowszą wersję testową lub wydaną, skompilowaną tutaj z jej własnego commita Azury z narzędziami deweloperskimi, albo wraca do kompilacji twojego checkoutu. Pierwsza kompilacja każdego kanału trwa długo; kolejne kompilują tylko to, co się zmieniło.",
+    "latestTest": "Najnowsza testowa",
+    "latestRelease": "Najnowsza wydana",
+    "checkout": "Mój checkout",
+    "nowVersion": "Zainstalowano: {version} ({revision}), z narzędziami deweloperskimi",
+    "nowCheckout": "Zainstalowano: kompilację twojego checkoutu",
+    "building": "Kompilowanie: {step}",
+    "failed": "Kompilacja nie powiodła się: {error}"
+  },
   "world": {
     "arrival": "Punkt Widokowy Przybycia",
     "plaza": "Plac Pierścienia",
@@ -665,6 +667,7 @@
       "restart": "Restart",
       "game": "Gra"
     },
+    "stepOf": "Krok {step} z {total}",
     "doing": {
       "check": "Szukam nowszej wersji…",
       "download": "Pobieranie…",

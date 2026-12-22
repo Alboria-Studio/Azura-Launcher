@@ -29,3 +29,23 @@ export const updateBarValue = (phase, download, build) => {
   // The short steps fill their share at once: they take a second or two.
   return base + share;
 };
+
+/**
+ * How full one step's piece of the bar is, 0 to 100: the steps already done are full, those still
+ * to come empty, and the one under way follows its own measure (the download's percent, the
+ * game's build) or is null while it has none, so its piece shows it is busy. The short steps
+ * (signature, install, restart) take a second or two and have no measure of their own.
+ *
+ * @param {string} phase  The step under way.
+ * @param {number} index  The piece's step, 0 to UPDATE_STEPS.length - 1.
+ * @param {number | null} download  The download's percent, null while unknown.
+ * @param {number | null} build  The game's build percent, null while unknown.
+ */
+export const stepFill = (phase, index, download, build) => {
+  const now = stepIndex(phase);
+  if (index < now) return 100;
+  if (index > now) return 0;
+  if (phase === "download") return download;
+  if (phase === "game") return build;
+  return null;
+};

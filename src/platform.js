@@ -30,6 +30,37 @@ const tauri = globalThis.__TAURI__;
 export const isNativeApp = Boolean(tauri);
 
 /**
+ * Inside the app, the page's console.info, warn and error also go to the launcher's log (the
+ * terminal in debug builds, a file in the system's log folder in release builds, lib.rs), so a
+ * player's report can be read. The log plugin's levels: 3 info, 4 warn, 5 error.
+ */
+const forwardConsoleToLog = () => {
+  const levels = { info: 3, warn: 4, error: 5 };
+  const text = (value) => (value instanceof Error ? value.stack || String(value) : typeof value === "object" ? safeJson(value) : String(value));
+  for (const [name, level] of Object.entries(levels)) {
+    const original = console[name].bind(console);
+    console[name] = (...args) => {
+      original(...args);
+      // Tauri's own notice when a call made as the page loads falls back to its other channel: the
+      // call still works, and the notice would fill the log at every start.
+      if (typeof args[0] === "string" && args[0].startsWith("IPC custom protocol failed")) return;
+      tauri.core.invoke("plugin:log|log", { level, message: args.map(text).join(" "), location: location.pathname }).catch(() => {});
+    };
+  }
+};
+
+/** JSON for the log, or the value's own text when it cannot be written as JSON (a cycle). */
+const safeJson = (value) => {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+};
+
+if (isNativeApp) forwardConsoleToLog();
+
+/**
  * Result the browser simulation returns for any folder: the World edition (see versions.toml), or
  * with "?unsupported" in the address an edition the project does not know.
  */
@@ -191,7 +222,7 @@ export const dlcState = async () =>
   isNativeApp ? tauri.core.invoke("dlc_state") : { packages: [], raamsShadow: false, raamsShadowPlayable: false };
 
 /** Listeners for the simulated game in a browser; the app uses Tauri events instead. */
-const simulated = { output: new Set(), exit: new Set() };
+const simulated = { output: new Set(), exit: new Set(), levelImages: new Set() };
 
 /** Lines the browser simulation prints, to design the log panel without a runtime. */
 const SIMULATED_OUTPUT = [
@@ -215,27 +246,34 @@ export const launchGame = async (joinCode = null, offline = false) => {
 };
 
 /**
- * Prepares the shaders of earlier sessions: the runtime makes them with the game suspended and
- * closes. Rejects like launchGame. Its progress arrives through onGameOutput as lines
- * "AZURA_SHADERS <done> <total>" and "AZURA_SHADERS_DONE <total>", and its end through onGameExit.
+ * The level images' upscale (level_images.rs): { available } when this platform's upscaler ships
+ * with the launcher, { running } while the step runs, { made } pictures already upscaled.
  */
-export const prepareShaders = async () => {
-  if (isNativeApp) return tauri.core.invoke("prepare_shaders");
-  const total = 1200;
-  [0, 300, 700, 1200].forEach((done, index) => {
-    setTimeout(
-      () => simulated.output.forEach((listener) => listener({ stream: "stdout", line: `AZURA_SHADERS ${done} ${total}` })),
-      300 * (index + 1),
-    );
-  });
-  setTimeout(() => simulated.output.forEach((listener) => listener({ stream: "stdout", line: `AZURA_SHADERS_DONE ${total}` })), 1500);
-  setTimeout(() => simulated.exit.forEach((listener) => listener({ code: 0, success: true })), 1700);
+export const levelImagesState = async () =>
+  isNativeApp ? tauri.core.invoke("level_images_state") : { available: true, running: false, made: 0 };
+
+/**
+ * Runs the installation step that upscales the game's level images; resolves to
+ * { done, total, made, failed, cancelled, seconds }. Its progress arrives through
+ * onLevelImagesProgress. Rejects while the game runs.
+ */
+export const upscaleLevelImages = async () => {
+  if (isNativeApp) return tauri.core.invoke("upscale_level_images");
+  const total = 65;
+  for (let done = 0; done <= total; done += 13) {
+    simulated.levelImages.forEach((listener) => listener({ done, total }));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return { done: total, total, made: total, failed: 0, cancelled: false, seconds: 2 };
 };
 
-/** Bytes of the stored pipeline descriptions, to tell new ones from those already prepared. */
-export const shaderStorageBytes = async () => {
-  if (isNativeApp) return tauri.core.invoke("shader_storage_bytes");
-  return 4096;
+/** Stops the level images' upscale; the pictures made so far are kept. */
+export const cancelLevelImages = async () => (isNativeApp ? tauri.core.invoke("cancel_level_images") : undefined);
+
+/** Calls `listener` with { done, total } for every picture the upscale makes. */
+export const onLevelImagesProgress = (listener) => {
+  if (isNativeApp) return tauri.event.listen("level-images-progress", (event) => listener(event.payload));
+  simulated.levelImages.add(listener);
 };
 
 /** Calls `listener` with { stream, line } for every line the game prints. */
@@ -270,19 +308,41 @@ export const checkForUpdate = async () => (isNativeApp ? tauri.core.invoke("chec
 export const installUpdate = async () => tauri.core.invoke("install_update");
 
 /**
- * The update under way (updater.rs: { from, to, notes, phase }), or null: after an update's
- * restart, the launcher prepares the game before it shows itself.
+ * Calls `listener` once with what the start's update check came to (updater.rs StartCheckOutcome:
+ * { kind: "nothing" }, { kind: "found", update } or { kind: "failed", update, error }), whether it
+ * came before this page listened or after. A browser has no check: nothing is called.
  */
-export const getUpdateState = async () => (isNativeApp ? tauri.core.invoke("update_state") : null);
-
-/** Ends an update: its window closes and the launcher shows itself. Resolves to the update, or null. */
-export const finishUpdate = async () => (isNativeApp ? tauri.core.invoke("finish_update") : null);
+export const onStartCheckOutcome = (listener) => onceFromNative("start_check_outcome", "update-start-check", listener);
 
 /**
- * Ends the start's update check (updater.rs end_check): its window closes and the launcher shows.
- * Resolves to whether the check was still on; a browser has none.
+ * The launcher update under way (updater.rs PendingUpdate: { from, to, notes, phase }), or null.
+ * After an update's restart its phase is "game" until the update window has prepared the game from
+ * the new kit. A browser has no updater: always null.
  */
-export const endUpdateCheck = async () => (isNativeApp ? tauri.core.invoke("end_update_check") : false);
+export const getUpdateUnderWay = async () => (isNativeApp ? tauri.core.invoke("update_state") : null);
+
+/**
+ * Calls `listener` once with the update that ended in this launcher after its restart (updater.rs
+ * UpdateDone: { from, to, buildError }), whether it ended before this page listened or after. The
+ * update window prepared the game; buildError is set when that failed.
+ */
+export const onUpdateDone = (listener) => onceFromNative("update_done", "update-done", listener);
+
+/**
+ * A value the native side keeps and also sends as an event: read it now, and hear it if it comes
+ * later, calling `listener` with whichever comes first, once.
+ */
+const onceFromNative = (command, event, listener) => {
+  if (!isNativeApp) return;
+  let heard = false;
+  const once = (value) => {
+    if (heard || !value) return;
+    heard = true;
+    listener(value);
+  };
+  tauri.event.listen(event, ({ payload }) => once(payload));
+  tauri.core.invoke(command).then(once, (error) => console.warn(`Reading ${command} failed:`, error));
+};
 
 /** Calls `listener` with { downloaded, total } while an update downloads. */
 export const onUpdateProgress = (listener) => {
@@ -739,6 +799,24 @@ export const simulateAlboriaEvent = (event, data) => simulatedEvents.event.forEa
 
 /** Simulation of the development launcher's game sound, off at each start as the native one. */
 let simulatedGameSound = false;
+
+/**
+ * Azura (DEV) only: the game build installed, { dev, installed } with `installed` the published
+ * version built here ({ channel, version, kitVersion, revision }) or null for the checkout's build.
+ */
+export const devRuntimeVersion = async () =>
+  isNativeApp ? tauri.core.invoke("dev_runtime_version") : { dev: false, installed: null };
+
+/**
+ * Azura (DEV) only: builds the latest version of `channel` ("test" or "release") with the
+ * development tools and installs it; resolves to that version, as devRuntimeVersion describes it.
+ */
+export const devInstallVersion = async (channel) => tauri.core.invoke("dev_install_version", { channel });
+
+/** Calls `listener` with each step (a short text) of devInstallVersion's build. */
+export const onDevVersionProgress = (listener) => {
+  if (isNativeApp) return tauri.event.listen("dev-version-progress", (event) => listener(event.payload));
+};
 
 /** Whether the game starts with sound (Azura (DEV) only; the published launcher always says false). */
 export const devGameSound = async () => (isNativeApp ? tauri.core.invoke("dev_game_sound") : simulatedGameSound);

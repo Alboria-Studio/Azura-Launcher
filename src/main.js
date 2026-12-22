@@ -32,7 +32,6 @@ import {
   canStartUpdate,
   playsOffline,
   shouldAskUpdate,
-  shouldForceUpdate,
   updateBlocksPlay,
   updateButtonState,
 } from "./update.js";
@@ -41,11 +40,11 @@ import { setupFriends } from "./friendsPanel.js";
 import {
   alboriaServer,
   devGameSound,
+  devInstallVersion,
+  devRuntimeVersion,
+  onDevVersionProgress,
   alboriaStatus,
   checkForUpdate,
-  endUpdateCheck,
-  finishUpdate,
-  getUpdateState,
   checkGameFolder,
   getAppVersion,
   getRuntimeStatus,
@@ -58,8 +57,11 @@ import {
   setAlboriaServer,
   setDevGameSound,
   launchGame,
-  prepareShaders,
-  shaderStorageBytes,
+  levelImagesState,
+  upscaleLevelImages,
+  getUpdateUnderWay,
+  cancelLevelImages,
+  onLevelImagesProgress,
   listGpus,
   loadSettings,
   onGameExit,
@@ -91,12 +93,15 @@ import {
   resetSaves,
   restoreSaveBackup,
   saveSettings,
+  onStartCheckOutcome,
+  onUpdateDone,
 } from "./platform.js";
 import { defaultGameLanguage, gameLanguageName } from "./gameLanguages.js";
 import { setupGamepad } from "./gamepadNav.js";
 import { TEXT_RULES } from "./textRules.js";
 import { achievementView } from "./achievements.js";
 import { createBuildTracker } from "./buildProgress.js";
+import { levelImagesDue, levelImagesHold } from "./levelImages.js";
 import { LOCK_ICON, completedBanner, renderAchievementsPage } from "./achievementsPage.js";
 import { setupAccount } from "./account.js";
 import { mirrorSelects, syncMirrors } from "./selectMirror.js";
@@ -147,12 +152,12 @@ const state = {
   savesConflict: null,
   // "idle", "starting" (asked to start) or "running" (the process is up).
   game: "idle",
-  // Prepare shaders: "idle", "running", "done" or "failed", with the pipelines made and queued.
-  shaders: { status: "idle", done: 0, total: 0 },
-  // The last Prepare shaders that finished ({ total, bytes, at }) and the stored pipelines' size
-  // now, to offer preparing again when the game has stored new ones since.
-  shadersPrepared: null,
-  shaderStorageBytes: 0,
+  // The level images' upscale, an installation step after an install, an update or a new pack:
+  // "idle" or "running", with the pictures ready of all the game has. Play waits while it runs.
+  levelImages: { status: "idle", done: 0, total: 0 },
+  // True from this window's start while the update window's Game step prepares the game from the
+  // new kit (updater.rs resume), until update-done: the level images' upscale waits for it.
+  updatePreparing: false,
   // Message shown in the log header: a translation key, its values and "ok" / "error" / "".
   logState: null,
   // Newer launcher version ({ version, ... }) when one is published, and the install progress:
@@ -164,7 +169,6 @@ const state = {
   // Whether the confirmation under the update button is showing.
   updateConfirming: false,
   // The update was found by the look made as the launcher started (it then installs without asking).
-  updateAtStart: false,
   // The player answered "Later": they play without online until the launcher's next start.
   updateDeferred: false,
   // How Alboria is (alboria_status): undefined before the first answer, null when it could not be
@@ -487,13 +491,19 @@ const renderPlay = () => {
 
   const button = document.getElementById("launch");
   button.classList.toggle("is-install", !isInstalled());
-  button.disabled = state.game !== "idle" || state.installingRuntime;
+  const upscaling = state.levelImages.status === "running";
+  button.disabled = state.game !== "idle" || state.installingRuntime || upscaling;
   let label = "play.install";
   let sub = "play.installSub";
   const fromKit = state.runtime.source === "kit";
+  let subValues = {};
   if (isInstalled() && building) {
     label = "play.building";
     sub = "play.buildingSub";
+  } else if (isInstalled() && upscaling) {
+    label = "play.levelImages";
+    sub = state.levelImages.total ? "play.levelImagesSub" : "play.levelImagesStarting";
+    subValues = { done: state.levelImages.done, total: state.levelImages.total };
   } else if (isInstalled() && fromKit && state.game === "idle" && !state.runtime.installed) {
     // From the kit the button installs first, and says so; it turns to Play once installed.
     label = "play.installRuntime";
@@ -502,7 +512,7 @@ const renderPlay = () => {
     label = "play.update";
     sub = state.runtime.updateKind === "link" ? "play.updateLinkSub" : "play.updateBuildSub";
   } else if (isInstalled()) {
-    label = { idle: "play.launch", starting: "play.launching", running: "play.running", preparing: "play.launch" }[state.game];
+    label = { idle: "play.launch", starting: "play.launching", running: "play.running" }[state.game];
     // The game itself offers every mode, so a button that only plays needs no line under it: the
     // line is there only for something that happens first.
     sub = state.game === "idle" && runtimeNeedsInstall() ? "play.runtimeWillInstall" : null;
@@ -510,7 +520,8 @@ const renderPlay = () => {
   button.querySelector(".btn-launch-label").textContent = t(label);
   const subLine = document.getElementById("launch-sub");
   subLine.hidden = !sub;
-  subLine.textContent = sub ? t(sub) : "";
+  subLine.textContent = sub ? t(sub, subValues) : "";
+  document.getElementById("level-images-cancel").hidden = !(isInstalled() && upscaling);
   renderLogState();
 
   // macOS: the chip is the GPU too, "Apple M4 · 24 GB · Metal". Linux and Windows: the processor
@@ -534,7 +545,6 @@ const renderPlay = () => {
 
   document.getElementById("launcher-version").textContent = t("rail.launcherVersion", { version: state.launcherVersion });
   document.getElementById("runtime-version").textContent = t("rail.runtimeVersion", { version: RUNTIME_VERSION });
-  renderShaderCard();
 };
 
 /** Writes the log header message (kept as a key, so it follows language changes). */
@@ -597,96 +607,6 @@ const appendLogLine = ({ stream, line }) => {
   // Only the newest lines would be kept once drawn.
   if (pendingLogLines.length > MAX_LOG_LINES) pendingLogLines.splice(0, pendingLogLines.length - MAX_LOG_LINES);
   scheduleLogFlush();
-};
-
-/**
- * The Prepare shaders card: offered once the game is installed, with a bar while the runtime makes
- * the shaders and the count when it is done.
- */
-const renderShaderCard = () => {
-  const card = document.getElementById("shader-card");
-  const shaders = state.shaders;
-  card.hidden = !isInstalled() || (!state.runtime.installed && shaders.status === "idle");
-  if (card.hidden) return;
-  const running = shaders.status === "running";
-  const percent = shaders.total ? Math.min(100, (100 * shaders.done) / shaders.total) : 0;
-  card.classList.toggle("is-failed", shaders.status === "failed");
-  document.getElementById("shader-card-bar-track").hidden = !running;
-  document.getElementById("shader-card-bar").style.width = `${percent}%`;
-  document.getElementById("shader-card-percent").textContent = running && shaders.total
-    ? new Intl.NumberFormat(getLocale(), { style: "percent" }).format(percent / 100)
-    : "";
-  const prepared = state.shadersPrepared;
-  const newSince = Boolean(prepared) && state.shaderStorageBytes > prepared.bytes;
-  const idleDetail = !prepared
-    ? ["shaders.help", {}]
-    : newSince
-      ? ["shaders.newSince", { date: formatDateTime(prepared.at) }]
-      : ["shaders.prepared", { total: prepared.total, date: formatDateTime(prepared.at) }];
-  const detail = {
-    idle: idleDetail,
-    running: shaders.total ? ["shaders.progress", { done: shaders.done, total: shaders.total }] : ["shaders.starting", {}],
-    done: shaders.total ? ["shaders.done", { total: shaders.total }] : ["shaders.empty", {}],
-    failed: [shaders.error?.[0] ?? "shaders.failed", shaders.error?.[1] ?? {}],
-  }[shaders.status];
-  document.getElementById("shader-card-detail").textContent = t(detail[0], detail[1]);
-  const prepare = document.getElementById("shader-card-prepare");
-  prepare.disabled = state.game !== "idle" || state.installingRuntime || runtimeNeedsInstall();
-  prepare.hidden = running;
-  // Once prepared, the button prepares again, highlighted only when there is something new.
-  prepare.textContent = t(prepared ? "shaders.prepareAgain" : "shaders.prepare");
-  prepare.classList.toggle("btn-primary", !prepared || newSince);
-};
-
-/** localStorage key of the last Prepare shaders that finished. */
-const SHADERS_PREPARED_KEY = "azura.shadersPrepared";
-
-/** Reads the last Prepare shaders and the stored pipelines' size now, then redraws the card. */
-const refreshShaderState = async () => {
-  try {
-    state.shadersPrepared = JSON.parse(localStorage.getItem(SHADERS_PREPARED_KEY) ?? "null");
-  } catch {
-    state.shadersPrepared = null;
-  }
-  try {
-    state.shaderStorageBytes = await shaderStorageBytes();
-  } catch {
-    state.shaderStorageBytes = 0;
-  }
-  renderShaderCard();
-};
-
-/** Records a Prepare shaders that finished with `total` pipelines. */
-const rememberShadersPrepared = async (total) => {
-  let bytes = 0;
-  try {
-    bytes = await shaderStorageBytes();
-  } catch {
-    bytes = 0;
-  }
-  state.shadersPrepared = { total, bytes, at: Date.now() };
-  state.shaderStorageBytes = bytes;
-  try {
-    localStorage.setItem(SHADERS_PREPARED_KEY, JSON.stringify(state.shadersPrepared));
-  } catch {
-    // Without storage it is only remembered until the launcher closes.
-  }
-  renderShaderCard();
-};
-
-/** A progress line of Prepare shaders ("AZURA_SHADERS 12 300" or "AZURA_SHADERS_DONE 300"). */
-const readShaderProgress = (line) => {
-  const match = /^AZURA_SHADERS(_DONE)? (\d+)(?: (\d+))?/.exec(line.trim());
-  if (!match) return false;
-  if (match[1]) {
-    state.shaders.done = Number(match[2]);
-    state.shaders.total = Number(match[2]);
-  } else {
-    state.shaders.done = Number(match[2]);
-    state.shaders.total = Number(match[3] ?? match[2]);
-  }
-  renderShaderCard();
-  return true;
 };
 
 /** Translation key and values for a launch error from platform.launchGame. */
@@ -766,42 +686,14 @@ const startGame = async (joinCode = null) => {
 const setupLaunch = () => {
   document.getElementById("launch").addEventListener("click", () => startGame());
 
-  onGameOutput((output) => {
-    // Prepare shaders reports its progress on the card, not in the game log.
-    if (state.game === "preparing" && readShaderProgress(output.line)) return;
-    appendLogLine(output);
-  });
-  refreshShaderState();
-  document.getElementById("shader-card-prepare").addEventListener("click", async () => {
-    if (state.game !== "idle") return;
-    state.game = "preparing";
-    state.shaders = { status: "running", done: 0, total: 0 };
-    renderPlay();
-    try {
-      await prepareShaders();
-    } catch (error) {
-      state.game = "idle";
-      state.shaders = { status: "failed", done: 0, total: 0, error: launchErrorMessage(error) };
-      renderPlay();
-    }
-  });
+  onGameOutput((output) => appendLogLine(output));
   onGameRestart(() => {
     state.game = "running";
     setLogState("log.restarting");
     renderPlay();
   });
   onGameExit(({ code, success }) => {
-    if (state.game === "preparing") {
-      state.game = "idle";
-      state.shaders.status = success ? "done" : "failed";
-      if (!success) state.shaders.error = ["shaders.failed", {}];
-      if (success && state.shaders.total) rememberShadersPrepared(state.shaders.total);
-      renderPlay();
-      return;
-    }
     state.game = "idle";
-    // Playing stores the new pipelines the game met: the card may offer preparing again.
-    refreshShaderState();
     if (success) setLogState("log.exitOk", "ok");
     else if (code == null) setLogState("log.exitSignal", "error");
     else setLogState("log.exitError", "error", { code });
@@ -823,6 +715,7 @@ const setupLaunch = () => {
  */
 const runRuntimeInstall = async () => {
   const fromKit = state.runtime.source === "kit";
+  let installed = false;
   state.installingRuntime = true;
   state.runtimeInstallError = null;
   state.buildProgress = null;
@@ -845,6 +738,7 @@ const runRuntimeInstall = async () => {
     refreshGpus();
     // An add-on that waited for this runtime can be prepared now.
     refreshDlc();
+    installed = true;
     return true;
   } catch (error) {
     const [key, vars] = buildErrorMessage(error);
@@ -860,8 +754,69 @@ const runRuntimeInstall = async () => {
     renderPlay();
     // An update found during the build was waiting for it.
     renderUpdate();
+    // The runtime exports the level images, so their upscale comes right after it, once the
+    // install no longer holds it back.
+    if (installed) runLevelImages();
   }
 };
+
+/** localStorage key set while a level images' upscale has pictures left to make. */
+const LEVEL_IMAGES_PENDING_KEY = "azura.levelImagesPending";
+
+/**
+ * The installation step that upscales the game's level images for the loading screen
+ * (level_images.rs): after the runtime is installed or updated, after a new pack, and at start-up
+ * when an earlier step was cancelled or cut short. Play waits for it; a cancelled step lets the
+ * game play with the runtime's softened pictures and goes on at the next start.
+ */
+const runLevelImages = async () => {
+  // Marked first: a step that cannot run now (the game is open, the runtime is being built or is
+  // older than the launcher's, an update prepares the game) runs at the next chance instead.
+  localStorage.setItem(LEVEL_IMAGES_PENDING_KEY, "1");
+  const hold = levelImagesHold({
+    status: state.levelImages.status,
+    game: state.game,
+    runtime: state.runtime,
+    installingRuntime: state.installingRuntime,
+    updatePreparing: state.updatePreparing,
+  });
+  if (hold) {
+    console.info(`Level images: not started now (${hold}); kept for later.`);
+    return;
+  }
+  let available = false;
+  try {
+    available = (await levelImagesState()).available;
+  } catch (error) {
+    console.warn("Reading the level images' state failed:", error);
+  }
+  if (!available) return;
+  state.levelImages = { status: "running", done: 0, total: 0 };
+  renderPlay();
+  try {
+    const outcome = await upscaleLevelImages();
+    console.info(
+      `Level images: ${outcome.done} of ${outcome.total} ready (${outcome.made} made, ${outcome.failed} failed) in ${outcome.seconds.toFixed(1)} s`,
+    );
+    if (!outcome.cancelled && outcome.failed === 0) localStorage.removeItem(LEVEL_IMAGES_PENDING_KEY);
+  } catch (error) {
+    console.warn("The level images' upscale failed:", error);
+  } finally {
+    state.levelImages = { status: "idle", done: 0, total: 0 };
+    renderPlay();
+  }
+};
+
+/**
+ * Starts the level images' upscale when it is due (levelImagesDue): at this window's start, and
+ * after an update's Game step, which holds back the start's one while it prepares the game.
+ */
+const resumeLevelImages = () =>
+  levelImagesState()
+    .then((step) => {
+      if (levelImagesDue(step, Boolean(localStorage.getItem(LEVEL_IMAGES_PENDING_KEY)))) runLevelImages();
+    })
+    .catch((error) => console.warn("Reading the level images' state failed:", error));
 
 /** Redraws the build's bar and time left every second while a build runs (the time moves on even
  * when no file finishes). */
@@ -1274,7 +1229,8 @@ const renderGameLanguages = () => {
 /** Stores a folder check, saves the folder when it is valid and refreshes the views. */
 const applyGameCheck = (check) => {
   state.gameCheck = check;
-  if (check.status === "ok" && check.folder !== state.savedGameFolder) {
+  const newGame = check.status === "ok" && check.folder !== state.savedGameFolder;
+  if (newGame) {
     state.savedGameFolder = check.folder;
     persist();
   }
@@ -1282,6 +1238,9 @@ const applyGameCheck = (check) => {
   renderGameLanguages();
   renderPlay();
   refreshAchievements();
+  // Another copy of the game has its own pictures: the upscale goes over them (it redoes only
+  // those whose source changed).
+  if (newGame) runLevelImages();
 };
 
 /**
@@ -1323,6 +1282,8 @@ const setupInstall = () => {
     try {
       const name = await installDlc(pkg);
       toast(t("install.dlcInstalled", { name }));
+      // A pack brings its own level images: the upscale makes those (and only those).
+      runLevelImages();
     } catch (error) {
       toast(t("install.dlcFailed", { detail: String(error) }));
     }
@@ -1534,16 +1495,10 @@ const renderUpdate = () => {
   const confirm = document.getElementById("update-confirm");
   confirm.hidden = !state.updateConfirming;
   if (state.updateConfirming) renderUpdateQuestion();
-  // One found as the launcher started installs without asking; one found later asks once it can
-  // start (at once, or when the game closes), unless the player already answered "Later".
+  // One found at start installed before this window showed (updater.rs); one found since asks once
+  // it can start (at once, or when the game closes), unless the player already answered "Later".
   const game = gameForUpdate();
-  if (shouldForceUpdate(state.update, state.updateProgress, game, state.updateFailed, state.updateAtStart)) {
-    console.info(`Update ${state.update.version} found at start: installing without asking.`);
-    startLauncherUpdate();
-  } else if (
-    !state.updateConfirming &&
-    shouldAskUpdate(state.update, state.updateProgress, game, state.updateFailed, state.updateAtStart, state.updateDeferred)
-  ) {
+  if (!state.updateConfirming && shouldAskUpdate(state.update, state.updateProgress, game, state.updateFailed, state.updateDeferred)) {
     console.info(`Update ${state.update.version} found while open: asking the player.`);
     askForUpdate();
   }
@@ -1630,10 +1585,10 @@ const setupUpdates = () => {
     }
   });
 
-  // Looked for at start, every UPDATE_CHECK_MS while the launcher is open, and when its window
-  // comes back to the front (at most every UPDATE_FOCUS_CHECK_MS). The one found at start installs
-  // at once in its own window (renderUpdate); one found later asks, after the game if it runs.
-  checkAtStart();
+  // Looked for at start by the native side, before this window shows (updater.rs), then every
+  // UPDATE_CHECK_MS while the launcher is open, and when its window comes back to the front (at most
+  // every UPDATE_FOCUS_CHECK_MS). One found while open asks, after the game if it runs.
+  followStartCheck();
   setInterval(lookForUpdate, UPDATE_CHECK_MS);
   window.addEventListener("focus", () => {
     if (Date.now() - lastUpdateCheck >= UPDATE_FOCUS_CHECK_MS) lookForUpdate();
@@ -1643,29 +1598,24 @@ const setupUpdates = () => {
 };
 
 /**
- * The start's check, as Steam or Discord do: the update window says it looks for a newer version
- * while this window waits hidden (updater.rs open_check). An update found installs in that same
- * window and restarts the launcher; otherwise (nothing found, offline, or no answer within
- * START_CHECK_MS) the check ends and the launcher shows, after START_CHECK_MIN_MS at least so the
- * window does not just flash. An answer that comes after the launcher showed asks, as any later one.
+ * What the start's check came to (updater.rs run_start_check). An update it found was installed
+ * before this window showed, so only these reach it: nothing newer; a version that answered after
+ * the launcher showed, which asks as one found while open; or a failed install, which the rail
+ * offers again while the game plays without online.
  */
-const checkAtStart = async () => {
-  const startedAt = Date.now();
-  const timeout = new Promise((resolve) => setTimeout(() => resolve("timeout"), START_CHECK_MS));
-  const result = await Promise.race([lookForUpdate(true), timeout]);
-  console.info(`Start's update check: ${result === "timeout" ? "no answer in time" : result ? `found ${result.version}` : "nothing new"}.`);
-  // The update found is installing in the check's window, which carries on into its steps.
-  if (state.updateProgress !== null) return;
-  await new Promise((resolve) => setTimeout(resolve, Math.max(0, START_CHECK_MIN_MS - (Date.now() - startedAt))));
-  startCheckOpen = false;
-  await endUpdateCheck().catch((error) => console.warn("Ending the start's update check failed:", error));
+const followStartCheck = () => {
+  lastUpdateCheck = Date.now();
+  onStartCheckOutcome((outcome) => {
+    console.info(`Start's update check: ${outcome.kind}${outcome.update ? ` ${outcome.update.version}` : ""}.`);
+    if (outcome.kind === "nothing" || state.updateProgress !== null) return;
+    state.update = outcome.update;
+    state.updateFailed = outcome.kind === "failed";
+    renderUpdate();
+    // The "launcher too old" panel offers the update once the updater found it.
+    renderService();
+    if (state.updateFailed) toast(t("update.failed"));
+  });
 };
-
-/** How long the start's check may keep the launcher waiting, and how long it shows at least. */
-const START_CHECK_MS = 8_000;
-const START_CHECK_MIN_MS = 700;
-/** Whether the start's check window still stands: an update found meanwhile installs without asking. */
-let startCheckOpen = true;
 
 /** How often an open launcher looks for a newer version, and at least how long between two looks. */
 const UPDATE_CHECK_MS = 15 * 60_000;
@@ -1673,22 +1623,19 @@ const UPDATE_FOCUS_CHECK_MS = 60_000;
 let lastUpdateCheck = 0;
 
 /**
- * Asks for a newer launcher; an unreachable endpoint (offline) is only logged. `atStart` marks the
- * look made as the launcher starts: what it finds while the start's check stands installs without
- * asking. Resolves to the update found, or null.
+ * Asks for a newer launcher; an unreachable endpoint (offline) is only logged. What it finds asks
+ * the player (renderUpdate). Resolves to the update found, or null.
  */
-const lookForUpdate = (atStart = false) => {
+const lookForUpdate = () => {
   // Nothing to look for once one is found and not failed, or while one installs.
   if ((state.update && !state.updateFailed) || state.updateProgress !== null) return Promise.resolve(null);
   lastUpdateCheck = Date.now();
   return checkForUpdate()
     .then((update) => {
       if (!update) return null;
-      atStart = atStart === true && startCheckOpen;
-      console.info(`Update ${update.version} found ${atStart ? "at start" : "while open"}.`);
+      console.info(`Update ${update.version} found while open.`);
       state.update = update;
       state.updateFailed = false;
-      state.updateAtStart = atStart === true;
       renderUpdate();
       // The "launcher too old" panel offers the update once the updater found it.
       renderService();
@@ -1733,16 +1680,34 @@ const setupTestingBuilds = () => {
 };
 
 /**
- * After an update's restart (updater.rs keeps it across), the launcher's window stays closed while
- * the update window prepares the game from the new kit; then it shows itself, saying the update is
- * installed. A build that fails still shows the launcher, with the build's error on Play.
+ * After an update's restart, the update window prepared the game from the new kit before this
+ * window showed (updater.rs resume). This window then reads the runtime again and says the update
+ * is installed; a build that failed shows its error on Play, as one started from Play would.
  */
-const resumeUpdate = async () => {
-  const pending = await getUpdateState().catch(() => null);
-  if (!pending) return;
-  if (runtimeNeedsInstall() && state.runtime.source === "kit") await runRuntimeInstall();
-  const done = await finishUpdate().catch(() => null);
-  toast(t("update.installed", { version: done?.to ?? pending.to }));
+const followUpdateDone = () => {
+  onUpdateDone(async (done) => {
+    console.info(`Update to ${done.to} done${done.buildError ? `, preparing the game failed: ${done.buildError.kind}` : ""}.`);
+    state.updatePreparing = false;
+    await refreshRuntime();
+    if (done.buildError) {
+      const [key, vars] = buildErrorMessage(done.buildError);
+      state.runtimeInstallError = { kind: done.buildError.kind ?? null, key, vars, log: done.buildError.detail?.log ?? null };
+      if (state.runtime.source === "kit") state.build = { tracker: createBuildTracker(), failed: state.runtimeInstallError };
+      else setLogState(key, "error", vars);
+      if (done.buildError.kind === "noCompiler") refreshCompiler();
+    } else {
+      // The runtime reads the achievements, the cards and the add-ons, as after any build.
+      refreshAchievements();
+      refreshGpus();
+      refreshDlc();
+    }
+    renderInstall();
+    renderPlay();
+    toast(t("update.installed", { version: done.to }));
+    // The upscale the Game step held back starts now, over the runtime it prepared. After a failed
+    // build the runtime is still older than the launcher's: it stays pending until one succeeds.
+    if (isInstalled()) resumeLevelImages();
+  });
 };
 
 // --- Alboria's notices and the state of the service --------------------------------------------
@@ -2008,6 +1973,8 @@ const setupDevOptions = async () => {
     }
   });
 
+  setupDevVersion();
+
   const choice = document.getElementById("dev-server-choice");
   const url = document.getElementById("dev-server-url");
   choice.value = server.choice;
@@ -2033,6 +2000,44 @@ const setupDevOptions = async () => {
       toast(String(error));
     }
   });
+};
+
+/**
+ * The Development options' game build: which one is installed, and the buttons that build the
+ * latest test or release here with the development tools (devInstallVersion) or go back to the
+ * checkout's build (installRuntime). One build at a time: the buttons wait while one runs.
+ */
+const setupDevVersion = async () => {
+  const now = document.getElementById("dev-version-now");
+  const buttons = ["dev-version-test", "dev-version-release", "dev-version-checkout"].map((id) => document.getElementById(id));
+  let shown = { key: "devVersion.nowCheckout", values: {} };
+  const show = (key, values = {}) => {
+    shown = { key, values };
+    now.textContent = t(key, values);
+  };
+  onLocaleChange(() => show(shown.key, shown.values));
+  const showInstalled = (installed) =>
+    installed
+      ? show("devVersion.nowVersion", { version: installed.version, revision: installed.revision.slice(0, 9) })
+      : show("devVersion.nowCheckout");
+  showInstalled((await devRuntimeVersion().catch(() => null))?.installed);
+  onDevVersionProgress((step) => show("devVersion.building", { step }));
+  const run = async (work) => {
+    buttons.forEach((button) => (button.disabled = true));
+    try {
+      showInstalled(await work());
+      await refreshRuntime();
+      renderInstall();
+      renderPlay();
+    } catch (error) {
+      show("devVersion.failed", { error: String(error?.kind ?? error) });
+    } finally {
+      buttons.forEach((button) => (button.disabled = false));
+    }
+  };
+  buttons[0].addEventListener("click", () => run(() => devInstallVersion("test")));
+  buttons[1].addEventListener("click", () => run(() => devInstallVersion("release")));
+  buttons[2].addEventListener("click", () => run(async () => (await installRuntime(), null)));
 };
 
 /** "24 oct 2026, 12:05": a moment in the reader's language and time zone. */
@@ -2446,8 +2451,20 @@ const detectSystem = async () => {
 // The machine is detected before the settings load, because "Automatic" resolves from it.
 await detectSystem();
 await refreshRuntime();
+// After an update's restart the update window prepares the game from the new kit while this
+// window loads hidden (updater.rs resume): until update-done, nothing here may run the runtime.
+try {
+  state.updatePreparing = (await getUpdateUnderWay())?.phase === "game";
+} catch (error) {
+  console.warn("Reading the update under way failed:", error);
+}
 // In the background: it compiles a small program, and nothing below waits for it.
 refreshCompiler();
+onLevelImagesProgress(({ done, total }) => {
+  if (state.levelImages.status !== "running") return;
+  state.levelImages = { status: "running", done, total };
+  renderPlay();
+});
 const settings = await loadSavedSettings();
 state.savesFolder = settings.savesFolder ?? "";
 state.savesDefaultFolder = settings.savesDefaultFolder ?? "";
@@ -2467,11 +2484,16 @@ document.getElementById("ui-language").value = getPreference();
 // Before anything else the player sees: the welcome screen when they have not chosen an account.
 account.start();
 await restoreGameFolder(settings.gameFolder);
+// A level images' upscale cancelled, cut short or waiting goes on where it stopped; with no picture
+// made yet (a launcher that has just brought its upscaler to an installed game) it starts. During an
+// update's Game step it is only marked, and followUpdateDone starts it once the game is prepared.
+if (isInstalled()) resumeLevelImages();
+document.getElementById("level-images-cancel").addEventListener("click", () => cancelLevelImages());
 // Without a valid folder restoreGameFolder reads nothing; the section still needs its locked page.
 if (!state.achievements) refreshAchievements();
 await refreshAndRenderSaves();
 setupUpdates();
-await resumeUpdate();
+followUpdateDone();
 setupService();
 friends = setupFriends({
   state,

@@ -29,6 +29,10 @@
     "installSub": "게임 파일 설정",
     "running": "플레이 중",
     "runtimeWillInstall": "먼저 런타임을 설치합니다",
+    "levelImages": "준비 중",
+    "levelImagesSub": "레벨 이미지 업스케일 중 · {done} / {total}",
+    "levelImagesStarting": "레벨 이미지 업스케일 중",
+    "levelImagesCancel": "지금은 건너뛰기",
     "building": "설치 중",
     "buildingSub": "이 컴퓨터용으로 게임을 빌드하는 중입니다",
     "installRuntime": "설치",
@@ -348,19 +352,6 @@
     "cancel": "취소",
     "page": "페이지"
   },
-  "shaders": {
-    "title": "셰이더 준비",
-    "help": "이전 플레이의 셰이더를 플레이 전에 컴파일하여, 플레이 중에 게임이 하지 않아도 되게 합니다. 잠시 걸리며 게임을 닫아 두어야 합니다.",
-    "prepare": "지금 준비",
-    "starting": "시작 중…",
-    "progress": "{total}개 중 {done}개 파이프라인 준비됨",
-    "done": "{total}개 파이프라인 준비됨. 게임이 이미 준비된 상태로 시작합니다.",
-    "empty": "아직 저장된 셰이더가 없습니다. 플레이하는 동안 저장되므로 잠시 플레이한 뒤 다시 오세요.",
-    "failed": "셰이더를 준비하지 못했습니다. 자세한 내용은 게임 로그를 여세요.",
-    "prepareAgain": "다시 준비",
-    "prepared": "{date}에 파이프라인 {total}개를 준비했습니다.",
-    "newSince": "지난번({date}) 이후 게임이 새 셰이더를 저장했습니다. 다시 준비하세요."
-  },
   "welcome": {
     "eyebrow": "Azura에 오신 것을 환영합니다",
     "lede": "인터넷으로 친구와 함께 플레이하려면 우리의 온라인 생태계인 Alboria 계정이 필요합니다. 무료이며 비밀번호가 없습니다. 이메일로 받은 코드로 로그인합니다.",
@@ -619,6 +610,17 @@
     "soundHelp": "기본값은 음소거: 게임이 소리 없이 시작됩니다. Azura (DEV)를 열 때마다 다시 음소거됩니다.",
     "close": "닫기"
   },
+  "devVersion": {
+    "title": "게임 빌드",
+    "help": "Azura (DEV) 전용: 최신 테스트 또는 릴리스 버전을 해당 Azura 커밋에서 개발 도구와 함께 여기서 빌드해 설치하거나, 체크아웃의 빌드로 돌아갑니다. 각 채널의 첫 빌드는 오래 걸리며, 이후에는 바뀐 부분만 다시 빌드합니다.",
+    "latestTest": "최신 테스트",
+    "latestRelease": "최신 릴리스",
+    "checkout": "내 체크아웃",
+    "nowVersion": "설치됨: {version} ({revision}), 개발 도구 포함",
+    "nowCheckout": "설치됨: 체크아웃의 빌드",
+    "building": "빌드 중: {step}",
+    "failed": "빌드 실패: {error}"
+  },
   "world": {
     "arrival": "도착의 전망대",
     "plaza": "고리의 광장",
@@ -665,6 +667,7 @@
       "restart": "재시작",
       "game": "게임"
     },
+    "stepOf": "{total}단계 중 {step}단계",
     "doing": {
       "check": "새 버전을 찾는 중…",
       "download": "다운로드 중…",

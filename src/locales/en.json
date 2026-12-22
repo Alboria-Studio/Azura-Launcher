@@ -29,6 +29,10 @@
     "installSub": "Set up the game files",
     "running": "Playing",
     "runtimeWillInstall": "Installs the runtime first",
+    "levelImages": "PREPARING",
+    "levelImagesSub": "Upscaling the level images · {done} / {total}",
+    "levelImagesStarting": "Upscaling the level images",
+    "levelImagesCancel": "Skip for now",
     "building": "INSTALLING",
     "buildingSub": "The game is being built for this computer",
     "installRuntime": "INSTALL",
@@ -348,19 +352,6 @@
     "cancel": "Cancel",
     "page": "Page"
   },
-  "shaders": {
-    "title": "Prepare shaders",
-    "help": "Makes the shaders of your earlier sessions before you play, so the game does not have to while you play. It takes a moment and needs the game closed.",
-    "prepare": "Prepare now",
-    "starting": "Starting…",
-    "progress": "{done} of {total} pipelines ready",
-    "done": "{total} pipelines ready. The game starts with them already made.",
-    "empty": "No shaders stored yet: they are kept as you play, so play a while and come back.",
-    "failed": "The shaders could not be prepared. Open the game log for details.",
-    "prepareAgain": "Prepare again",
-    "prepared": "{total} pipelines prepared on {date}.",
-    "newSince": "The game has stored new shaders since the last time ({date}): prepare them again."
-  },
   "welcome": {
     "eyebrow": "Welcome to Azura",
     "lede": "To play over the internet with your friends you need an Alboria account, our online ecosystem. It is free and has no password: you sign in with a code sent to your email.",
@@ -619,6 +610,17 @@
     "soundHelp": "Muted by default: the game starts silent. It goes back to muted each time Azura (DEV) opens.",
     "close": "Close"
   },
+  "devVersion": {
+    "title": "Game build",
+    "help": "Azura (DEV) only: install the latest test or release version, built here from its own Azura commit with the development tools, or go back to your checkout's build. The first build of each channel takes a long while; later ones rebuild only what changed.",
+    "latestTest": "Latest test",
+    "latestRelease": "Latest release",
+    "checkout": "My checkout",
+    "nowVersion": "Installed: {version} ({revision}), with the development tools",
+    "nowCheckout": "Installed: your checkout's build",
+    "building": "Building: {step}",
+    "failed": "The build failed: {error}"
+  },
   "world": {
     "arrival": "The Arrival Lookout",
     "plaza": "The Ring Plaza",
@@ -665,6 +667,7 @@
       "restart": "Restart",
       "game": "Game"
     },
+    "stepOf": "Step {step} of {total}",
     "doing": {
       "check": "Looking for a newer version…",
       "download": "Downloading…",

@@ -29,6 +29,10 @@
     "installSub": "Spieldateien einrichten",
     "running": "Läuft",
     "runtimeWillInstall": "Installiert zuerst die Runtime",
+    "levelImages": "VORBEREITUNG",
+    "levelImagesSub": "Level-Bilder werden hochskaliert · {done} / {total}",
+    "levelImagesStarting": "Level-Bilder werden hochskaliert",
+    "levelImagesCancel": "Vorerst überspringen",
     "building": "WIRD INSTALLIERT",
     "buildingSub": "Das Spiel wird für diesen Computer gebaut",
     "installRuntime": "INSTALLIEREN",
@@ -348,19 +352,6 @@
     "cancel": "Abbrechen",
     "page": "Seite"
   },
-  "shaders": {
-    "title": "Shader vorbereiten",
-    "help": "Kompiliert die Shader deiner bisherigen Sitzungen vor dem Spielen, damit das Spiel es nicht beim Spielen tun muss. Es dauert einen Moment, und das Spiel muss geschlossen sein.",
-    "prepare": "Jetzt vorbereiten",
-    "starting": "Wird gestartet…",
-    "progress": "{done} von {total} Pipelines bereit",
-    "done": "{total} Pipelines bereit. Das Spiel startet mit ihnen bereits fertig.",
-    "empty": "Noch keine Shader gespeichert: Sie werden beim Spielen gespeichert, also spiele eine Weile und komm zurück.",
-    "failed": "Die Shader konnten nicht vorbereitet werden. Öffne das Spielprotokoll für Details.",
-    "prepareAgain": "Erneut vorbereiten",
-    "prepared": "{total} Pipelines vorbereitet am {date}.",
-    "newSince": "Das Spiel hat seit dem letzten Mal ({date}) neue Shader gespeichert: bereite sie erneut vor."
-  },
   "welcome": {
     "eyebrow": "Willkommen bei Azura",
     "lede": "Um mit deinen Freunden über das Internet zu spielen, brauchst du ein Alboria-Konto, unser Online-Ökosystem. Es ist kostenlos und hat kein Passwort: Du meldest dich mit einem Code an, den du per E-Mail bekommst.",
@@ -619,6 +610,17 @@
     "soundHelp": "Standardmäßig stumm: Das Spiel startet ohne Ton. Bei jedem Öffnen von Azura (DEV) ist es wieder stumm.",
     "close": "Schließen"
   },
+  "devVersion": {
+    "title": "Spiel-Build",
+    "help": "Nur Azura (DEV): installiert die neueste Test- oder Release-Version, hier aus ihrem eigenen Azura-Commit mit den Entwicklungswerkzeugen gebaut, oder kehrt zum Build deines Checkouts zurück. Der erste Build jedes Kanals dauert lange; spätere bauen nur neu, was sich geändert hat.",
+    "latestTest": "Neueste Testversion",
+    "latestRelease": "Neueste Release-Version",
+    "checkout": "Mein Checkout",
+    "nowVersion": "Installiert: {version} ({revision}), mit den Entwicklungswerkzeugen",
+    "nowCheckout": "Installiert: der Build deines Checkouts",
+    "building": "Wird gebaut: {step}",
+    "failed": "Der Build ist fehlgeschlagen: {error}"
+  },
   "world": {
     "arrival": "Der Ankunftsblick",
     "plaza": "Der Ringplatz",
@@ -665,6 +667,7 @@
       "restart": "Neustart",
       "game": "Spiel"
     },
+    "stepOf": "Schritt {step} von {total}",
     "doing": {
       "check": "Suche nach einer neueren Version…",
       "download": "Wird heruntergeladen…",

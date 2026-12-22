@@ -60,6 +60,9 @@
   /* Alboria's rounded type, as on alboria.org: the system's rounded face (SF Pro Rounded on
      macOS), else the first rounded font installed, else the system's own. Nothing is bundled. */
   --font-alb: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Nunito", "Varela Round", system-ui, var(--font-cjk), sans-serif;
+  /* Secondary text on Alboria's pearl glass: a darker night-soft, at least 4.5:1 on the glass of
+     .panel.is-alboria with or without its blur. */
+  --ink-alb-soft: #3e4c78;
   /* Alboria's ink, and its ring rune (the logo in outline, in the official logo's proportions) in the
      colours of its seals. */
   --ink-alb: #18223f;
@@ -615,8 +618,8 @@ code, kbd {
 }
 .alb-place::before { content: ""; width: 16px; height: 16px; background: var(--rune-ring-gold) center / contain no-repeat; }
 .is-alboria .panel-title { font-family: var(--font-alb); font-weight: 800; font-size: 28px; line-height: 1.15; letter-spacing: -0.01em; text-transform: none; color: var(--ink-alb); }
-.is-alboria .help { color: var(--night-soft); font-size: 16px; }
-.is-alboria .check { color: var(--night-soft); }
+.is-alboria .help { color: var(--ink-alb-soft); font-size: 16px; }
+.is-alboria .check { color: var(--ink-alb-soft); }
 
 /* Buttons of Alboria: a stone of light in a golden frame with an engraved groove, a leaf finial at
    each end, and a seal with a rune on its left. Amber for the main action, mother-of-pearl for the
@@ -920,7 +923,7 @@ code, kbd {
 .friend-text strong { display: block; font-size: 17px; overflow-wrap: anywhere; }
 .friend-text small { display: block; font-size: 14px; color: var(--night-soft); }
 .friend-pill { flex: none; padding: 3px 10px; border: 1px solid rgba(124, 92, 224, 0.35); border-radius: 999px; background: rgba(124, 92, 224, 0.1); font-weight: 800; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #7c5ce0; }
-.is-alboria .btn.friend-more { min-width: 34px; padding: 3px 10px; margin: 0 6px; background: rgba(255, 255, 255, 0.6); box-shadow: 0 0 0 1px rgba(216, 184, 102, 0.6); outline: 0; color: var(--night-soft); font-size: 18px; }
+.is-alboria .btn.friend-more { min-width: 34px; padding: 3px 10px; margin: 0 6px; background: rgba(255, 255, 255, 0.6); box-shadow: 0 0 0 1px rgba(216, 184, 102, 0.6); outline: 0; color: var(--ink-alb-soft); font-size: 18px; }
 .is-alboria .btn.friend-more::before, .is-alboria .btn.friend-more::after { display: none; }
 /* With its menu open the button is marked, a carved stone of amber in its golden frame, and shows an
    arrow that folds the menu. */
@@ -1094,7 +1097,7 @@ input[type="range"] { width: 100%; accent-color: var(--imulsion); }
 .toggle input:checked + .toggle-ui::after { transform: translateX(20px); background: var(--imulsion); box-shadow: 0 0 8px var(--imulsion-glow); }
 .toggle input:focus-visible + .toggle-ui { outline: 2px solid var(--imulsion); outline-offset: 2px; }
 
-/* ---------- Runtime build, shaders and the game log ---------- */
+/* ---------- Runtime build and the game log ---------- */
 
 .build-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .build-card-percent { font-family: var(--font-display); font-size: 34px; line-height: 1; color: var(--imulsion-hot); }
@@ -1500,6 +1503,9 @@ input[type="range"] { width: 100%; accent-color: var(--imulsion); }
 .welcome { position: fixed; inset: 0; z-index: 40; overflow-y: auto; padding: 40px 52px 48px; }
 .welcome[hidden] { display: none; }
 body:has(> .welcome:not([hidden])) .shell { visibility: hidden; }
+/* "What's new" waits under the welcome on a first start; hidden meanwhile, so it does not show
+   through the welcome's glass or beside its panel. */
+body:has(> .welcome:not([hidden])) .notes-dialog { visibility: hidden; }
 .welcome-page { max-width: 1180px; margin: 0 auto; }
 /* The account's own dialogs (change the email, delete the account) have no welcome to say. */
 .welcome:is([data-at-step="email"], [data-at-step="delete"]) .welcome-head { display: none; }
@@ -1533,14 +1539,14 @@ body:has(> .welcome:not([hidden])) .shell { visibility: hidden; }
 .choice[data-rune="rooms"] { --choice-rune: var(--rune-rooms-gold); }
 .choice-text { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .choice strong { font-weight: 800; font-size: 21px; }
-.choice-text > span { font-size: 15px; color: var(--night-soft); }
+.choice-text > span { font-size: 15px; color: var(--ink-alb-soft); }
 .choice-arrow { flex: none; font-size: 30px; line-height: 1; color: #c98a10; }
 .choice:hover, .choice:focus-visible {
   transform: translateY(-2px); background: rgba(255, 255, 255, 0.95);
   box-shadow: 0 0 0 2px #fff3cc, 0 0 0 3.5px #d8b866, 0 0 26px rgba(255, 214, 120, 0.5);
 }
 .consent-text { margin: 0; font-size: 14px; }
-.consent { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; color: var(--night-soft); }
+.consent { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; color: var(--ink-alb-soft); }
 .consent input { margin-top: 3px; }
 
 /* The Alborian of the step, with its word in a bubble. */

@@ -300,8 +300,8 @@ impl GameProcess {
 
     /// Starts the runtime from its folder, so it finds `azura.toml` and writes its logs there, on
     /// the graphics card of `gpu`. Returns once the process has started; output, restarts and exit
-    /// arrive later as events. `extra` arguments go after the usual ones (Prepare shaders runs the
-    /// runtime with `shader_precompile_only`).
+    /// arrive later as events. `extra` arguments go after the usual ones (the development
+    /// launcher's own options, or the room code to join).
     pub fn launch_with<E: GameEvents>(
         &self,
         events: E,

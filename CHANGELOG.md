@@ -6,6 +6,198 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.8.0
+
+<!-- Comments in this section never reach the notes: the launcher and scripts/release-common.sh
+read only "- " items and their indented lines. They record why some changes have no item. -->
+
+- Steam Deck and Steam Machine: Options, Video has a Mode row, as on a console: Performance, at 60
+  frames a second, Quality, with the best look at a lower rate the screen shows evenly (30 at
+  60 Hz, 45 on the Steam Deck OLED's 90 Hz screen), and Custom, with every row by hand. Each device
+  starts from a profile of its own, and steps its look down by itself when it cannot keep the
+  mode's frame rate. On the Steam Machine, Performance draws at 1280x720 and scales it up to the
+  screen. Other Linux and Windows computers keep the graphics presets.
+<!-- No dynamic resolution claim for the Deck and Machine: Vulkan's dynamic resolution needs
+gfx = hle (dynamic_resolution_supported_ in the Vulkan command processor), and gfx defaults to pm4
+off macOS (REX_GFX_DEFAULT in the hle-gfx patch); the console modes do not set it. Reported to the
+orchestrator on 2026-12-12. Restore the claim if a fix makes the modes run hle. -->
+<!-- Card 494, #578 (a557d0f). The PR says "scaled to the screen" without naming FSR, so the item
+does not either. The Machine's 1280x720 holds while it has no dynamic resolution (pm4): once card
+493 lets it run gfx = hle, it goes back to 1920x1080 by itself and that sentence goes. Costs on
+the devices are extrapolated from the M4, not measured: test2 asks for them. -->
+- macOS: the same Mode row replaces the presets: Performance at 60 frames a second, Quality at 40
+  on a 120 Hz screen (36 at 144 Hz, 30 at 60 Hz), and Custom, which keeps the presets and every
+  row. The modes start from your chip and learn from how it really runs. Changing a row a mode
+  sets turns it to Custom from the mode's values.
+- macOS: on chips with room to spare (M4 Pro, M4 Max, M5) and a screen that shows 90 evenly,
+  Performance may try 90 frames a second, and Quality 60 once Performance's 90 holds. The Mode row
+  says "on trial" until the rate is confirmed, and the game goes back to the safe rate by itself
+  if it cannot keep it.
+- macOS: dynamic resolution: in the modes, the scene is drawn at a lower resolution while a frame
+  would be late and goes back up when there is room, with the interface always sharp. MetalFX
+  upscales from whatever size each frame was drawn at.
+- Windows and Linux: the game's shaders are now translated by our own shader compiler, XSC, as on
+  macOS. This is a trial for this version: if you see wrong colours, missing objects or stutters
+  that 0.7.6 did not have, send the game log with Report a problem.
+<!-- No item for #557 (1920x1080 drawn at 3/2 on Vulkan): it applies only with gfx = hle, which a
+Windows or Linux player has only by editing azura.toml; with the default pm4, 1920x1080 is still
+drawn at 2560x1440 and scaled down. There is no technical section in this file to move it to. -->
+- Weapons fire at the Xbox 360's rate at any frame rate. Above 30 frames a second the Lancer, the
+  Retro Lancer and the Hammerburst fired faster (the Lancer about 10% faster at 60), so online the
+  player with more frames did more damage. Taking a weapon out now takes as long as on the Xbox 360
+  too.
+- The original game's look is the floor of every setting: the game's own depth of field, dynamic
+  shadows, ambient occlusion, bloom and lens flares are always on. Their rows offer Original and our
+  enhanced levels, with no Off, and anisotropic filtering offers Original, 4x, 8x and 16x. Settings
+  that had one of them off start with it on.
+- Fair play: no effect lets you see more than the original game through fog, dust, smoke or the
+  dark. In Versus, Ultra and Enhanced no longer show outlines through a settled smoke grenade
+  cloud, and ambient occlusion no longer darkens the sandstorm's dust or shows through smoke.
+- Smoke grenades: with Particle volume on, the cloud is a lit volume with depth and billows that
+  takes the game's own light, so it no longer brightens dark places. Outside Versus, shots and
+  blasts open holes in it that close by themselves.
+- The graphics presets set what they say, every value a row announces can be chosen, and the rows
+  stay editable after choosing a preset.
+- Frame rate limit: 40 is a new choice, and on a 120 Hz screen its frames are now evenly paced.
+- Shadows: the shadows of characters and moving objects no longer crawl at their edges, and soft
+  shadow edges near buildings are no longer noisy. Contact shadows are removed: they drew a dark
+  patch on the ground that changed shape as the camera turned.
+- Indirect light no longer draws blue squares or a halo around bright lights, such as Marcus's
+  armour lights.
+- No more square blocks in the sky with our clouds on Ultra.
+- The steam at the start of act 1, chapter 2 is thin again with Particle volume, instead of a dense
+  white fog.
+- The cinematic of Prescott's disc no longer flickers.
+- HDR: no grey outline around icons such as the damage indicator over a bright sky. macOS: HDR
+  costs less, and nothing while the window is on a screen without HDR.
+- The progression card at the end of a match fills its experience bar from where you were, level
+  by level, and shows what the match brought.
+- Player builds no longer carry our development tools, such as reading the game's scripts or
+  opening menus directly: they exist only in our development builds.
+<!-- Not an item, on purpose: skip_intro_movies is gone from player builds (card 466, #574), but it
+never existed in 0.7.6. It came in during this cycle (#520/#521, Debug section, off by default,
+not set by the launcher), so for a player upgrading from 0.7.6 the intro movies play as before. -->
+- The game's small colour tables are drawn at the console's own size, as on the Xbox 360. At a
+  render resolution above the console's, such as 1920x1080 on Windows, 2560x1440 or 4K, this
+  removes the red light over act 1's nightmare, the extra red in Sandbar and Thrashball, and the
+  green tint in cutscenes at three times the console's resolution, such as 4K.
+<!-- Card 435, #577 (0534679). Measured by its session: on Windows's Vulkan path (pm4) 1920x1080 is
+drawn at 2x and covered; the 3/2 scale is unchanged.
+Cards 487 and 407 (green tint at 3x, in play and in cutscenes) closed without a PR of their own:
+#577 fixes them; checked on Metal and on Vulkan over MoltenVK, not yet on an NVIDIA card. Off switch: guest_scale_lookup_targets.
+The test2 known issue of card 495 (black blocks on the Sandbar tower) is fixed by #580; it has its
+own item below. -->
+<!-- No item, on purpose: card 475 (#575, float24 depth on Metal) fixes an option that is off by
+default and in no menu; card 464 (#576, our SSAO and the effects before the game's fog on Vulkan
+with the game's AO off) needs the game's AO off, which since card 457 only development builds can
+do (ClampOriginalFloor). Neither changes what a player sees. -->
+- Windows and Linux: at three times the console's resolution, such as 4K, the Sandbar tower no
+  longer shows black blocks when you reach Sandbar after playing the campaign.
+<!-- Card 495, #580. The same gap was closed in the Metal render target cache, where the tower was
+already right. -->
+<!-- No item, on purpose: card 493 (#606, broken Sandbar geometry at 3/2) only happens with
+gfx = hle on Vulkan, which a Windows or Linux player has only by editing azura.toml (see #557). -->
+- Reflections on curved surfaces, such as the rim of a hatch, follow the surface's smooth shape
+  instead of breaking into flat polygons.
+- Indirect light no longer draws a bright band along creases, and ambient occlusion no longer
+  darkens the halo of a lamp or the wall it lights.
+- macOS: reflections show again while indirect light is on, as on Ultra.
+- macOS: with MetalFX, the outlines of characters and moving objects no longer flicker while the
+  camera is still, and motion blur and frame smoothing follow moving objects correctly while
+  dynamic resolution draws the scene smaller.
+- Mode row: the modes lower the look only when frames are late for a while, never for a load, a
+  cinematic or a short spike, and can raise it again in the same session. Quality keeps the fog
+  with volume and the indirect light for as long as the device can afford them, and never goes
+  below Enhanced. After this update, Quality starts again from its best look once.
+- Local co-op: each player's HUD fits their own half of the screen, with no stray strips in player
+  2's half, and each player sees their own chapter card.
+- macOS, local co-op: reflections, indirect light, clouds, smoke and motion blur in each half
+  follow that player's own camera, so the shadows no longer flicker and the fog over the far sea no
+  longer warps.
+<!-- Cards 505 and 507 closed as fixed by #609 (split screen only, one run each); Carolina confirms
+them in test 3. Cards 504 (#600) and 521 (#609). -->
+- PlayStation controllers: pressing the touchpad is Back, such as the Versus scoreboard, and
+  Create does nothing.
+- Perfect Ammo now really takes its 15% off the experience and the Arcade score.
+- The game no longer crashes at start when no sound output opens, such as an AirPlay speaker that
+  stopped answering: it starts silent, says so once, and the sound comes on as soon as an output
+  is there.
+- The game no longer crashes after changing chapters several times from the main menu.
+- Updates: when a new version is out, the launcher installs it before it opens, and never shows
+  itself first. If the check takes too long, the launcher opens and offers the update as usual.
+- Updates: after the launcher updates itself, it also prepares the game for the new version, so
+  the runtime no longer has to be updated on its own afterwards.
+- The update window shows each step as its own piece of the bar, with its name and "Step N of 5",
+  so the current step is clear.
+- The launcher keeps a log file, to help find problems reported by players.
+- Azura has its own menus, now on by default: the title screen, main menu, campaign with its save
+  slots and Arcade mutators, Versus, Horde and Beast with their online, private and offline ways to
+  play, Settings, the pause (one per player in split screen), Players and friends, the Service
+  Record, and the message boxes. They show everything the game's menus showed, play the game's own
+  sounds, and work with a controller, the keyboard or the mouse, with Azura's own cursor. Where a
+  screen is not ours yet, the game's own screen still shows.
+- Our own private room for Versus, Horde and Beast: the leader sets the mode, its rules, Horde's
+  difficulty, starting wave and mutators, and how the map is chosen, and the party sees the changes
+  as they are made. In a private Versus match where the host picks the map, the host starts the
+  match with Start.
+- Our own pre-game lobby: the mode and its rules, the map vote, the countdown, the teams with each
+  player's level, and the loadout, with a picker for your character, weapons and their skins. In
+  split screen each player sets their own loadout. The loading screen now runs from the end of the
+  countdown until the match's map is in, for the host and for everyone who joined.
+- Our own screens in a match: the round card and the boards between rounds in Versus, the end of
+  wave card and the failed-wave options in Horde and Beast, the campaign's game over options, the
+  progression card, one per player in split screen, and the match summary. Long lists of awards
+  scroll. Holding Back on the board lets you pick another player to add as a friend, mute, block or
+  report.
+- Players and friends has a Recent players tab and a report form: say what happened, add a comment
+  if you like, and block the player too.
+- Multiplayer settings: the items the game once sold, such as weapon skins and characters, are
+  unlocked and can be chosen.
+- In-game text chat with your party and your team, in the lobby and during a match, with masked
+  words. In a match, closed lines sit between the kill feed and the score, and fade after a while.
+- LAN Connection: a new main menu row finds and creates parties on your local network, in a screen
+  of our own.
+- New loading screens: a level's load shows its picture, the act, chapter and name in your language,
+  and a thin progress line. The start of the game and every return to the main menu show a hologram
+  of Sera, traced from the globe in Gears of War 3, that turns slowly and names places of Sera from
+  every game at random. The game's own loading screen never shows.
+- At start, Alboria's short intro plays after the studio logos. From the second start on, any key or
+  button skips it.
+- The title screen says, in your language, that Azura is an unofficial fan project, not affiliated
+  with or endorsed by Microsoft, Xbox, The Coalition or Epic Games.
+- Keyboard and mouse prompts are drawn as key caps that match the controller buttons.
+- The launcher upscales the game's chapter and map pictures on your computer for the new loading
+  screens, once after the game is set up. Nothing it makes leaves your computer, and it can be
+  cancelled from its card.
+- New mutators: Deadly Restart and Turbulent Friendships in Arcade, and Straight to the Grave in
+  Arcade and Horde.
+- Shaders: objects, shadows and effects no longer drop out for a frame while their shaders are still
+  being prepared, and a level waits at its load for the shaders it needs. The shaders are prepared
+  in the background in the main menu, which shows how far along they are.
+- macOS: the title screen no longer waits several seconds for the stored shaders, and a match keeps
+  60 frames a second while shaders are still being prepared in the background.
+- Gnasher and Boltok: reloading one or two rounds leaves time for the active reload again, as in
+  Gears of War: E-Day.
+- HUD: weapon names show in your language, heat bars and battery or fuel bars warn at the right end,
+  a downed Versus player still counts as alive on the board, and a ridden Silverback shows its other
+  weapon under the one in use.
+- Split screen: both players can search for a matchmade match together, and a second player online
+  plays on the same team as the first.
+- Short audio dropouts in pre-rendered cinematics, at loads and during the start-up logos are gone.
+- In act 4, chapter 4, the picture no longer turns darker for single frames as the camera turns.
+- No more blocky noise clouds around lamps on rough walls and dull metal.
+- Myrrah's Tempest no longer turns the screen into a flat grey sheet.
+- macOS: with MetalFX, the top and left edges of the picture no longer flicker.
+- macOS: the modes keep the frame rate first, then the full resolution, then the effects, so a mode
+  lowers its look before it draws the scene smaller for long. Saved calibrations start again once.
+- macOS: plugging in another screen, moving the game to it or changing its refresh makes the modes
+  pick the right frame rate for it.
+- Options, Video, Interface: the ping display switch now sits under the FPS one.
+- Controller settings changed in the controls menu are kept after restarting the game.
+- Online search: the "coming soon" Ranked panel is gone from Versus, and the screen behind the
+  search no longer shows through it.
+- Online: a security fix for the data sent between players when a player's network address changes.
+
 ## 0.7.6
 
 - Online: after a short loss of the connection the game signs back in to Alboria by itself, and

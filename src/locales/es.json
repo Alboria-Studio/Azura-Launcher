@@ -29,6 +29,10 @@
     "installSub": "Configura los archivos del juego",
     "running": "Jugando",
     "runtimeWillInstall": "Instala primero el runtime",
+    "levelImages": "PREPARANDO",
+    "levelImagesSub": "Reescalando las imágenes de los niveles · {done} / {total}",
+    "levelImagesStarting": "Reescalando las imágenes de los niveles",
+    "levelImagesCancel": "Omitir por ahora",
     "building": "INSTALANDO",
     "buildingSub": "El juego se está construyendo para este ordenador",
     "installRuntime": "INSTALAR",
@@ -348,19 +352,6 @@
     "cancel": "Cancelar",
     "page": "Página"
   },
-  "shaders": {
-    "title": "Preparar shaders",
-    "help": "Compila los shaders de tus sesiones anteriores antes de jugar, para que el juego no tenga que hacerlo mientras juegas. Tarda un momento y el juego tiene que estar cerrado.",
-    "prepare": "Preparar ahora",
-    "starting": "Iniciando…",
-    "progress": "{done} de {total} pipelines listos",
-    "done": "{total} pipelines listos. El juego arranca con ellos ya hechos.",
-    "empty": "Aún no hay shaders guardados: se guardan mientras juegas, así que juega un rato y vuelve.",
-    "failed": "No se pudieron preparar los shaders. Abre el registro del juego para ver los detalles.",
-    "prepareAgain": "Preparar de nuevo",
-    "prepared": "{total} pipelines preparados el {date}.",
-    "newSince": "El juego ha guardado shaders nuevos desde la última vez ({date}): prepáralos de nuevo."
-  },
   "welcome": {
     "eyebrow": "Te damos la bienvenida a Azura",
     "lede": "Para jugar por internet con tus amigos necesitas una cuenta de Alboria, nuestro ecosistema online. Es gratis y no tiene contraseña: entras con un código que te llega al correo.",
@@ -619,6 +610,17 @@
     "soundHelp": "Sin sonido por defecto: el juego arranca silenciado. Vuelve a sin sonido cada vez que se abre Azura (DEV).",
     "close": "Cerrar"
   },
+  "devVersion": {
+    "title": "Build del juego",
+    "help": "Solo Azura (DEV): instala la última versión de prueba o publicada, compilada aquí desde su propio commit de Azura con las herramientas de desarrollo, o vuelve a la build de tu checkout. La primera compilación de cada canal tarda bastante; las siguientes solo recompilan lo que cambió.",
+    "latestTest": "Última de prueba",
+    "latestRelease": "Última publicada",
+    "checkout": "Mi checkout",
+    "nowVersion": "Instalada: {version} ({revision}), con las herramientas de desarrollo",
+    "nowCheckout": "Instalada: la build de tu checkout",
+    "building": "Compilando: {step}",
+    "failed": "La compilación falló: {error}"
+  },
   "world": {
     "arrival": "Mirador de la Llegada",
     "plaza": "La Plaza del Anillo",
@@ -665,6 +667,7 @@
       "restart": "Reinicio",
       "game": "Juego"
     },
+    "stepOf": "Paso {step} de {total}",
     "doing": {
       "check": "Comprobando si hay una versión nueva…",
       "download": "Descargando…",

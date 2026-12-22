@@ -8,12 +8,14 @@ mod alboria;
 mod builder;
 mod diagnostics;
 mod disc_image;
+mod dev_versions;
 mod dlc;
 mod game_folder;
 mod gamepad;
 mod gpus;
 mod host_env;
 mod install;
+mod level_images;
 mod release_notes;
 #[cfg(test)]
 mod test_support;
@@ -216,7 +218,15 @@ async fn get_runtime_status(app: tauri::AppHandle) -> Result<RuntimeStatus, Stri
 fn runtime_status(app: &tauri::AppHandle) -> Result<RuntimeStatus, String> {
     let dir = runtime_dir(app)?;
     match runtime_source(app) {
-        RuntimeSource::Build(build) => Ok(install::status(&dir, Some(&build))),
+        RuntimeSource::Build(build) => {
+            let mut status = install::status(&dir, Some(&build));
+            // A published version built for Azura (DEV) stays until another is chosen in the
+            // Development options: a newer build of the checkout is not offered over it.
+            if cfg!(feature = "dev") && dev_versions::installed(&dir).is_some() {
+                status.update_available = false;
+            }
+            Ok(status)
+        }
         RuntimeSource::None => Ok(install::status(&dir, None)),
         RuntimeSource::Kit(kit) => {
             let mut status = install::status(&dir, None);
@@ -235,15 +245,20 @@ fn runtime_status(app: &tauri::AppHandle) -> Result<RuntimeStatus, String> {
                 }
                 _ => builder::UpdateKind::Build,
             };
-            status.update_available = kind != builder::UpdateKind::None;
-            status.update_kind = match kind {
-                builder::UpdateKind::None => None,
-                builder::UpdateKind::Link => Some("link"),
-                builder::UpdateKind::Build => Some("build"),
-            };
+            apply_kit_update_kind(&mut status, kind);
             Ok(status)
         }
     }
+}
+
+/// Records in a kit runtime's status what bringing it up to date with the kit takes.
+fn apply_kit_update_kind(status: &mut RuntimeStatus, kind: builder::UpdateKind) {
+    status.update_available = kind != builder::UpdateKind::None;
+    status.update_kind = match kind {
+        builder::UpdateKind::None => None,
+        builder::UpdateKind::Link => Some("link"),
+        builder::UpdateKind::Build => Some("build"),
+    };
 }
 
 /// Only one runtime build runs at a time.
@@ -260,14 +275,21 @@ async fn install_runtime(
     if process.is_running() {
         return Err(builder::BuildError::AlreadyRunning);
     }
-    let dir = runtime_dir(&app).map_err(builder::BuildError::Io)?;
-    match runtime_source(&app) {
+    build_runtime(&app).await?;
+    get_runtime_status(app).await.map_err(builder::BuildError::Io)
+}
+
+/// Copies or builds the runtime from where it comes from (`install_runtime`).
+async fn build_runtime(app: &tauri::AppHandle) -> Result<(), builder::BuildError> {
+    let dir = runtime_dir(app).map_err(builder::BuildError::Io)?;
+    match runtime_source(app) {
         RuntimeSource::Build(build) => {
             install::install(&build, &dir).map_err(builder::BuildError::Io)?;
+            dev_versions::clear_installed(&dir).map_err(builder::BuildError::Io)?;
         }
         RuntimeSource::Kit(kit) => {
-            let (game, version) = game_build(&app)?;
-            let work = work_dir(&app, &version).map_err(builder::BuildError::Io)?;
+            let (game, version) = game_build(app)?;
+            let work = work_dir(app, &version).map_err(builder::BuildError::Io)?;
             let events = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let folders = builder::BuildFolders { kit: &kit, game: &game, work: &work, runtime: &dir };
@@ -278,7 +300,40 @@ async fn install_runtime(
         }
         RuntimeSource::None => return Err(builder::BuildError::NoKit),
     }
-    get_runtime_status(app).await.map_err(builder::BuildError::Io)
+    Ok(())
+}
+
+/// After a launcher update (`updater::resume`, in the update window's Game step): rebuilds or
+/// relinks the runtime from the new kit when the one installed was not built from it, so Play is
+/// ready when the launcher shows. Nothing to do without a kit, or without a known game in the saved
+/// folder (Play then asks for the game as usual). Resolves to whether it built.
+pub(crate) async fn prepare_runtime_after_update(app: &tauri::AppHandle) -> Result<bool, builder::BuildError> {
+    let status = runtime_status(app).map_err(builder::BuildError::Io)?;
+    let game_known = || match game_build(app) {
+        Ok(_) => true,
+        Err(error) => {
+            log::info!("No known game in the saved folder: the runtime is prepared when Play has one ({error:?}).");
+            false
+        }
+    };
+    let Some(preparation) = preparation_after_update(&status, game_known) else {
+        return Ok(false);
+    };
+    log::info!("Preparing the runtime from the new kit ({preparation}).");
+    build_runtime(app).await.map(|()| true)
+}
+
+/// What a launcher update's Game step does with the runtime described by `status`: `None` when it
+/// leaves it alone, else what preparing it takes, for the log ("build", "link", or "update" /
+/// "first build" when the status does not say). Only a runtime built from the kit is prepared, and
+/// only when it is missing or was not built from this kit; `game_known` (whether the saved folder
+/// holds a known game, which the build needs) is asked only then.
+fn preparation_after_update(status: &RuntimeStatus, game_known: impl FnOnce() -> bool) -> Option<&'static str> {
+    let needed = status.source == "kit" && status.build_found && (!status.installed || status.update_available);
+    if !needed || !game_known() {
+        return None;
+    }
+    Some(status.update_kind.unwrap_or(if status.installed { "update" } else { "first build" }))
 }
 
 /// Shows a failed build's log in the system's file manager. Only a `build.log` inside the
@@ -485,6 +540,91 @@ fn alboria_server_set(app: tauri::AppHandle, alboria: tauri::State<'_, Alboria>,
     Ok(server)
 }
 
+// --- The development launcher's published versions ---------------------------------------------
+
+/// Event with each step of a development build of a published version (dev_install_version).
+const DEV_VERSION_EVENT: &str = "dev-version-progress";
+
+/// Which runtime Azura (DEV) has installed: a published version built here with the development
+/// tools (dev_versions.rs), or, without one, the checkout's build.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DevRuntime {
+    /// Whether this is the development launcher; the published one has no such choice.
+    dev: bool,
+    installed: Option<dev_versions::Published>,
+}
+
+/// The development build's log of `channel`, in the launcher's build folder (so show_build_log
+/// can show it).
+fn dev_version_log(app: &tauri::AppHandle, channel: dev_versions::Channel) -> Result<std::path::PathBuf, String> {
+    let name = if channel == dev_versions::Channel::Test { "dev-test" } else { "dev-release" };
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("build").join(name).join("build.log"))
+}
+
+/// The runtime Azura (DEV) has installed (Development options).
+#[tauri::command]
+fn dev_runtime_version(app: tauri::AppHandle) -> DevRuntime {
+    if !cfg!(feature = "dev") {
+        return DevRuntime { dev: false, installed: None };
+    }
+    DevRuntime { dev: true, installed: runtime_dir(&app).ok().and_then(|dir| dev_versions::installed(&dir)) }
+}
+
+/// Development launcher only: builds the latest version of `channel` (`test` or `release`) from its
+/// Azura commit with the development tools and installs it, sending each step as
+/// `dev-version-progress` events. `async`: the first build of a channel takes a long while.
+#[tauri::command]
+async fn dev_install_version(
+    app: tauri::AppHandle,
+    process: tauri::State<'_, GameProcess>,
+    channel: String,
+) -> Result<dev_versions::Published, String> {
+    if !cfg!(feature = "dev") {
+        return Err("only the development launcher builds published versions".into());
+    }
+    if process.is_running() {
+        return Err("close the game first".into());
+    }
+    let channel = dev_versions::Channel::parse(&channel)?;
+    if BUILDING.swap(true, Ordering::SeqCst) {
+        return Err("a runtime build is already running".into());
+    }
+    let result = dev_install_version_now(&app, channel).await;
+    BUILDING.store(false, Ordering::SeqCst);
+    if let Err(error) = &result {
+        log::warn!("Development build of the latest {channel:?} version failed: {error}");
+    }
+    result
+}
+
+async fn dev_install_version_now(app: &tauri::AppHandle, channel: dev_versions::Channel) -> Result<dev_versions::Published, String> {
+    let step = |text: String| {
+        let _ = app.emit(DEV_VERSION_EVENT, text);
+    };
+    step("Asking for the latest version".into());
+    let published = dev_versions::latest(channel).await?;
+    step(format!("{} ({})", published.version, published.revision));
+    let project = install::built_in_project();
+    let log = dev_version_log(app, channel)?;
+    let runtime = runtime_dir(app)?;
+    let events = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let step = |text: &str| {
+            let _ = events.emit(DEV_VERSION_EVENT, text.to_string());
+        };
+        let started = std::time::Instant::now();
+        let (build, published) = dev_versions::build(&project, &published, &log, &step)?;
+        log::info!("Development build of {} ({}) took {} s.", published.version, published.revision, started.elapsed().as_secs());
+        step("Installing");
+        install::install(&build, &runtime)?;
+        dev_versions::mark_installed(&runtime, &published)?;
+        Ok(published)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// The file in the saves folder (the runtime's user data) where the launcher leaves a room code
 /// for a running game to join; the runtime reads and deletes it (script_hooks.cpp).
 const JOIN_REQUEST_FILE: &str = "alboria-join-request.txt";
@@ -611,38 +751,127 @@ fn alboria_events_stop(events: tauri::State<'_, AlboriaEvents>) {
     events.run.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Prepares the stored shaders before playing: starts the runtime in a window with
-/// `shader_precompile_only`, which makes every shader and pipeline of earlier runs with the game
-/// suspended and then closes, so the drivers keep them compiled. Its progress arrives as
-/// `game-output` lines `AZURA_SHADERS <done> <total>` and `AZURA_SHADERS_DONE <total>`, and its
-/// end as `game-exit`, as for the game.
-#[tauri::command]
-async fn prepare_shaders(
-    app: tauri::AppHandle,
-    process: tauri::State<'_, GameProcess>,
-) -> Result<(), LaunchError> {
-    start_runtime(app, &process, &["--shader_precompile_only=true", "--fullscreen=false"])
+// --- The level images' upscale (level_images.rs) ------------------------------------------------
+
+/// Event with each picture the upscale makes ({ done, total }).
+const LEVEL_IMAGES_PROGRESS_EVENT: &str = "level-images-progress";
+
+/// Whether the level images' upscale is running, and the player's request to stop it. The step and
+/// the game never run together: the step refuses to start while the game runs, and the game while
+/// the step runs.
+#[derive(Default)]
+struct LevelImageStep {
+    running: AtomicBool,
+    cancel: AtomicBool,
 }
 
-/// Bytes of the stored pipeline descriptions (`cache/shaders/shareable/*.xpso`): they grow as the
-/// game meets new pipelines, so a size above the one of the last Prepare shaders means there are new
-/// ones to prepare. 0 when there are none.
+/// Clears `running` when the step ends, however it ends.
+struct StepRunning<'a>(&'a AtomicBool);
+
+impl Drop for StepRunning<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Whether this platform's upscaler ships with this launcher, and how many pictures the last step
+/// left made: the interface offers the step after an install, an update or a new pack.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LevelImagesState {
+    available: bool,
+    running: bool,
+    made: usize,
+}
+
 #[tauri::command]
-async fn shader_storage_bytes(app: tauri::AppHandle) -> Result<u64, String> {
-    let folder = cache_dir(&app)?.join("shaders").join("shareable");
-    let Ok(entries) = std::fs::read_dir(&folder) else {
-        return Ok(0);
-    };
-    Ok(entries
-        .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "xpso"))
-        .filter_map(|entry| entry.metadata().ok())
-        .map(|metadata| metadata.len())
-        .sum())
+async fn level_images_state(app: tauri::AppHandle, step: tauri::State<'_, LevelImageStep>) -> Result<LevelImagesState, String> {
+    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let saves = settings_paths(&app)?.saves_folder()?;
+    let manifest = level_images::read_manifest(&saves.join(level_images::GENERATED_FOLDER));
+    Ok(LevelImagesState {
+        available: level_images::Engine::for_platform(&resources).is_present(),
+        running: step.running.load(Ordering::SeqCst),
+        made: manifest.textures.len(),
+    })
+}
+
+/// The installation step that upscales the game's level images (see level_images.rs). It reports
+/// each picture as `level-images-progress` and returns how it ended; a cancelled step keeps what it
+/// made and the next one goes on from there.
+#[tauri::command]
+async fn upscale_level_images(
+    app: tauri::AppHandle,
+    process: tauri::State<'_, GameProcess>,
+    step: tauri::State<'_, LevelImageStep>,
+) -> Result<level_images::Outcome, String> {
+    if process.is_running() {
+        return Err("the game is running".into());
+    }
+    // The step runs the installed runtime: never one that is being built, nor one older than the
+    // launcher's kit, which may not know the export option and would start the game instead.
+    let status = runtime_status(&app)?;
+    if let Some(reason) = level_images_refusal(BUILDING.load(Ordering::SeqCst), &status) {
+        log::info!("level images: not started, {reason}");
+        return Err(reason.into());
+    }
+    if step.running.swap(true, Ordering::SeqCst) {
+        return Err("the level images are already being upscaled".into());
+    }
+    let _running = StepRunning(&step.running);
+    step.cancel.store(false, Ordering::SeqCst);
+    let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let paths = settings_paths(&app)?;
+    let game = paths.load()?.game_folder.map(std::path::PathBuf::from).ok_or("no game folder is chosen")?;
+    let saves = paths.saves_folder()?;
+    let runtime = runtime_dir(&app)?;
+    let scratch = cache_dir(&app)?.join("level-images");
+    let folders = level_images::StepFolders { runtime_dir: &runtime, game: &game, saves: &saves, scratch: &scratch };
+    let engine = level_images::Engine::for_platform(&resources);
+    let outcome = level_images::run_step(&folders, &engine, &step.cancel, |progress| {
+        let _ = app.emit(LEVEL_IMAGES_PROGRESS_EVENT, progress);
+    })?;
+    log::info!(
+        "level images: {} of {} ready, {} made, {} failed{} in {:.1} s",
+        outcome.done,
+        outcome.total,
+        outcome.made,
+        outcome.failed,
+        if outcome.cancelled { ", cancelled" } else { "" },
+        outcome.seconds
+    );
+    Ok(outcome)
+}
+
+/// Why the level images' upscale must not run the installed runtime now, or `None` when it may.
+/// `building` is whether a runtime build runs ([`BUILDING`]); `status` is the runtime as
+/// `runtime_status` reports it. The step needs a runtime that is installed and current: from the
+/// kit, one built from this launcher's kit for the game in the saved folder; from a project build,
+/// the newest one. An older runtime may not know `--export_level_images` and start the game.
+fn level_images_refusal(building: bool, status: &RuntimeStatus) -> Option<&'static str> {
+    if building {
+        Some("a runtime build is under way: the level images wait for it")
+    } else if !status.installed {
+        Some("the runtime is not installed")
+    } else if status.update_available {
+        Some("the installed runtime is older than the launcher's: it has to be built again first")
+    } else {
+        None
+    }
+}
+
+/// Stops the level images' upscale after the picture in progress (which is dropped).
+#[tauri::command]
+fn cancel_level_images(step: tauri::State<'_, LevelImageStep>) {
+    step.cancel.store(true, Ordering::SeqCst);
 }
 
 /// Starts the runtime as the game, with `extra` arguments.
 fn start_runtime(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -> Result<(), LaunchError> {
+    // The level images' upscale is an installation step: the game waits for it.
+    if app.state::<LevelImageStep>().running.load(Ordering::SeqCst) {
+        return Err(LaunchError::StartFailed("the level images are still being upscaled".into()));
+    }
     let runtime = runtime_dir(&app).map_err(LaunchError::StartFailed)?;
     let cache = cache_dir(&app).map_err(LaunchError::StartFailed)?;
     let paths = settings_paths(&app).map_err(LaunchError::StartFailed)?;
@@ -1253,25 +1482,26 @@ async fn install_update(app: tauri::AppHandle, process: tauri::State<'_, GamePro
     updater::install(app).await
 }
 
-/// The update under way, for the update window, and for the main one to know it has to prepare
-/// the game before showing itself (see `updater.rs`). `None` when there is none.
+/// The update under way, for the update window (see `updater.rs`). `None` when there is none.
 #[tauri::command]
 fn update_state(state: tauri::State<'_, updater::UpdateState>) -> Option<updater::PendingUpdate> {
     state.get()
 }
 
-/// Ends an update once the game is ready: the update window closes and the launcher shows itself.
-/// Returns the update that ended, if any.
+/// What the start's update check came to (`updater::StartCheckOutcome`), once it has; the main
+/// window also hears it as `update-start-check`.
 #[tauri::command]
-fn finish_update(app: tauri::AppHandle) -> Option<updater::PendingUpdate> {
-    updater::finish(&app)
+fn start_check_outcome(state: tauri::State<'_, updater::StartCheck>) -> Option<updater::StartCheckOutcome> {
+    state.get()
 }
 
-/// Ends the start's update check (updater::end_check): the launcher shows. Whether it was on.
+/// The update that ended in this launcher after its restart (`updater::UpdateDone`), once it has;
+/// the main window also hears it as `update-done`.
 #[tauri::command]
-fn end_update_check(app: tauri::AppHandle) -> bool {
-    updater::end_check(&app)
+fn update_done(state: tauri::State<'_, updater::UpdateDoneState>) -> Option<updater::UpdateDone> {
+    state.get()
 }
+
 
 /// Builds and runs the Tauri application. Blocks until the last window closes.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1285,12 +1515,18 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .manage(GameProcess::default())
+        .manage(LevelImageStep::default())
         .manage(Alboria::default())
         .manage(AlboriaEvents::default())
         .manage(LastDiagnostic::default())
         .manage(updater::UpdateState::default())
         .manage(updater::FoundUpdate::default())
+        .manage(updater::StartCheck::default())
+        .manage(updater::UpdateDoneState::default())
         .invoke_handler(tauri::generate_handler![
+            level_images_state,
+            upscale_level_images,
+            cancel_level_images,
             pick_game_folder,
             pick_game_image,
             check_game_folder,
@@ -1306,15 +1542,13 @@ pub fn run() {
             get_runtime_status,
             install_runtime,
             launch_game,
-            prepare_shaders,
-            shader_storage_bytes,
             pick_saves_folder,
             change_saves_folder,
             check_for_update,
             install_update,
             update_state,
-            finish_update,
-            end_update_check,
+            start_check_outcome,
+            update_done,
             get_save_status,
             repair_saves,
             reset_saves,
@@ -1355,9 +1589,29 @@ pub fn run() {
             alboria_server,
             alboria_server_set,
             dev_game_sound,
-            dev_game_sound_set
+            dev_game_sound_set,
+            dev_runtime_version,
+            dev_install_version
         ])
         .setup(|app| {
+            // The launcher's log: the terminal in debug builds, a file in the system's log folder in
+            // release builds (macOS ~/Library/Logs/<identifier>/), kept small, with the interface's
+            // own messages forwarded to it (platform.js). First, so the update's start is in it.
+            let log_target = if cfg!(debug_assertions) {
+                tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout)
+            } else {
+                tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir { file_name: Some("launcher".into()) })
+            };
+            app.handle().plugin(
+                tauri_plugin_log::Builder::new()
+                    .clear_targets()
+                    .target(log_target)
+                    .level(log::LevelFilter::Info)
+                    .max_file_size(2_000_000)
+                    .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(3))
+                    .build(),
+            )?;
+            log::info!("Azura launcher {} starting.", app.package_info().version);
             // The development launcher talks to the Alboria server it chose (Local by default).
             if cfg!(feature = "dev") {
                 let saved = dev_server_file(app.handle()).ok().and_then(|file| std::fs::read_to_string(file).ok());
@@ -1373,14 +1627,6 @@ pub fn run() {
             updater::resume(app.handle());
             // Otherwise the launcher first looks for a newer version, as Steam or Discord do.
             updater::open_check(app.handle());
-            // Debug builds log to the terminal that started them; release builds stay quiet.
-            if cfg!(debug_assertions) {
-                app.handle().plugin(
-                    tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
-                        .build(),
-                )?;
-            }
             Ok(())
         })
         .run(context)
@@ -1460,5 +1706,152 @@ mod notice_link_tests {
         assert!(!notice_link_allowed("javascript:alert(1)"));
         assert!(!notice_link_allowed("file:///etc/passwd"));
         assert!(!notice_link_allowed("https://"));
+    }
+}
+
+#[cfg(test)]
+mod level_images_refusal_tests {
+    use super::{apply_kit_update_kind, builder, level_images_refusal, RuntimeStatus};
+
+    /// A runtime built from the kit, as `runtime_status` reports it, before its update kind is set.
+    fn kit_status(installed: bool) -> RuntimeStatus {
+        RuntimeStatus {
+            installed,
+            build_found: true,
+            update_available: false,
+            path: String::new(),
+            source: "kit",
+            update_kind: None,
+        }
+    }
+
+    #[test]
+    fn a_current_runtime_runs_the_step() {
+        let mut status = kit_status(true);
+        apply_kit_update_kind(&mut status, builder::UpdateKind::None);
+        assert_eq!(level_images_refusal(false, &status), None);
+    }
+
+    #[test]
+    fn a_runtime_build_under_way_holds_the_step() {
+        // Even over a runtime that reads as current: the build replaces it.
+        let reason = level_images_refusal(true, &kit_status(true)).unwrap();
+        assert!(reason.contains("build is under way"), "{reason}");
+    }
+
+    #[test]
+    fn a_runtime_older_than_the_kit_holds_the_step() {
+        // After a launcher update, until the Game step has built or relinked it.
+        for kind in [builder::UpdateKind::Build, builder::UpdateKind::Link] {
+            let mut status = kit_status(true);
+            apply_kit_update_kind(&mut status, kind);
+            let reason = level_images_refusal(false, &status).unwrap();
+            assert!(reason.contains("older than the launcher's"), "{kind:?}: {reason}");
+        }
+    }
+
+    #[test]
+    fn a_missing_runtime_holds_the_step() {
+        let reason = level_images_refusal(false, &kit_status(false)).unwrap();
+        assert!(reason.contains("not installed"), "{reason}");
+    }
+
+    #[test]
+    fn a_newer_project_build_holds_the_step() {
+        let status = RuntimeStatus { source: "build", update_available: true, ..kit_status(true) };
+        assert!(level_images_refusal(false, &status).is_some());
+    }
+}
+
+#[cfg(test)]
+mod update_preparation_tests {
+    use super::{apply_kit_update_kind, builder, preparation_after_update, RuntimeStatus};
+
+    /// A runtime built from the kit, installed, as `runtime_status` reports it before the kit is read.
+    fn kit_status(installed: bool) -> RuntimeStatus {
+        RuntimeStatus {
+            installed,
+            build_found: true,
+            update_available: false,
+            path: String::new(),
+            source: "kit",
+            update_kind: None,
+        }
+    }
+
+    fn keys(build: &str, link: &str) -> builder::KitKeys {
+        builder::KitKeys { build: build.into(), link: link.into() }
+    }
+
+    /// The record of a runtime built from a kit with `built` keys, for game "xex" with compiler "cc".
+    fn built_with(built: builder::KitKeys) -> builder::BuildState {
+        builder::BuildState {
+            kit_revision: "old".into(),
+            keys: Some(built),
+            xex_sha256: "xex".into(),
+            compiler: "cc".into(),
+            objects: vec!["obj/a.o".into()],
+        }
+    }
+
+    /// The status after a launcher update brought the kit `new`, over a runtime built as `state`.
+    fn after_update(state: Option<&builder::BuildState>, new: &builder::KitKeys) -> RuntimeStatus {
+        let installed = state.is_some();
+        let mut status = kit_status(installed);
+        apply_kit_update_kind(&mut status, builder::update_kind(state, new, "xex", "cc", installed, installed));
+        status
+    }
+
+    #[test]
+    fn a_new_kit_whose_generated_code_changed_rebuilds_the_runtime() {
+        let state = built_with(keys("b1", "l1"));
+        let status = after_update(Some(&state), &keys("b2", "l2"));
+        assert_eq!(preparation_after_update(&status, || true), Some("build"));
+    }
+
+    #[test]
+    fn a_new_kit_that_only_changed_the_link_relinks_the_runtime() {
+        let state = built_with(keys("b1", "l1"));
+        let status = after_update(Some(&state), &keys("b1", "l2"));
+        assert_eq!(preparation_after_update(&status, || true), Some("link"));
+    }
+
+    #[test]
+    fn a_runtime_never_built_is_built_after_the_update() {
+        let status = after_update(None, &keys("b1", "l1"));
+        assert_eq!(preparation_after_update(&status, || true), Some("build"));
+    }
+
+    #[test]
+    fn a_runtime_already_built_from_the_new_kit_is_left_alone() {
+        let state = built_with(keys("b1", "l1"));
+        let status = after_update(Some(&state), &keys("b1", "l1"));
+        let mut asked = false;
+        assert_eq!(preparation_after_update(&status, || { asked = true; true }), None);
+        // The game folder is only checked when there is something to build.
+        assert!(!asked);
+    }
+
+    #[test]
+    fn a_stale_runtime_without_a_known_game_waits_for_play() {
+        let state = built_with(keys("b1", "l1"));
+        let status = after_update(Some(&state), &keys("b2", "l2"));
+        assert_eq!(preparation_after_update(&status, || false), None);
+    }
+
+    #[test]
+    fn a_runtime_not_built_from_the_kit_is_left_alone() {
+        for source in ["build", "none"] {
+            let status = RuntimeStatus { source, update_available: true, ..kit_status(false) };
+            assert_eq!(preparation_after_update(&status, || true), None, "source {source}");
+        }
+    }
+
+    #[test]
+    fn a_missing_runtime_without_a_kind_is_a_first_build() {
+        let status = kit_status(false);
+        assert_eq!(preparation_after_update(&status, || true), Some("first build"));
+        let status = RuntimeStatus { update_available: true, ..kit_status(true) };
+        assert_eq!(preparation_after_update(&status, || true), Some("update"));
     }
 }

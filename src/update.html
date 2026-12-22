@@ -26,9 +26,10 @@
       </div>
     </section>
     <footer class="update-low">
-      <div class="update-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-labelledby="update-step-now">
-        <i id="update-fill"></i>
-      </div>
+      <!-- The start's check: one busy bar. An update: one piece of bar per step, the names under
+           them, and "Step 3 of 5 · Installing…" below. -->
+      <div class="update-bar" id="update-busy" aria-hidden="true"><i></i></div>
+      <div class="update-pieces" id="update-pieces" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-labelledby="update-step-now"></div>
       <ol class="update-steps" id="update-steps"></ol>
       <p class="update-now" id="update-step-now" aria-live="polite"></p>
     </footer>

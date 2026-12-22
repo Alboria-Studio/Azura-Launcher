@@ -29,6 +29,10 @@
     "installSub": "Configura i file di gioco",
     "running": "In gioco",
     "runtimeWillInstall": "Installa prima il runtime",
+    "levelImages": "PREPARAZIONE",
+    "levelImagesSub": "Ingrandimento delle immagini dei livelli · {done} / {total}",
+    "levelImagesStarting": "Ingrandimento delle immagini dei livelli",
+    "levelImagesCancel": "Salta per ora",
     "building": "INSTALLAZIONE",
     "buildingSub": "Il gioco viene costruito per questo computer",
     "installRuntime": "INSTALLA",
@@ -348,19 +352,6 @@
     "cancel": "Annulla",
     "page": "Pagina"
   },
-  "shaders": {
-    "title": "Prepara gli shader",
-    "help": "Compila gli shader delle tue sessioni precedenti prima di giocare, così il gioco non deve farlo mentre giochi. Richiede un momento e il gioco deve essere chiuso.",
-    "prepare": "Prepara ora",
-    "starting": "Avvio…",
-    "progress": "{done} di {total} pipeline pronte",
-    "done": "{total} pipeline pronte. Il gioco parte con esse già pronte.",
-    "empty": "Nessuno shader salvato ancora: vengono conservati mentre giochi, quindi gioca un po' e torna qui.",
-    "failed": "Non è stato possibile preparare gli shader. Apri il registro del gioco per i dettagli.",
-    "prepareAgain": "Prepara di nuovo",
-    "prepared": "{total} pipeline preparate il {date}.",
-    "newSince": "Il gioco ha salvato nuovi shader dall'ultima volta ({date}): preparali di nuovo."
-  },
   "welcome": {
     "eyebrow": "Ti diamo il benvenuto in Azura",
     "lede": "Per giocare via internet con i tuoi amici ti serve un account Alboria, il nostro ecosistema online. È gratuito e senza password: accedi con un codice che ricevi via email.",
@@ -619,6 +610,17 @@
     "soundHelp": "Muto per impostazione predefinita: il gioco parte senza audio. Torna muto ogni volta che si apre Azura (DEV).",
     "close": "Chiudi"
   },
+  "devVersion": {
+    "title": "Build del gioco",
+    "help": "Solo Azura (DEV): installa l'ultima versione di test o pubblicata, compilata qui dal suo commit di Azura con gli strumenti di sviluppo, oppure torna alla build del tuo checkout. La prima compilazione di ogni canale richiede parecchio tempo; le successive ricompilano solo ciò che è cambiato.",
+    "latestTest": "Ultima di test",
+    "latestRelease": "Ultima pubblicata",
+    "checkout": "Il mio checkout",
+    "nowVersion": "Installata: {version} ({revision}), con gli strumenti di sviluppo",
+    "nowCheckout": "Installata: la build del tuo checkout",
+    "building": "Compilazione: {step}",
+    "failed": "La compilazione non è riuscita: {error}"
+  },
   "world": {
     "arrival": "Il Belvedere dell'Arrivo",
     "plaza": "La Piazza dell'Anello",
@@ -665,6 +667,7 @@
       "restart": "Riavvio",
       "game": "Gioco"
     },
+    "stepOf": "Passo {step} di {total}",
     "doing": {
       "check": "Cerco una versione più recente…",
       "download": "Download in corso…",
