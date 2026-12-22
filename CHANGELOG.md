@@ -10,7 +10,7 @@ indented lines.
 
 - Loading the last checkpoint no longer leaves the loading screen covering the game for minutes.
 - Windows and Linux: the first time you visit an area, the game no longer freezes for long while it
-  prepares shaders. Some objects or shadows may appear a moment late instead.
+  prepares shaders. Some objects may be missing or look black for a few seconds instead.
 - Quality mode: no more straight edge in the sky above the garden wall in the prologue.
 - Lamp highlights now fade in and out as you move, and shading no longer darkens for single frames.
 
