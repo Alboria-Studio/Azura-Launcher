@@ -6,6 +6,14 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.8.1
+
+- Loading the last checkpoint no longer leaves the loading screen covering the game for minutes.
+- Windows and Linux: the first time you visit an area, the game no longer freezes for long while it
+  prepares shaders. Some objects or shadows may appear a moment late instead.
+- Quality mode: no more straight edge in the sky above the garden wall in the prologue.
+- Lamp highlights now fade in and out as you move, and shading no longer darkens for single frames.
+
 ## 0.8.0
 
 <!-- Comments in this section never reach the notes: the launcher and scripts/release-common.sh
