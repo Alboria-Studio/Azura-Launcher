@@ -97,6 +97,19 @@ should first move the saves elsewhere from the Saves page, or untick
 `~/Library/Application Support/com.gears3azura.launcher` in its list. Dragging the app to the Trash
 leaves them in place.
 
+## Backups of the saves
+
+The backups live in `save-backups` in the app data folder, one folder each: `backup.json` (when, why,
+the launcher's version, and the size and SHA-256 of every file) and `files`, a copy of every file of
+the save (`save_backups.rs`). The list of a save's files is in `save_files.rs`. `identity.toml`, a
+private key, is never one of them, nor are the add-ons and the cache. Backups of launchers up to
+0.8.1 stay in their own folder, are still listed and restored, and are never removed.
+
+One is made before every repair, reset, restore and move of the saves folder, which do not go on
+without it. A restore or a reset puts the new files in place beside the save's and changes them in one
+go: `azura-save/swap/swap.json` records it, and one cut in the middle is finished or undone before
+anything uses the save again. All of it refuses while the game runs.
+
 ## Runtime
 
 The runtime is the game recompiled for this computer. Players build it with the launcher from

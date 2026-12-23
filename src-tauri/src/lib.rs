@@ -20,6 +20,8 @@ mod release_notes;
 #[cfg(test)]
 mod test_support;
 mod runtime;
+mod save_backups;
+mod save_files;
 mod saves;
 mod settings;
 mod system;
@@ -36,7 +38,8 @@ use alboria::{Alboria, AlboriaError, CodeSent, Identity, Session};
 use game_folder::FolderCheck;
 use install::RuntimeStatus;
 use runtime::{GameProcess, LaunchError, LaunchFolders};
-use saves::{BackupInfo, SaveStatus, SavesError};
+use save_backups::BackupInfo;
+use saves::{SaveStatus, SavesError};
 use settings::{Settings, SettingsPaths};
 use system::SystemInfo;
 use toolchain::CompilerStatus;
@@ -879,6 +882,10 @@ fn start_runtime(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -
     paths.migrate_render_resolution().map_err(LaunchError::StartFailed)?;
     let game = paths.load().map_err(LaunchError::StartFailed)?.game_folder.map(std::path::PathBuf::from);
     let saves = paths.saves_folder().map_err(LaunchError::SavesUnavailable)?;
+    // Until the game runs, nothing in the launcher changes the saves; and it never starts on a save
+    // that was left half replaced.
+    let _held = saves::hold();
+    save_files::recover(&saves).map_err(|e| LaunchError::SavesUnavailable(e.to_string()))?;
     saves::prepare(&saves, &cache).map_err(|e| LaunchError::SavesUnavailable(format!("{e:?}")))?;
     let folders = LaunchFolders { runtime: &runtime, game: game.as_deref(), saves: &saves, cache: &cache };
     // The chosen graphics card, checked against the cards present (on Linux; macOS has one).
@@ -946,42 +953,73 @@ async fn list_gpus(app: tauri::AppHandle) -> Result<gpus::GpuList, String> {
     gpus::list(&runtime_dir(&app)?)
 }
 
-/// Returns the current state of saved games.
-#[tauri::command]
-async fn get_save_status(app: tauri::AppHandle) -> Result<SaveStatus, String> {
-    let paths = settings_paths(&app)?;
-    let saves = paths.saves_folder()?;
-    Ok(saves::inspect_saves(&app, &saves))
+/// The launcher's backups of the saves.
+fn save_backups(app: &tauri::AppHandle) -> Result<save_backups::Store, SavesError> {
+    let app_data = app.path().app_data_dir().map_err(|e| SavesError::Io(e.to_string()))?;
+    Ok(save_backups::Store::new(&app_data))
 }
 
-/// The saves folder, with a failure to find it as a saves error for the interface.
-fn saves_folder(app: &tauri::AppHandle) -> Result<std::path::PathBuf, SavesError> {
-    settings_paths(app).and_then(|paths| paths.saves_folder()).map_err(SavesError::Io)
+/// Whether the game runs, started by this launcher or by an earlier run of it.
+fn game_running(app: &tauri::AppHandle, process: &GameProcess) -> bool {
+    process.is_running() || runtime_dir(app).is_ok_and(|dir| saves::runtime_running(&runtime::executable_path(&dir)))
+}
+
+/// Returns the current state of saved games.
+#[tauri::command]
+async fn get_save_status(app: tauri::AppHandle, process: tauri::State<'_, GameProcess>) -> Result<SaveStatus, String> {
+    let saves = settings_paths(&app)?.saves_folder()?;
+    let backups = save_backups(&app).map_err(|e| format!("{e:?}"))?;
+    let _held = saves::hold();
+    // A replacement that was cut ends here, before its save is shown.
+    if !game_running(&app, &process) {
+        save_files::recover(&saves).map_err(|e| e.to_string())?;
+    }
+    Ok(saves::inspect_saves(&backups, &saves))
+}
+
+/// Runs `work` on the player's save and the launcher's backups, with the game closed.
+fn with_saves<T>(
+    app: &tauri::AppHandle,
+    process: &GameProcess,
+    work: impl FnOnce(&save_backups::Store, &Path) -> Result<T, SavesError>,
+) -> Result<T, SavesError> {
+    let saves = settings_paths(app).and_then(|paths| paths.saves_folder()).map_err(SavesError::Io)?;
+    let backups = save_backups(app)?;
+    saves::with_game_closed(&saves, || game_running(app, process), || work(&backups, &saves))
 }
 
 /// Removes orphaned checkpoint headers, after backing up the saves; returns how many it removed.
-/// Errors are `{"kind": "...", "detail": "..."}` (`SavesError`), worded by the interface.
+/// Errors are `{"kind": "...", "detail": "..."}` (`SavesError`), worded by the interface. Like the
+/// three commands below, it is refused with `gameRunning` while the game runs.
 #[tauri::command]
-async fn repair_saves(app: tauri::AppHandle) -> Result<usize, SavesError> {
-    saves::repair_saves_internal(&app, &saves_folder(&app)?)
+async fn repair_saves(app: tauri::AppHandle, process: tauri::State<'_, GameProcess>) -> Result<usize, SavesError> {
+    with_saves(&app, &process, saves::repair_saves)
 }
 
-/// Resets saved games so the player can start a clean campaign, backing up first.
+/// Erases the player's save, backing it up first.
 #[tauri::command]
-async fn reset_saves(app: tauri::AppHandle) -> Result<(), SavesError> {
-    saves::reset_saves_internal(&app, &saves_folder(&app)?)
+async fn reset_saves(app: tauri::AppHandle, process: tauri::State<'_, GameProcess>) -> Result<(), SavesError> {
+    with_saves(&app, &process, |backups, save| backups.reset(save))
 }
 
-/// Creates a backup of the current saves (keeping the newest `saves::MAX_BACKUPS`).
+/// Creates a backup of the current save, at the player's request (keeping the newest
+/// `save_backups::MAX_BACKUPS`); `None` when there is nothing to copy.
 #[tauri::command]
-async fn create_save_backup(app: tauri::AppHandle) -> Result<BackupInfo, SavesError> {
-    saves::create_backup_internal(&app, &saves_folder(&app)?)
+async fn create_save_backup(
+    app: tauri::AppHandle,
+    process: tauri::State<'_, GameProcess>,
+) -> Result<Option<BackupInfo>, SavesError> {
+    with_saves(&app, &process, |backups, save| backups.create(save, save_backups::BackupKind::Manual))
 }
 
-/// Restores a chosen backup.
+/// Restores a chosen backup, backing up what it replaces first.
 #[tauri::command]
-async fn restore_save_backup(app: tauri::AppHandle, backup_id: String) -> Result<(), SavesError> {
-    saves::restore_backup_internal(&app, &saves_folder(&app)?, &backup_id)
+async fn restore_save_backup(
+    app: tauri::AppHandle,
+    process: tauri::State<'_, GameProcess>,
+    backup_id: String,
+) -> Result<(), SavesError> {
+    with_saves(&app, &process, |backups, save| backups.restore(save, &backup_id))
 }
 
 /// Opens the save games folder in the system file manager.
@@ -1025,19 +1063,19 @@ async fn change_saves_folder(
     folder: String,
     replace: bool,
 ) -> Result<String, SavesError> {
-    if process.is_running() {
-        return Err(SavesError::Io("the game is running".into()));
-    }
     let paths = settings_paths(&app).map_err(SavesError::Io)?;
     let current = paths.saves_folder().map_err(SavesError::Io)?;
+    let backups = save_backups(&app)?;
     let target = std::path::PathBuf::from(&folder);
-    // Saves still in the runtime's old folder count as the current ones.
-    let source = if saves::has_saves(&current) { current } else { saves::legacy_folder() };
-    // Backups first (the saves that leave, and those a replace overwrites): no backup, no move.
-    saves::backup_before_move(&app, &source, &target, replace)?;
-    saves::move_saves(&source, &target, replace)?;
-    std::fs::create_dir_all(&target).map_err(|e| SavesError::Io(e.to_string()))?;
-    paths.set_saves_folder(&target).map_err(SavesError::Io)?;
+    saves::with_game_closed(&current, || game_running(&app, &process), || {
+        // Saves still in the runtime's old folder count as the current ones.
+        let source = if saves::has_saves(&current) { current.clone() } else { saves::legacy_folder() };
+        // Backups first (the saves that leave, and those a replace overwrites): no backup, no move.
+        saves::backups_before_move(&backups, &source, &target, replace)?;
+        saves::move_saves(&source, &target, replace)?;
+        std::fs::create_dir_all(&target).map_err(|e| SavesError::Io(e.to_string()))?;
+        paths.set_saves_folder(&target).map_err(SavesError::Io)
+    })?;
     Ok(folder)
 }
 

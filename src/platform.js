@@ -379,12 +379,15 @@ export const getSaveStatus = async () => {
  */
 export const repairSaves = async () => (isNativeApp ? tauri.core.invoke("repair_saves") : 0);
 
-/** Backs the saves up and clears them for a new campaign. Rejects with { kind, detail }. */
+/**
+ * Backs the saves up and erases them. Rejects with { kind, detail }; like the calls below, with kind
+ * "gameRunning" while the game runs, and "backupFailed", with nothing changed, when no copy could be made.
+ */
 export const resetSaves = async () => {
   if (isNativeApp) return tauri.core.invoke("reset_saves");
 };
 
-/** Backs the current saves up and resolves to the new backup. Rejects with { kind, detail }. */
+/** Backs the current saves up; resolves to the new backup, or null when there is nothing to copy. */
 export const createSaveBackup = async () => {
   if (isNativeApp) return tauri.core.invoke("create_save_backup");
   return { id: "backup_preview_manual", createdMs: Date.now(), kind: "manual", sizeBytes: 2_621_440 };

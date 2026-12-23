@@ -19,7 +19,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+
+use crate::save_backups::{BackupInfo, BackupKind, Store};
+use crate::save_files;
 
 /// Folder for saves when the player has not chosen one on Linux and Windows, relative to the home
 /// folder; on macOS, the folder `move_out_of_documents` moves saves out of. The development
@@ -39,9 +41,6 @@ const APP_DATA_SAVES: &str = "Saves";
 /// Where the runtime kept its data before the launcher chose the folder, relative to home.
 const LEGACY_USER_DATA: &str = ".local/share/azura";
 
-/// Folder of the launcher's data folder that keeps the save backups.
-const BACKUPS_ENTRY: &str = "backups";
-
 /// Entry of the runtime's user data folder that is a cache, not a save.
 const CACHE_ENTRY: &str = "cache";
 
@@ -55,6 +54,12 @@ pub enum SavesError {
     NestedFolders,
     /// The backup asked for does not exist.
     BackupMissing(String),
+    /// The backup asked for is not whole, so nothing was restored.
+    BackupDamaged(String),
+    /// The saves could not be copied, so nothing was changed.
+    BackupFailed(String),
+    /// The game is running, and its saves must not change under it.
+    GameRunning(String),
     /// A file operation failed.
     Io(String),
 }
@@ -205,19 +210,15 @@ pub fn move_saves(from: &Path, to: &Path, replace: bool) -> Result<usize, SavesE
 /// `from` always, and those already in `to` when `replace` lets the move overwrite them. A move
 /// that would do nothing or that `move_saves` refuses (same or nested folders, nothing to move, a
 /// destination with saves and no `replace`) makes no backup. A backup that fails stops the move.
-pub fn backup_before_move(app: &AppHandle, from: &Path, to: &Path, replace: bool) -> Result<Vec<BackupInfo>, SavesError> {
-    backups_before_move(&backups_dir(app)?, from, to, replace)
-}
-
-fn backups_before_move(backups: &Path, from: &Path, to: &Path, replace: bool) -> Result<Vec<BackupInfo>, SavesError> {
+pub fn backups_before_move(backups: &Store, from: &Path, to: &Path, replace: bool) -> Result<Vec<BackupInfo>, SavesError> {
     let (from_c, to_c) = (canonical(from), canonical(to));
     let refused = from_c == to_c || to_c.starts_with(&from_c) || from_c.starts_with(&to_c);
     if refused || !has_saves(from) || (has_saves(to) && !replace) {
         return Ok(Vec::new());
     }
-    let mut made = vec![create_backup(backups, &find_gears3_content_dir(from), BackupKind::BeforeMove)?];
+    let mut made = backups.create(from, BackupKind::BeforeMove)?.into_iter().collect::<Vec<_>>();
     if has_saves(to) {
-        made.push(create_backup(backups, &find_gears3_content_dir(to), BackupKind::BeforeReplace)?);
+        made.extend(backups.create(to, BackupKind::BeforeReplace)?);
     }
     Ok(made)
 }
@@ -276,7 +277,7 @@ pub fn move_out_of_documents(
     settings: &crate::settings::SettingsPaths,
     documents: &Path,
     default: &Path,
-    backups: &Path,
+    backups: &Store,
     game_running: impl FnOnce() -> bool,
 ) -> DocumentsMove {
     match settings.documents_move_done() {
@@ -324,7 +325,7 @@ pub fn move_out_of_documents_at_start(identifier: &str) {
         &settings,
         &documents_folder(),
         &settings.default_saves_folder(),
-        &app_data.join(BACKUPS_ENTRY),
+        &Store::new(&app_data),
         || runtime_running(&executable),
     );
     match outcome {
@@ -381,66 +382,61 @@ fn remove_empty_folder(folder: &Path) {
     }
 }
 
+/// Whether a game from the runtime at `executable` is running that this launcher did not start, such
+/// as one an earlier run of it did. The runtime's short runs for this launcher (reading the
+/// achievements) are not a game, and the games it starts are in its own process list.
+#[cfg(unix)]
+pub fn runtime_running(executable: &Path) -> bool {
+    use std::process::Command;
+    // `pgrep -f` matches the full command line, which starts with the executable's path.
+    let Ok(found) = Command::new("pgrep").arg("-f").arg(executable).output() else {
+        return false;
+    };
+    let ours = std::process::id().to_string();
+    String::from_utf8_lossy(&found.stdout).split_whitespace().any(|pid| {
+        // A process that ended meanwhile has no parent to show, and does not count either.
+        match Command::new("ps").args(["-o", "ppid=", "-p", pid]).output() {
+            Ok(parent) => {
+                let parent = String::from_utf8_lossy(&parent.stdout).trim().to_owned();
+                !parent.is_empty() && parent != ours
+            }
+            Err(_) => true,
+        }
+    })
+}
+
 /// Whether a game from the runtime at `executable` is running, including one started by an earlier
 /// run of the launcher (the launcher's own process list starts empty).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(windows)]
 pub fn runtime_running(executable: &Path) -> bool {
-    // `pgrep -f` matches the full command line, which starts with the executable's path.
-    std::process::Command::new("pgrep")
-        .arg("-f")
-        .arg(executable)
-        .stdout(std::process::Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
+    /// Windows does not let the file of a running program be opened to write.
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    fs::OpenOptions::new().write(true).open(executable).is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
 }
 
-/// Backups kept: making one removes the oldest beyond this many.
-pub const MAX_BACKUPS: usize = 10;
+/// Held while the launcher changes the saves and while it starts a game, so that neither happens in
+/// the middle of the other.
+static IN_USE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Why a backup was made: by the player, or by the launcher before it changed the saves. Its tag
-/// ends the backup's folder name (`backup_<seconds>_<tag>`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum BackupKind {
-    Manual,
-    BeforeRepair,
-    BeforeReset,
-    /// The saves being moved to another folder, made before they leave.
-    BeforeMove,
-    /// The saves already in the folder a move replaces, made before they are overwritten.
-    BeforeReplace,
+/// Waits until nothing else in the launcher uses the saves, and keeps it so until it is dropped.
+pub fn hold() -> std::sync::MutexGuard<'static, ()> {
+    // Nothing is left half done in memory by an operation that panicked: the files say how it was.
+    IN_USE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-impl BackupKind {
-    fn tag(self) -> &'static str {
-        match self {
-            BackupKind::Manual => "manual",
-            BackupKind::BeforeRepair => "auto_before_repair",
-            BackupKind::BeforeReset => "auto_before_reset",
-            BackupKind::BeforeMove => "auto_before_move",
-            BackupKind::BeforeReplace => "auto_before_replace",
-        }
+/// Runs `work` on `save` with the game closed (`game_running` says whether it is), once any
+/// replacement of it that was cut is over. Refused with `GameRunning` otherwise.
+pub fn with_game_closed<T>(
+    save: &Path,
+    game_running: impl FnOnce() -> bool,
+    work: impl FnOnce() -> Result<T, SavesError>,
+) -> Result<T, SavesError> {
+    let _held = hold();
+    if game_running() {
+        return Err(SavesError::GameRunning("the game is running".into()));
     }
-
-    fn from_tag(tag: &str) -> Option<Self> {
-        [BackupKind::Manual, BackupKind::BeforeRepair, BackupKind::BeforeReset, BackupKind::BeforeMove, BackupKind::BeforeReplace]
-            .into_iter()
-            .find(|kind| kind.tag() == tag)
-    }
-}
-
-/// A save backup, sent to the interface as JSON; the interface words and formats it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BackupInfo {
-    /// Its folder name, which restoring it takes.
-    pub id: String,
-    /// When it was made, in milliseconds since 1970 (UTC), from its folder name.
-    pub created_ms: Option<u64>,
-    /// Why it was made; `None` for a folder name the launcher does not know.
-    pub kind: Option<BackupKind>,
-    pub size_bytes: u64,
+    save_files::recover(save)?;
+    work()
 }
 
 /// The state of the game's saves, sent to the interface as JSON; the interface words it.
@@ -458,40 +454,9 @@ pub struct SaveStatus {
     pub backups: Vec<BackupInfo>,
 }
 
-/// Resolves where Gears of War 3 content packages and headers are kept inside `saves_dir`.
-pub fn find_gears3_content_dir(saves_dir: &Path) -> PathBuf {
-    let p1 = saves_dir.join("B13EBABEBABEBABE").join("4D5308AB");
-    if p1.exists() {
-        return p1;
-    }
-    let p2 = saves_dir.join("4D5308AB");
-    if p2.exists() {
-        return p2;
-    }
-    p1
-}
-
-/// The launcher's backups folder, in its app data folder.
-fn backups_dir(app: &AppHandle) -> Result<PathBuf, SavesError> {
-    let dir = app.path().app_data_dir().map_err(|e| SavesError::Io(e.to_string()))?.join(BACKUPS_ENTRY);
-    fs::create_dir_all(&dir)?;
-    Ok(dir)
-}
-
-fn dir_size(path: &Path) -> u64 {
-    let mut total = 0;
-    if let Ok(entries) = fs::read_dir(path) {
-        for entry in entries.flatten() {
-            if let Ok(meta) = entry.metadata() {
-                if meta.is_dir() {
-                    total += dir_size(&entry.path());
-                } else {
-                    total += meta.len();
-                }
-            }
-        }
-    }
-    total
+/// Where the content packages and headers of the save in `save` are, whether they exist or not.
+fn content_dir(save: &Path) -> PathBuf {
+    save_files::within(save, save_files::CONTENT)
 }
 
 fn millis(time: std::time::SystemTime) -> Option<u64> {
@@ -551,8 +516,8 @@ fn scan_saves(content_dir: &Path) -> SavesScan {
 }
 
 /// Inspects the current state of saved games.
-pub fn inspect_saves(app: &AppHandle, saves_dir: &Path) -> SaveStatus {
-    let content_dir = find_gears3_content_dir(saves_dir);
+pub fn inspect_saves(backups: &Store, saves_dir: &Path) -> SaveStatus {
+    let content_dir = content_dir(saves_dir);
     let SavesScan { has_saves, checkpoint_count, is_corrupted, latest_time } = scan_saves(&content_dir);
 
     let status = if is_corrupted {
@@ -570,7 +535,7 @@ pub fn inspect_saves(app: &AppHandle, saves_dir: &Path) -> SaveStatus {
         status: status.to_string(),
         save_path: content_dir.to_string_lossy().to_string(),
         last_saved_ms: latest_time.and_then(millis),
-        backups: backups_dir(app).map(|dir| list_backups(&dir)).unwrap_or_default(),
+        backups: backups.list(),
     }
 }
 
@@ -601,13 +566,13 @@ fn orphaned_headers(headers_dir: &Path, packages_dir: &Path) -> Vec<(PathBuf, Pa
 
 /// Removes orphaned headers and their empty package folders, and returns how many. Only runs when
 /// the player asks for it, and backs the saves up first: nothing is deleted if the backup fails.
-pub fn repair_saves_internal(app: &AppHandle, saves_dir: &Path) -> Result<usize, SavesError> {
-    let content_dir = find_gears3_content_dir(saves_dir);
+pub fn repair_saves(backups: &Store, saves_dir: &Path) -> Result<usize, SavesError> {
+    let content_dir = content_dir(saves_dir);
     let headers_dir = content_dir.join("Headers").join("00000001");
     let packages_dir = content_dir.join("00000001");
     let orphans = orphaned_headers(&headers_dir, &packages_dir);
     if !orphans.is_empty() {
-        create_backup(&backups_dir(app)?, &content_dir, BackupKind::BeforeRepair)?;
+        backups.create(saves_dir, BackupKind::BeforeRepair)?;
     }
     let removed = orphans.len();
     for (header, pkg_dir) in orphans {
@@ -619,113 +584,9 @@ pub fn repair_saves_internal(app: &AppHandle, saves_dir: &Path) -> Result<usize,
     Ok(removed)
 }
 
-/// Performs a complete reset of save data, backing up first.
-pub fn reset_saves_internal(app: &AppHandle, saves_dir: &Path) -> Result<(), SavesError> {
-    let content_dir = find_gears3_content_dir(saves_dir);
-    // Nothing is deleted if the backup fails.
-    create_backup(&backups_dir(app)?, &content_dir, BackupKind::BeforeReset)?;
-
-    let headers_dir = content_dir.join("Headers");
-    let packages_dir = content_dir.join("00000001");
-    if headers_dir.exists() {
-        let _ = fs::remove_dir_all(&headers_dir);
-    }
-    if packages_dir.exists() {
-        let _ = fs::remove_dir_all(&packages_dir);
-    }
-    let _ = fs::create_dir_all(content_dir.join("Headers").join("00000001"));
-    let _ = fs::create_dir_all(content_dir.join("00000001"));
-    Ok(())
-}
-
-/// Backs the player's saves up, at their request.
-pub fn create_backup_internal(app: &AppHandle, saves_dir: &Path) -> Result<BackupInfo, SavesError> {
-    create_backup(&backups_dir(app)?, &find_gears3_content_dir(saves_dir), BackupKind::Manual)
-}
-
-/// Copies `content_dir` into a new backup in `backups`, then keeps only the MAX_BACKUPS newest.
-fn create_backup(backups: &Path, content_dir: &Path, kind: BackupKind) -> Result<BackupInfo, SavesError> {
-    let now = std::time::SystemTime::now();
-    let seconds = now.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let id = format!("backup_{}_{}", seconds, kind.tag());
-    let target = backups.join(&id);
-    if content_dir.exists() {
-        copy_entry(content_dir, &target)?;
-    } else {
-        fs::create_dir_all(&target)?;
-    }
-    prune_backups(backups, MAX_BACKUPS);
-    Ok(backup_info(&target).unwrap_or(BackupInfo { id, created_ms: millis(now), kind: Some(kind), size_bytes: 0 }))
-}
-
-/// What a backup folder's name and contents say about it: `backup_<seconds>_<tag>`.
-fn backup_info(path: &Path) -> Option<BackupInfo> {
-    let id = path.file_name()?.to_str()?.to_owned();
-    let (seconds, tag) = id.strip_prefix("backup_").and_then(|rest| rest.split_once('_')).unzip();
-    Some(BackupInfo {
-        created_ms: seconds.and_then(|s| s.parse::<u64>().ok()).map(|s| s * 1000),
-        kind: tag.and_then(BackupKind::from_tag),
-        size_bytes: dir_size(path),
-        id,
-    })
-}
-
-/// The backups in `backups`, newest first.
-fn list_backups(backups: &Path) -> Vec<BackupInfo> {
-    let mut result: Vec<BackupInfo> = fs::read_dir(backups)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|entry| entry.file_type().map(|t| t.is_dir()).unwrap_or(false))
-                .filter_map(|entry| backup_info(&entry.path()))
-                .collect()
-        })
-        .unwrap_or_default();
-    result.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then_with(|| b.id.cmp(&a.id)));
-    result
-}
-
-/// Removes the oldest backups in `backups` beyond the `keep` newest.
-fn prune_backups(backups: &Path, keep: usize) {
-    for old in list_backups(backups).into_iter().skip(keep) {
-        let _ = fs::remove_dir_all(backups.join(&old.id));
-    }
-}
-
-/// Restores a backup over the current saves.
-pub fn restore_backup_internal(app: &AppHandle, saves_dir: &Path, backup_id: &str) -> Result<(), SavesError> {
-    let b_dir = backups_dir(app)?;
-    // Only a backup folder of the backups folder: an id with a path in it names none.
-    let src = b_dir.join(backup_id);
-    if backup_id.contains(['/', '\\']) || backup_id.starts_with('.') || !src.is_dir() {
-        return Err(SavesError::BackupMissing(backup_id.to_owned()));
-    }
-
-    // The backup is copied beside the current saves first, and only swapped in once the copy is
-    // complete, so a failed copy leaves the current saves as they were.
-    let content_dir = find_gears3_content_dir(saves_dir);
-    let restoring = content_dir.with_extension("restoring");
-    let previous = content_dir.with_extension("previous");
-    let _ = fs::remove_dir_all(&restoring);
-    let _ = fs::remove_dir_all(&previous);
-    if let Err(error) = copy_entry(&src, &restoring) {
-        let _ = fs::remove_dir_all(&restoring);
-        return Err(error.into());
-    }
-    if content_dir.exists() {
-        fs::rename(&content_dir, &previous)?;
-    }
-    if let Err(error) = fs::rename(&restoring, &content_dir) {
-        let _ = fs::rename(&previous, &content_dir);
-        return Err(error.into());
-    }
-    let _ = fs::remove_dir_all(&previous);
-    Ok(())
-}
-
 /// Opens the saves directory in the system file manager.
 pub fn open_saves_folder_internal(saves_dir: &Path) -> Result<(), String> {
-    let dir = find_gears3_content_dir(saves_dir);
+    let dir = content_dir(saves_dir);
     let _ = fs::create_dir_all(&dir);
 
     #[cfg(target_os = "linux")]
@@ -835,8 +696,8 @@ mod tests {
             self.app_data.join("Saves")
         }
 
-        fn backups(&self) -> PathBuf {
-            self.app_data.join(BACKUPS_ENTRY)
+        fn backups(&self) -> Store {
+            Store::new(&self.app_data)
         }
 
         fn run(&self, game_running: bool) -> DocumentsMove {
@@ -862,12 +723,12 @@ mod tests {
         assert!(settings.documents_move_done().unwrap());
 
         // A "Before moving" backup of the saves, without the identity's key.
-        let backups = list_backups(&case.backups());
+        let backups = case.backups().list();
         assert_eq!(backups.len(), 1);
         assert_eq!(backups[0].kind, Some(BackupKind::BeforeMove));
-        let backup = case.backups().join(&backups[0].id);
-        assert!(backup.join("00000001/PlayerStorage.dat").is_file());
-        assert!(!backup.join("identity.toml").exists());
+        let copied = crate::test_support::files_in(&case.app_data.join("save-backups").join(&backups[0].id));
+        assert!(copied.iter().any(|(path, _)| path == "files/B13EBABEBABEBABE/4D5308AB/00000001/PlayerStorage.dat"));
+        assert!(copied.iter().all(|(path, text)| !path.contains("identity") && !text.contains("key_seed")));
 
         // Saves that appear in Documents later are never moved: it ran once.
         fake_user_data(&case.documents);
@@ -888,7 +749,7 @@ mod tests {
         assert!(case.documents.join("4D5308AB/profile/Marcus").is_dir());
         assert_eq!(case.settings().saves_folder().unwrap(), chosen);
         assert!(!case.default().exists());
-        assert!(list_backups(&case.backups()).is_empty());
+        assert!(case.backups().list().is_empty());
     }
 
     #[test]
@@ -903,7 +764,7 @@ mod tests {
         let settings = case.settings();
         assert_eq!(settings.saves_folder().unwrap(), case.documents);
         assert!(settings.documents_move_done().unwrap());
-        assert!(list_backups(&case.backups()).is_empty());
+        assert!(case.backups().list().is_empty());
     }
 
     #[test]
@@ -913,7 +774,7 @@ mod tests {
         fs::write(&case.app_data, b"not a folder").unwrap();
         let settings = crate::settings::SettingsPaths::new(&case.root.join("settings"));
 
-        let outcome = move_out_of_documents(&settings, &case.documents, &case.default(), &case.root.join("backups"), || false);
+        let outcome = move_out_of_documents(&settings, &case.documents, &case.default(), &Store::new(&case.root.join("backups")), || false);
         assert!(matches!(outcome, DocumentsMove::KeptFailed(_)), "{outcome:?}");
         assert_eq!(fs::read(case.documents.join("identity.toml")).unwrap(), IDENTITY);
         assert!(case.documents.join("B13EBABEBABEBABE/4D5308AB/00000001/PlayerStorage.dat").is_file());
@@ -994,38 +855,20 @@ mod tests {
         assert_eq!(move_saves(&from, &from, false).unwrap(), 0);
     }
 
-    #[test]
-    fn a_backup_says_when_and_why_it_was_made() {
-        let dir = TempFolder::new("backup-info");
-        let backups = dir.join("backups");
-        let content = dir.join("content");
-        fs::create_dir_all(content.join("00000001")).unwrap();
-        fs::write(content.join("00000001/checkpoint"), b"save").unwrap();
-        let made = create_backup(&backups, &content, BackupKind::BeforeRepair).unwrap();
-        assert_eq!(made.kind, Some(BackupKind::BeforeRepair));
-        assert!(made.created_ms.is_some());
-        assert_eq!(made.size_bytes, 4);
-        // Folders made by older launchers read the same way; an unknown one still lists.
-        fs::create_dir_all(backups.join("backup_1729000000_manual")).unwrap();
-        fs::create_dir_all(backups.join("something_else")).unwrap();
-        let listed = list_backups(&backups);
-        let old = listed.iter().find(|b| b.id == "backup_1729000000_manual").unwrap();
-        assert_eq!((old.created_ms, old.kind), (Some(1_729_000_000_000), Some(BackupKind::Manual)));
-        let unknown = listed.iter().find(|b| b.id == "something_else").unwrap();
-        assert_eq!((unknown.created_ms, unknown.kind), (None, None));
-        // Newest first; a folder without a date goes last.
-        assert_eq!(listed[0].id, made.id);
-        assert_eq!(listed.last().unwrap().id, "something_else");
+    /// The kinds and level file of the backups `made` in `app`.
+    fn copied(app: &Path, made: &[BackupInfo]) -> Vec<(Option<BackupKind>, String)> {
+        let level = "files/B13EBABEBABEBABE/4D5308AB/00000001/PlayerStorage.dat";
+        let text = |id: &str| fs::read_to_string(app.join("save-backups").join(id).join(level)).unwrap();
+        made.iter().map(|backup| (backup.kind, text(&backup.id))).collect()
     }
 
     #[test]
     fn moving_backs_up_the_saves_that_leave() {
         let dir = TempFolder::new("backup-move");
-        let (backups, from, to) = (dir.join("backups"), dir.join("from"), dir.join("to"));
+        let (from, to) = (dir.join("from"), dir.join("to"));
         fake_user_data(&from);
-        let made = backups_before_move(&backups, &from, &to, false).unwrap();
-        assert_eq!(made.iter().map(|b| b.kind).collect::<Vec<_>>(), vec![Some(BackupKind::BeforeMove)]);
-        assert!(backups.join(&made[0].id).join("00000001/PlayerStorage.dat").is_file());
+        let made = backups_before_move(&Store::new(&dir), &from, &to, false).unwrap();
+        assert_eq!(copied(&dir, &made), [(Some(BackupKind::BeforeMove), "save".to_owned())]);
         // The backup leaves the saves where they are: moving them is still move_saves's job.
         assert!(has_saves(&from));
     }
@@ -1033,21 +876,19 @@ mod tests {
     #[test]
     fn replacing_also_backs_up_the_saves_it_overwrites() {
         let dir = TempFolder::new("backup-replace");
-        let (backups, from, to) = (dir.join("backups"), dir.join("from"), dir.join("to"));
+        let (from, to) = (dir.join("from"), dir.join("to"));
         fake_user_data(&from);
         fake_user_data(&to);
         fs::write(to.join("B13EBABEBABEBABE/4D5308AB/00000001/PlayerStorage.dat"), b"older save").unwrap();
-        let made = backups_before_move(&backups, &from, &to, true).unwrap();
-        let kinds: Vec<_> = made.iter().map(|b| b.kind).collect();
-        assert_eq!(kinds, vec![Some(BackupKind::BeforeMove), Some(BackupKind::BeforeReplace)]);
-        let replaced = backups.join(&made[1].id).join("00000001/PlayerStorage.dat");
-        assert_eq!(fs::read(replaced).unwrap(), b"older save");
+        let made = backups_before_move(&Store::new(&dir), &from, &to, true).unwrap();
+        let expected = [(Some(BackupKind::BeforeMove), "save".to_owned()), (Some(BackupKind::BeforeReplace), "older save".to_owned())];
+        assert_eq!(copied(&dir, &made), expected);
     }
 
     #[test]
     fn a_move_that_does_nothing_or_is_refused_makes_no_backup() {
         let dir = TempFolder::new("backup-none");
-        let (backups, from, to, empty) = (dir.join("backups"), dir.join("from"), dir.join("to"), dir.join("empty"));
+        let (backups, from, to, empty) = (Store::new(&dir), dir.join("from"), dir.join("to"), dir.join("empty"));
         fake_user_data(&from);
         fake_user_data(&to);
         // A destination with saves and no replace: move_saves will ask first.
@@ -1056,7 +897,7 @@ mod tests {
         assert!(backups_before_move(&backups, &from, &from, true).unwrap().is_empty());
         assert!(backups_before_move(&backups, &from, &from.join("inner"), true).unwrap().is_empty());
         assert!(backups_before_move(&backups, &empty, &to, true).unwrap().is_empty());
-        assert!(!backups.exists() || fs::read_dir(&backups).unwrap().next().is_none());
+        assert!(backups.list().is_empty());
     }
 
     #[test]
@@ -1064,25 +905,91 @@ mod tests {
         let dir = TempFolder::new("backup-fails");
         let (from, to) = (dir.join("from"), dir.join("to"));
         fake_user_data(&from);
-        // A file where the backups folder should be: the backup cannot be made.
-        let backups = dir.join("backups");
-        fs::write(&backups, b"not a folder").unwrap();
-        assert!(backups_before_move(&backups, &from, &to, false).is_err());
+        // A file where the launcher's data folder should be: the backup cannot be made.
+        fs::write(dir.join("app"), b"not a folder").unwrap();
+        let made = backups_before_move(&Store::new(&dir.join("app")), &from, &to, false);
+        assert!(matches!(made, Err(SavesError::BackupFailed(_))), "{made:?}");
         assert!(has_saves(&from));
         assert!(!to.exists());
     }
 
     #[test]
-    fn only_the_newest_backups_are_kept() {
-        let dir = TempFolder::new("backup-prune");
-        let backups = dir.join("backups");
-        for seconds in 1..=12u64 {
-            fs::create_dir_all(backups.join(format!("backup_{}_manual", 1_700_000_000 + seconds))).unwrap();
+    fn a_running_game_refuses_every_change() {
+        let dir = TempFolder::new("game-running");
+        fake_user_data(&dir);
+        let refused = with_game_closed(&dir, || true, || -> Result<(), SavesError> { panic!("the save was touched") });
+        assert!(matches!(refused, Err(SavesError::GameRunning(_))), "{refused:?}");
+        assert_eq!(with_game_closed(&dir, || false, || Ok(7)), Ok(7));
+    }
+
+    #[test]
+    fn a_running_program_is_found_by_its_file() {
+        let dir = TempFolder::new("runtime-running");
+        assert!(!runtime_running(&dir.join("no such program")));
+        #[cfg(windows)]
+        assert!(runtime_running(&std::env::current_exe().unwrap()));
+        #[cfg(unix)]
+        {
+            use std::io::BufRead;
+            // The shell under names no other process has. Unlike the system's small programs, which
+            // may all be one that goes by its name, it runs under any. It waits for a line that never
+            // comes, with no process of its own.
+            const WAITS: &str = "read line";
+            let (theirs, ours) = (dir.join("their-game"), dir.join("our-game"));
+            for program in [&theirs, &ours] {
+                std::os::unix::fs::symlink("/bin/sh", program).unwrap();
+            }
+            // One started by another process, which says its number, and one by this one.
+            let mut other = std::process::Command::new("/bin/sh")
+                .args(["-c", "exec 3<&0; \"$0\"/their-game -c \"$1\" <&3 & echo $!; wait"])
+                .arg(&*dir)
+                .arg(WAITS)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut number = String::new();
+            std::io::BufReader::new(other.stdout.take().unwrap()).read_line(&mut number).unwrap();
+            let mut child = std::process::Command::new(&ours).args(["-c", WAITS]).stdin(std::process::Stdio::piped()).spawn().unwrap();
+            // The shell says the number before the program itself has started.
+            let started = std::time::Instant::now();
+            while !runtime_running(&theirs) && started.elapsed().as_secs() < 5 {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let found = (runtime_running(&theirs), runtime_running(&ours));
+            let _ = std::process::Command::new("kill").arg(number.trim()).status();
+            child.kill().unwrap();
+            child.wait().unwrap();
+            other.wait().unwrap();
+            assert_eq!(found, (true, false));
         }
-        prune_backups(&backups, MAX_BACKUPS);
-        let kept: Vec<String> = list_backups(&backups).into_iter().map(|b| b.id).collect();
-        assert_eq!(kept.len(), 10);
-        assert_eq!(kept.first().unwrap(), "backup_1700000012_manual");
-        assert_eq!(kept.last().unwrap(), "backup_1700000003_manual");
+    }
+
+    #[test]
+    fn repairing_backs_up_first_and_removes_only_what_is_broken() {
+        let dir = TempFolder::new("repair");
+        let (saves, app) = (dir.join("Saves"), dir.join("app"));
+        crate::test_support::example_save(&saves, "old", true);
+        assert_eq!(repair_saves(&Store::new(&app), &saves), Ok(0));
+        assert!(Store::new(&app).list().is_empty(), "nothing to repair needs no backup");
+        let package = content_dir(&saves).join("00000001/GearsCheckpoint");
+        fs::remove_dir_all(&package).unwrap();
+        // Without a backup nothing is removed.
+        fs::write(dir.join("blocked"), b"not a folder").unwrap();
+        let before = crate::test_support::files_in(&saves);
+        assert!(repair_saves(&Store::new(&dir.join("blocked")), &saves).is_err());
+        assert_eq!(crate::test_support::files_in(&saves), before);
+        assert_eq!(repair_saves(&Store::new(&app), &saves), Ok(1));
+        assert!(!content_dir(&saves).join("Headers/00000001/GearsCheckpoint.header").exists());
+        assert!(content_dir(&saves).join("Headers/00000001/PlayerStorage.dat.header").exists());
+        assert_eq!(Store::new(&app).list().iter().map(|b| b.kind).collect::<Vec<_>>(), [Some(BackupKind::BeforeRepair)]);
+    }
+
+    #[test]
+    fn a_save_without_level_or_checkpoints_is_not_looked_for_elsewhere() {
+        // With only profiles, the content folder is still the game's, not the one that holds them.
+        let dir = TempFolder::new("content-dir");
+        fs::create_dir_all(dir.join("4D5308AB/profile/Marcus")).unwrap();
+        assert!(content_dir(&dir).ends_with("B13EBABEBABEBABE/4D5308AB"));
     }
 }
