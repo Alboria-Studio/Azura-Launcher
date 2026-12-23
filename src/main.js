@@ -437,6 +437,7 @@ const renderPlay = () => {
   // The update button and moving the saves wait while the game runs, so they follow its state too.
   renderUpdate();
   renderSavesFolder();
+  renderSavesActions();
   // Alboria's state and the friends list follow the account, which account.js changes and then
   // draws Play again.
   renderService();
@@ -2072,9 +2073,17 @@ const savesErrorMessage = (error) => {
 };
 
 /**
- * Renders the save manager: the status, its metrics and detail, the folder, the backups and, when
- * the player asked for an action that replaces saves, the confirmation waiting for an answer.
+ * Leaves the actions on the saves out of reach while the game starts or runs: it has the saves open,
+ * and the launcher refuses to copy or change them (gameRunning).
  */
+const renderSavesActions = () => {
+  const busy = state.game !== "idle";
+  if (busy) state.savesPending = null;
+  for (const id of ["btn-repair-saves", "btn-reset-saves", "btn-backup-saves"]) document.getElementById(id).disabled = busy;
+  for (const button of document.querySelectorAll(".btn-restore-backup")) button.disabled = busy;
+  renderSavesConfirm();
+};
+
 /**
  * Writes the saves folder panel: the folder, and the confirmation when the chosen one already
  * holds saves. Moving the saves waits while the game starts or runs.
@@ -2101,8 +2110,13 @@ const renderSavesFolder = () => {
   moveDefault.title = busy ? t("saves.folderCloseGame") : "";
 };
 
+/**
+ * Renders the save manager: the status, its metrics and detail, the folder, the backups and, when
+ * the player asked for an action that replaces saves, the confirmation waiting for an answer.
+ */
 const renderSaves = () => {
   renderSavesFolder();
+  renderSavesActions();
   const s = state.saveStatus;
   if (!s) return;
 
@@ -2138,6 +2152,7 @@ const renderSaves = () => {
     restore.className = "btn btn-sm btn-restore-backup";
     restore.dataset.id = backup.id;
     restore.textContent = t("saves.restore");
+    restore.disabled = state.game !== "idle";
     item.append(info, restore);
     backups.append(item);
   }
@@ -2196,7 +2211,7 @@ const setupSaves = () => {
     run(repairSaves, (removed) => (removed > 0 ? t("saves.repairedToast", { count: removed }) : t("saves.repairedNone"))),
   );
   document.getElementById("btn-reset-saves").addEventListener("click", () => ask({ action: "reset" }));
-  document.getElementById("btn-backup-saves").addEventListener("click", () => run(createSaveBackup, () => t("saves.backupToast")));
+  document.getElementById("btn-backup-saves").addEventListener("click", () => run(createSaveBackup, (made) => t(made ? "saves.backupToast" : "saves.stateEmpty")));
   document.getElementById("open-saves-dir").addEventListener("click", () =>
     openSavesFolder().catch((error) => console.error("Open folder failed:", error)),
   );

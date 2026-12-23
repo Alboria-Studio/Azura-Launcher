@@ -1367,9 +1367,11 @@ mod tests {
         fs::write(build.join("build.log"), format!("clang++ -I/Users/marisol.vega/x\n{LOG}")).unwrap();
         fs::write(build.join("generated").join("azura_recomp.0.cpp"), "GENERATED CODE").unwrap();
         // What must never go in, whatever it holds.
-        for folder in ["achievements", "cache/shaders", "backups"] {
+        for folder in ["achievements", "cache/shaders", "backups", "save-backups/backup_1_manual_0/files", "Saves", "Saves/players/2"] {
             fs::create_dir_all(data.join(folder)).unwrap();
-            fs::write(data.join(folder).join("never.bin"), "NEVER IN THE ZIP").unwrap();
+            for name in ["never.bin", "never.log", "identity.toml", "backup.json"] {
+                fs::write(data.join(folder).join(name), "NEVER IN THE ZIP").unwrap();
+            }
         }
         Sources {
             data_dir: data,
