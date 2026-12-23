@@ -25,8 +25,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # GitHub's machine, or our own Mac when GitHub has none to give twice (scripts/mac-runner.sh).
+          # A fork's pull request always asks GitHub: this repository is public.
           - name: macos
-            runner: macos-latest
+            runner: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MAC_RUNNER || 'macos-latest' }}
           - name: ubuntu
             runner: ubuntu-latest
           # Its image has LLVM's clang and Visual Studio, the compiler the launcher builds with there.
