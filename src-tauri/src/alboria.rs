@@ -285,6 +285,9 @@ fn platform_name() -> &'static str {
 pub struct AlboriaError {
     pub status: u16,
     pub error: String,
+    /// What was wrong with a `bad_request`, when the service says it (`gamertag_refused`): the
+    /// interface has a text of its own for the reasons it knows (accountErrors.js).
+    pub reason: Option<String>,
     pub message: String,
     /// Seconds to wait before asking for another code (`429 too_many_requests`).
     pub retry_in: Option<u64>,
@@ -294,7 +297,14 @@ pub struct AlboriaError {
 
 impl AlboriaError {
     fn local(error: &str, message: impl Into<String>) -> Self {
-        Self { status: 0, error: error.into(), message: message.into(), retry_in: None, attempts_left: None }
+        Self {
+            status: 0,
+            error: error.into(),
+            reason: None,
+            message: message.into(),
+            retry_in: None,
+            attempts_left: None,
+        }
     }
 
     /// A failure on this computer, before any request: `error` says where ("identity", "settings").
@@ -445,14 +455,7 @@ impl Alboria {
         if status == 200 {
             return Ok(json);
         }
-        let text = |key: &str| json.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-        Err(AlboriaError {
-            status,
-            error: if json.get("error").is_some() { text("error") } else { "server".into() },
-            message: text("message"),
-            retry_in: json.get("retry_in").and_then(Value::as_u64),
-            attempts_left: json.get("attempts_left").and_then(Value::as_u64),
-        })
+        Err(refusal_from(status, &json))
     }
 
     /// The fields that prove this installation holds its key: a fresh challenge, signed.
@@ -591,6 +594,7 @@ impl Alboria {
                     return Err(AlboriaError {
                         status,
                         error: "events".into(),
+                        reason: None,
                         message: response.text().await.unwrap_or_default(),
                         retry_in: None,
                         attempts_left: None,
@@ -658,6 +662,20 @@ impl EventStream {
             }
         }
         events
+    }
+}
+
+/// Why the service refused a request, from its answer (`json`, Null when it was not JSON). Only the
+/// fields named here reach the interface.
+fn refusal_from(status: u16, json: &Value) -> AlboriaError {
+    let text = |key: &str| json.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    AlboriaError {
+        status,
+        error: if json.get("error").is_some() { text("error") } else { "server".into() },
+        reason: json.get("reason").and_then(Value::as_str).map(str::to_string),
+        message: text("message"),
+        retry_in: json.get("retry_in").and_then(Value::as_u64),
+        attempts_left: json.get("attempts_left").and_then(Value::as_u64),
     }
 }
 
@@ -732,6 +750,29 @@ mod tests {
         );
         // Data that is not JSON still arrives, as Null.
         assert_eq!(stream.push(b"event: odd\ndata: not json\n\n")[0].data, Value::Null);
+    }
+
+    #[test]
+    fn a_refusal_reaches_the_interface_with_its_reason() {
+        let refused = refusal_from(
+            400,
+            &json!({ "error": "bad_request", "reason": "gamertag_refused", "message": "That gamertag cannot be used" }),
+        );
+        // As the interface receives it (accountErrors.js reads these names).
+        assert_eq!(
+            serde_json::to_value(&refused).unwrap(),
+            json!({
+                "status": 400, "error": "bad_request", "reason": "gamertag_refused",
+                "message": "That gamertag cannot be used", "retryIn": null, "attemptsLeft": null
+            })
+        );
+        // Most refusals give no reason, and one of another type is none.
+        let limited = refusal_from(429, &json!({ "error": "too_many_requests", "retry_in": 30 }));
+        assert_eq!((limited.error.as_str(), limited.reason, limited.retry_in), ("too_many_requests", None, Some(30)));
+        assert_eq!(refusal_from(400, &json!({ "error": "bad_request", "reason": 7 })).reason, None);
+        // An answer that is not the service's own JSON (a proxy's page).
+        let odd = refusal_from(502, &Value::Null);
+        assert_eq!((odd.status, odd.error.as_str(), odd.reason), (502, "server", None));
     }
 
     #[test]

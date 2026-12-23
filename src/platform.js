@@ -499,10 +499,12 @@ export const showDiagnostic = async () => (isNativeApp ? tauri.core.invoke("show
 
 // --- Alboria account (src-tauri/src/alboria.rs) ------------------------------------------------
 //
-// Each call resolves to the service's answer or rejects with { status, error, message, retryIn,
-// attemptsLeft }: `error` is the service's code ("bad_code", "email_taken", "no_account", ...), or
-// "network" when the service could not be reached. In a browser a small simulation answers: any
-// email works, the code is always 123456, and "taken@example.com" already has an account.
+// Each call resolves to the service's answer or rejects with { status, error, reason, message,
+// retryIn, attemptsLeft }: `error` is the service's code ("bad_code", "email_taken", "no_account",
+// ...), or "network" when the service could not be reached, and `reason` what was wrong with a
+// "bad_request" when the service says it. In a browser a small simulation answers: any email works,
+// the code is always 123456, "taken@example.com" already has an account and the gamertag "Refused"
+// cannot be used.
 
 /** The browser simulation's account, once created or signed in to. */
 const simulatedAccount = { account: null, devices: [] };
@@ -514,7 +516,11 @@ const simulatedCodesOff = simulatedQuery.has("codesoff");
 const simulatedVerifyBy = simulatedQuery.get("verifyby");
 // "?tester" in the address makes the simulated account a tester, which shows Testing builds.
 const simulatedTester = simulatedQuery.has("tester");
-const simulatedError = (error, extra = {}) => ({ status: 400, error, message: error, retryIn: null, attemptsLeft: null, ...extra });
+const simulatedError = (error, extra = {}) => ({ status: 400, error, reason: null, message: error, retryIn: null, attemptsLeft: null, ...extra });
+/** Refuses the simulation's one bad gamertag as the service does. */
+const refuseSimulatedGamertag = (gamertag) => {
+  if (gamertag?.trim().toLowerCase() === "refused") throw simulatedError("bad_request", { reason: "gamertag_refused" });
+};
 const SIMULATED_CODE = "123456";
 
 /**
@@ -524,6 +530,7 @@ const SIMULATED_CODE = "123456";
 export const alboriaSignIn = async (gamertag) => {
   if (isNativeApp) return tauri.core.invoke("alboria_sign_in", { gamertag });
   if (!simulatedAccount.account) throw simulatedError("no_account");
+  refuseSimulatedGamertag(gamertag);
   simulatedAccount.account.gamertag = gamertag;
   return { gamertag, tag: simulatedAccount.account.tag, tester: simulatedTester };
 };
@@ -567,6 +574,7 @@ export const alboriaRequestCode = async ({ purpose, email, gamertag = null, lang
   if (simulatedCodesOff && purpose === "signin") throw simulatedError("codes_unavailable");
   if (simulatedCodesOff && purpose === "create" && email.trim().toLowerCase() !== "taken@example.com") return { codeNeeded: false };
   const taken = email.trim().toLowerCase() === "taken@example.com";
+  if (purpose === "create") refuseSimulatedGamertag(gamertag);
   if (purpose === "create" && taken) throw simulatedError("email_taken");
   if (purpose === "signin" && !taken && !simulatedAccount.account) throw simulatedError("no_account");
   return { expiresIn: 600, resendIn: 60 };
@@ -577,6 +585,7 @@ export const alboriaVerify = async ({ purpose, email, code, gamertag = "User", l
   if (isNativeApp) return tauri.core.invoke("alboria_verify", { purpose, email, code, gamertag, language });
   // With codes off an account is made with no code (null).
   if (!(simulatedCodesOff && code === null) && code !== SIMULATED_CODE) throw simulatedError("bad_code", { attemptsLeft: 4 });
+  if (purpose === "create") refuseSimulatedGamertag(gamertag);
   const verified = !simulatedCodesOff && !simulatedVerifyBy;
   simulatedAccount.account = {
     email, gamertag, tag: purpose === "signin" ? 97 : 3290,
