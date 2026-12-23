@@ -474,6 +474,7 @@
     "disposable_email": "Use an email you keep, not a throwaway one.",
     "banned": "This account or this device is banned from Alboria.",
     "gamertag_taken": "Too many players have that gamertag. Choose another one.",
+    "gamertag_refused": "That gamertag can't be used. Choose one without # or unusual symbols that doesn't imitate someone else's name.",
     "mail_failed": "The email could not be sent. Try again in a few minutes.",
     "bad_request": "Check the gamertag and the email.",
     "client_too_old": "Update the launcher to use Alboria.",

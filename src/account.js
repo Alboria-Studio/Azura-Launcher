@@ -42,6 +42,7 @@ import {
   openAlboriaBlog,
   openAlboriaDiscord,
 } from "./platform.js";
+import { accountErrorKey, isGamertagRefused } from "./accountErrors.js";
 import { TEXT_RULES } from "./textRules.js";
 
 /** The account choices saved with the settings (settings.rs). */
@@ -50,26 +51,6 @@ export const ACCOUNT_LOCAL = "local";
 
 /** Gears of War 3's title ID, as devices report their game. */
 const GAME_NAMES = { "4D5308AB": "Gears of War 3" };
-
-/** The error codes the service answers that have their own message (accountErrors in the locales). */
-const KNOWN_ERRORS = new Set([
-  "network",
-  "email_taken",
-  "no_account",
-  "bad_code",
-  "code_expired",
-  "too_many_requests",
-  "disposable_email",
-  "email_suppressed",
-  "banned",
-  "gamertag_taken",
-  "mail_failed",
-  "bad_request",
-  "client_too_old",
-  "codes_unavailable",
-  "already_verified",
-  "no_link",
-]);
 
 /**
  * Wires the welcome screen and the Account section. `state` is main.js's (it reads and sets
@@ -94,14 +75,12 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
   let resendTimer = null;
 
   /** The message of a failed request, in the interface's language. */
-  const errorMessage = (error) => {
-    const code = KNOWN_ERRORS.has(error?.error) ? error.error : "generic";
-    return t(`accountErrors.${code}`, {
+  const errorMessage = (error) =>
+    t(`accountErrors.${accountErrorKey(error)}`, {
       attempts: error?.attemptsLeft ?? 0,
       seconds: error?.retryIn ?? 60,
       code: error?.error ?? "?",
     });
-  };
 
   /** The step's error line: `message`, or nothing. */
   const showError = (message) => {
@@ -590,6 +569,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
   const saveGamertag = async () => {
     const gamertag = gamertagField.value.trim();
     if (!gamertag) return;
+    const previous = state.userName;
     gamertagDraft = null;
     state.userName = gamertag;
     persist();
@@ -597,7 +577,15 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
       state.alboria = { ...state.alboria, identity: await alboriaSignIn(gamertag), status: "connected", error: null };
       state.userName = state.alboria.identity.gamertag;
     } catch (error) {
-      // Saved here anyway: the account takes the name the next time the device signs in.
+      if (isGamertagRefused(error)) {
+        // Alboria will not take this name, and signing in with it would fail at every start, in the
+        // game too: the last name stays saved, and the refused one in the field, to correct it.
+        gamertagDraft = gamertag;
+        state.userName = previous;
+        persist();
+      }
+      // After any other failure it stays saved: the account takes the name the next time the
+      // device signs in.
       state.alboria = { ...state.alboria, status: error?.error === "network" ? "offline" : "error", error };
     }
     renderAll();
