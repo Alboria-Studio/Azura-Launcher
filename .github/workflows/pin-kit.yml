@@ -1,5 +1,6 @@
 # Pins the player kit of a launcher release (alboria-notes:release-kits.md), with
-# Alboria-Studio/release-tools' reusable workflows at its tag v1.
+# Alboria-Studio/release-tools' reusable workflows at a fixed commit (README, Updating the pinned
+# actions).
 #
 # Run by hand on a release branch (release-<version>, whose tauri.conf.json says <version>), it
 # pins a kit into kit.toml on release-<version> and pushes. The push updates the release's pull
@@ -78,7 +79,7 @@ jobs:
       launcher_build: ${{ steps.ask.outputs.launcher_build }}
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the release and the kit asked for
         id: ask
@@ -166,9 +167,9 @@ jobs:
     name: Find the kit
     needs: request
     if: needs.request.outputs.mode == 'latest'
-    uses: Alboria-Studio/release-tools/.github/workflows/find-kit.yml@v1
+    uses: Alboria-Studio/release-tools/.github/workflows/find-kit.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
     with:
-      tools_ref: v1
+      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
       launcher_version: ${{ needs.request.outputs.version }}
       kind: release
 
@@ -180,15 +181,15 @@ jobs:
       !cancelled() && needs.request.result == 'success' &&
       (needs.request.outputs.mode == 'new' ||
       (needs.request.outputs.mode == 'latest' && needs.find.result == 'success' && needs.find.outputs.published == 'false'))
-    uses: Alboria-Studio/release-tools/.github/workflows/publish-kit.yml@v1
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-kit.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
     with:
-      tools_ref: v1
+      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
       runtime_repository: Alboria-Studio/Azura
       ref: main
       launcher_version: ${{ needs.request.outputs.version }}
       kind: release
       archive_prefix: azura-kit
-      linux_toolchain_image: ghcr.io/alboria-studio/azura-toolchain:jammy-2
+      linux_toolchain_image: ghcr.io/alboria-studio/azura-toolchain@sha256:7f3b5bdf00bf9ce896672be82e58a71dbac1a282419f727eb4adfea7f9c350e4 # jammy-2
       sdk_version: 0.10.0
       # GitHub's macOS machine, or our own Mac when GitHub has none to give (scripts/mac-runner.sh).
       mac_runner: ${{ vars.MAC_RUNNER || 'macos-latest' }}
@@ -212,9 +213,9 @@ jobs:
       (needs.request.result == 'success' && (needs.request.outputs.mode == 'build' || needs.request.outputs.mode == 'given' || needs.request.outputs.mode == 'pinned')) ||
       (needs.find.result == 'success' && needs.find.outputs.published == 'true' && needs.publish.result == 'skipped') ||
       needs.publish.result == 'success')
-    uses: Alboria-Studio/release-tools/.github/workflows/pin-kit.yml@v1
+    uses: Alboria-Studio/release-tools/.github/workflows/pin-kit.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
     with:
-      tools_ref: v1
+      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
       # Exactly one of the two: the launcher build (by hand), or a kit version (every other way).
       launcher_build: ${{ needs.request.outputs.launcher_build }}
       kit_version: ${{ github.event.client_payload.version || needs.request.outputs.kit_version || needs.publish.outputs.kit_version || needs.find.outputs.kit_version }}

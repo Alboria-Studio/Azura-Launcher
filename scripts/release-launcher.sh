@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Builds a signed launcher of Azura for the platform it runs on (macOS on Apple Silicon, Linux on
-# x86-64, Windows on x86-64 from Git Bash), with the player kit inside, ready to publish. The
-# Release and Publish test build workflows run it on every platform and hand dist/ to
-# Alboria-Studio/release-tools, which publishes it to its channel (scripts/release-common.sh).
+# Builds a launcher of Azura for the platform it runs on (macOS on Apple Silicon, Linux on
+# x86-64, Windows on x86-64 from Git Bash), with the player kit inside, ready to be signed. The
+# Release and Publish test build workflows run it on every platform, sign what the platforms left
+# in dist/ in a job of its own (scripts/sign-launcher.sh) and hand it to Alboria-Studio/release-tools,
+# which publishes it to its channel (scripts/release-common.sh).
 #
 # Steps:
 #   1. read the version from tauri.conf.json and check package.json and Cargo.toml agree, and that
@@ -15,20 +16,17 @@
 #   3b. check the level images' upscaler of the platform is there (scripts/build-upscaler.sh makes
 #      it in src-tauri/upscaler-build/<platform>/, which tauri.<platform>.conf.json bundles as
 #      upscaler/): a release never ships without it, since the launcher then skips the step;
-#   4. build the bundle and its signed update archive: on macOS the .app (its update archive is
+#   4. build the bundle and its update archive: on macOS the .app (its update archive is
 #      the .app.tar.gz) and the .dmg players download; on Linux the AppImage, which is both; on
 #      Windows the NSIS installer, which is both too (the updater runs it);
-#   5. copy them to dist/<version>/ with space-free names and write the platform's manifest entry
-#      (latest-<platform>.json: signature and archive URL), which release-tools merges into the
-#      channel's latest.json.
+#   5. copy them to dist/<version>/ with space-free names.
 #
-# The update signing key never lives in the repository. Pass it through the environment:
-#   TAURI_SIGNING_PRIVATE_KEY           path to the private key (or its contents)
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
-# Optional:
+# It never gets the update signing key, and refuses to run with it: everything a build runs (the
+# build scripts and macros of every crate, the bundler's tools) inherits its environment. Tauri
+# makes no update archive without some key, so the build gets one made for it and thrown away.
+#
+# Optional, in the environment:
 #   AZURA_RELEASE_KIT       the kit folder to bundle (default: kit/<platform>, from scripts/fetch-kit.sh)
-#   AZURA_UPDATE_BASE_URL   base URL of the archives in the manifest entry, for testing with a local
-#                           server (default: the version's folder on the download host)
 #
 # Usage: scripts/release-launcher.sh
 
@@ -79,8 +77,8 @@ readonly VERSION
 # release's section).
 release_notes "${VERSION}" >/dev/null
 
-if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]]; then
-  echo "TAURI_SIGNING_PRIVATE_KEY is not set. See the comment at the top of this script." >&2
+if [[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]]; then
+  echo "The build must not see the signing key: run this without TAURI_SIGNING_PRIVATE_KEY and its password, then scripts/sign-launcher.sh with them." >&2
   exit 1
 fi
 
@@ -121,18 +119,27 @@ readonly RELEASE_CONFIG="$(node -e '
 ' "${KIT}")"
 
 echo "==> Building Azura Launcher ${VERSION} for ${KIT_PLATFORM} with kit $(json_field "${KIT}/kit.json" revision)"
-(cd "${LAUNCHER}" && npx tauri build --bundles "${BUNDLES}" --config "${RELEASE_CONFIG}")
+# The key that is thrown away. Tauri warns that it is not the launchers' (plugins.updater.pubkey),
+# as it must not be; the signature it makes is never copied to dist/.
+readonly THROWAWAY="${LAUNCHER}/src-tauri/target/throwaway-key"
+trap 'rm -rf "${THROWAWAY:?}"' EXIT
+mkdir -p "${THROWAWAY}"
+(cd "${LAUNCHER}" && npx tauri signer generate --ci --force --password throwaway --write-keys "${THROWAWAY}/key" >/dev/null)
+(cd "${LAUNCHER}" \
+  && TAURI_SIGNING_PRIVATE_KEY="$(cat "${THROWAWAY}/key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=throwaway \
+    npx tauri build --bundles "${BUNDLES}" --config "${RELEASE_CONFIG}")
 
 readonly BUNDLE="${LAUNCHER}/src-tauri/target/release/bundle"
 readonly DIST="${LAUNCHER}/dist/${VERSION}"
+ARCHIVE="$(update_archive "${UPDATER_PLATFORM}" "${VERSION}")"
+readonly ARCHIVE
 mkdir -p "${DIST}"
-rm -f "${DIST}/latest-${UPDATER_PLATFORM}.json"
+# What an earlier signing left is not of this build.
+rm -f "${DIST:?}/latest-${UPDATER_PLATFORM}.json" "${DIST:?}/${ARCHIVE}.sig"
 
 if [[ "${KIT_PLATFORM}" == mac-* ]]; then
-  readonly ARCHIVE="Azura-Launcher_${VERSION}_aarch64.app.tar.gz"
-  readonly DOWNLOAD="Azura-Launcher_${VERSION}_aarch64.dmg"
+  readonly DOWNLOAD="$(mac_download "${VERSION}")"
   cp "${BUNDLE}/macos/Azura Launcher.app.tar.gz" "${DIST}/${ARCHIVE}"
-  cp "${BUNDLE}/macos/Azura Launcher.app.tar.gz.sig" "${DIST}/${ARCHIVE}.sig"
   cp "$(find "${BUNDLE}/dmg" -name "*.dmg" -print -quit)" "${DIST}/${DOWNLOAD}"
   # The published copy lives in dist/; leaving the DMG in target/ would show a second
   # "Azura Launcher" when searching the Mac, so only the .app stays there.
@@ -150,29 +157,16 @@ if [[ "${KIT_PLATFORM}" == mac-* ]]; then
   fi
 elif [[ "${KIT_PLATFORM}" == win-* ]]; then
   # The installer is what players download and what the updater runs to update.
-  readonly ARCHIVE="Azura-Launcher_${VERSION}_x64-setup.exe"
   readonly GENERATED_INSTALLER="$(find "${BUNDLE}/nsis" -name "*-setup.exe" -print -quit)"
   if [[ -z "${GENERATED_INSTALLER}" ]]; then
     echo "No installer in ${BUNDLE}/nsis." >&2
     exit 1
   fi
   cp "${GENERATED_INSTALLER}" "${DIST}/${ARCHIVE}"
-  cp "${GENERATED_INSTALLER}.sig" "${DIST}/${ARCHIVE}.sig"
 else
   # The AppImage is what players download and what the updater replaces itself with.
-  readonly ARCHIVE="Azura-Launcher_${VERSION}_amd64.AppImage"
   readonly GENERATED_APPIMAGE="$(find "${BUNDLE}/appimage" -name "*.AppImage" -print -quit)"
   cp "${GENERATED_APPIMAGE}" "${DIST}/${ARCHIVE}"
-  cp "${GENERATED_APPIMAGE}.sig" "${DIST}/${ARCHIVE}.sig"
 fi
 
-readonly BASE_URL="${AZURA_UPDATE_BASE_URL:-$(version_download_url "${VERSION}")}"
-echo "==> Writing latest-${UPDATER_PLATFORM}.json"
-node -e '
-  const fs = require("fs");
-  const [file, platform, url, sigFile] = process.argv.slice(1);
-  const entry = { [platform]: { signature: fs.readFileSync(sigFile, "utf8").trim(), url } };
-  fs.writeFileSync(file, JSON.stringify(entry, null, 2) + "\n");
-' "${DIST}/latest-${UPDATER_PLATFORM}.json" "${UPDATER_PLATFORM}" "${BASE_URL}/${ARCHIVE}" "${DIST}/${ARCHIVE}.sig"
-
-echo "==> Done. Files in ${DIST}/"
+echo "==> Done. Files in ${DIST}/, not signed yet (scripts/sign-launcher.sh)"

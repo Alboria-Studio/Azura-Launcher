@@ -14,14 +14,16 @@
 # A release publishes the platforms that built: one whose build fails is left out, and a manual run
 # with "Publish" on adds it to that version's release later.
 #
-# The building is Azura's own (scripts/release-launcher.sh); deciding whether a version is released
-# and publishing it are Alboria-Studio/release-tools' reusable workflows, at its tag v1. They publish
+# The building and the signing are Azura's own (scripts/release-launcher.sh, scripts/sign-launcher.sh),
+# in different jobs: a build runs the code of hundreds of packages, so it never gets the signing key.
+# Deciding whether a version is released and publishing it are Alboria-Studio/release-tools' reusable
+# workflows, at a fixed commit (README, Updating the pinned actions). They publish
 # to the release channel: the files under launcher-v<version>/, the installers again under latest/
 # with fixed names, launcher-updates/latest.json, and that latest.json also to the legacy GitHub
 # releases repository that launchers older than 0.6.9 read (scripts/release-common.sh).
 #
 # Secrets:
-#   TAURI_SIGNING_PRIVATE_KEY           the update signing key (its contents)
+#   TAURI_SIGNING_PRIVATE_KEY           the update signing key (its contents), for the Sign job only
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
 #   R2_ACCESS_KEY_ID                    an R2 API token that can only read and write the bucket
 #   R2_SECRET_ACCESS_KEY                azura-updates (Object Read & Write), its two halves
@@ -75,7 +77,7 @@ jobs:
       publish: ${{ steps.version.outputs.publish }}
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Fails with a clear message when the three versions disagree, or when the branch carries
       # anything but a release (test builds get their version from Publish test build only).
@@ -121,9 +123,9 @@ jobs:
   status:
     name: Status
     needs: version
-    uses: Alboria-Studio/release-tools/.github/workflows/channel-status.yml@v1
+    uses: Alboria-Studio/release-tools/.github/workflows/channel-status.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
     with:
-      tools_ref: v1
+      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
       version: ${{ needs.version.outputs.version }}
       manifest_prefix: launcher-updates
 
@@ -144,7 +146,7 @@ jobs:
           # Ubuntu 22.04, as the Linux kit is built: the AppImage then needs no newer glibc than 2.35.
           - platform: linux-amd64
             runner: ubuntu-22.04
-          # The NSIS installer, built and signed for the updater on Windows itself.
+          # The NSIS installer, built on Windows itself.
           - platform: win-amd64
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
@@ -155,10 +157,10 @@ jobs:
 
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -169,13 +171,12 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev libxdo-dev libssl-dev build-essential file libfuse2 libudev-dev
 
+      # Compiled from nothing: a cache of compiled code is trusted as it comes, so whatever wrote it
+      # would reach the players.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
         with:
-          workspaces: src-tauri
+          toolchain: stable
 
       - name: Get the kit
         run: scripts/fetch-kit.sh "${{ matrix.platform }}"
@@ -184,14 +185,17 @@ jobs:
       # ncnn on Linux and Windows). Its downloads are pinned by SHA-256 and kept between runs.
       - name: Set up uv (the Core ML conversion's Python)
         if: startsWith(matrix.platform, 'mac-')
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          # Of uv-aarch64-apple-darwin.tar.gz in uv's release: change it with the version.
+          checksum: 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
+          enable-cache: false
 
       - name: Cache the upscaler's downloads
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            src-tauri/upscaler-build/downloads
-            src-tauri/upscaler-build/convert-venv
+          path: src-tauri/upscaler-build/downloads
           key: upscaler-${{ matrix.platform }}-${{ hashFiles('scripts/build-upscaler.sh') }}
 
       - name: Build the upscaler
@@ -200,38 +204,83 @@ jobs:
       - name: Install the launcher's packages
         run: npm ci
 
-      # The key reaches the build through the environment only; Tauri reads it and never prints it.
       - name: Build the release
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: scripts/release-launcher.sh
 
-      # dist/<version>/ with the platform's files and its manifest entry, which the Publish job
-      # merges with the other platforms'.
+      # dist/<version>/ with the platform's files, which the Sign job takes.
       - name: Keep the release
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: launcher-${{ matrix.platform }}
+          name: unsigned-${{ matrix.platform }}
           path: dist/
           retention-days: 7
 
-  # Publishes the platforms that built, even when another one failed (with none, it fails). A push
+  # Signs the platforms that built, even when another one failed (with none, it fails), and writes
+  # their manifest entries. The only job with the signing key: it runs nothing the build made, and
+  # no action but GitHub's own. Not in pull requests, whose code nobody has accepted yet.
+  sign:
+    name: Sign
+    needs: [version, launcher]
+    if: ${{ !cancelled() && needs.launcher.result != 'skipped' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # Tauri's command line only, at the version and hash package-lock.json has.
+      - name: Install Tauri's signer
+        run: npm ci --ignore-scripts
+
+      - name: Get the launchers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unsigned-*
+          path: dist
+          merge-multiple: true
+
+      # The key reaches the signer through the environment only, which never prints it.
+      - name: Sign the launchers
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: scripts/sign-launcher.sh "${VERSION}"
+
+      # What the Publish job takes, and nothing else. Overwritten when the run's failed jobs are run
+      # again and this one signs one more platform.
+      - name: Keep the signed launchers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launcher-signed
+          path: dist/
+          retention-days: 7
+          overwrite: true
+
+  # Publishes the platforms that were signed, even when another one failed to build. A push
   # publishes a new version only; by hand with "Publish" on, a released version gets this run's
   # platforms added.
   publish:
     name: Publish
-    needs: [version, status, launcher]
+    needs: [version, status, sign]
     if: >-
-      !cancelled() && needs.status.result == 'success' && needs.launcher.result != 'skipped' &&
+      !cancelled() && needs.status.result == 'success' && needs.sign.result == 'success' &&
       needs.version.outputs.publish == 'true' &&
       (github.event_name == 'workflow_dispatch' || needs.status.outputs.status == 'new')
-    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@v1
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
     with:
-      tools_ref: v1
+      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
       version: ${{ needs.version.outputs.version }}
       manifest_prefix: launcher-updates
       files_prefix: launcher-v
+      artifact_pattern: launcher-signed
       installers_prefix: latest
       # The kit the launchers bundle, recorded as launcher-v<version>/kit.toml (never replaced), so
       # Pin kit can name this launcher to pin its kit again.
