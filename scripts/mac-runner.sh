@@ -4,9 +4,9 @@
 #
 # GitHub's hosted macOS arm64 machines are sometimes short ("capacity constraints"): a job then
 # waits in the queue and is cancelled after about 15 minutes without having started. The macOS jobs
-# of this repository's Release workflow and of Alboria-Studio/Azura's Runtime kit workflow (which Publish
-# kit runs) take their machine from the repository variable MAC_RUNNER, and ask GitHub for
-# macos-latest while it is unset. Given the stuck run, this script:
+# of this repository's workflows and of Alboria-Studio/Azura's Runtime kit workflow (which Publish kit
+# runs) take their machine from the repository variable MAC_RUNNER, and ask GitHub for macos-latest
+# while it is unset. Given the stuck run, this script:
 #   1. sets MAC_RUNNER to azura-mac in the run's repository;
 #   2. cancels the run if it is still going, re-runs its failed and cancelled jobs, and checks that
 #      the macOS job now asks for azura-mac;
@@ -14,10 +14,15 @@
 #      and unregisters itself when the job ends;
 #   4. deletes MAC_RUNNER again, also when the script fails or is stopped with Ctrl-C.
 #
-# Only pushes and manual runs read MAC_RUNNER: pull requests always ask GitHub for a macOS machine,
-# so no pull request can run code on this Mac (Azura-Launcher is public). While the script runs,
-# another push that starts a macOS job in the same repository would also ask for azura-mac: run it
-# when nothing else is being released there.
+# When to run it: at once for a run that publishes; for a pull request's checks, the second time
+# GitHub leaves the job without a machine. A check that ran and failed is a real failure.
+#
+# Azura-Launcher is public, so no outside code may reach this Mac. The workflows ignore MAC_RUNNER in
+# a fork's pull request, but a fork can write its own workflow and ask for azura-mac by name. So
+# this script refuses a run of another repository's branch, and does not offer the Mac while such a
+# run is under way. GitHub also holds every outside contributor's run until it is approved: approve
+# none while this script runs. Another push that starts a macOS job in the same repository would
+# also ask for azura-mac: run it when nothing else is being released there.
 #
 # The job runs as you, with its own home folder under the runner's folder (~/.azura-runner, or
 # AZURA_RUNNER_DIR), so git, npm and Rust settings and caches stay out of yours; the Mac is kept
@@ -57,6 +62,23 @@ readonly repo run_id
 
 [[ "$(uname -sm)" == "Darwin arm64" ]] || fail "this runs the mac-arm64 job, so it needs an Apple Silicon Mac."
 gh auth status >/dev/null 2>&1 || fail "gh is not signed in (gh auth login)."
+
+# Whose branch the run builds: a pull request's may come from a fork.
+head_repo="$(gh api "repos/${repo}/actions/runs/${run_id}" -q '.head_repository.full_name // ""')"
+[[ "${head_repo}" == "${repo}" ]] ||
+  fail "the run builds a branch of '${head_repo:-a deleted repository}', not of ${repo}: no outside code runs on this Mac."
+
+# Fails while a run of another repository's branch is under way or waits for a machine.
+refuse_outside_runs() {
+  local status outside
+  for status in queued in_progress pending requested; do
+    outside="$(gh api "repos/${repo}/actions/runs?status=${status}&per_page=100" \
+      -q "[.workflow_runs[] | select((.head_repository.full_name // \"\") != \"${repo}\") | .html_url] | join(\" \")")" ||
+      fail "the runs under way in ${repo} could not be read."
+    [[ -z "${outside}" ]] || fail "outside code is being checked now, so this Mac is not offered: ${outside}"
+  done
+}
+refuse_outside_runs
 
 # The runner and the variable are only meant to exist while the job runs: removed on any exit.
 cleanup() {
@@ -118,6 +140,9 @@ for _ in $(seq 1 24); do
 done
 [[ "${asks_for_mac}" -gt 0 ]] ||
   fail "no job of the re-run asks for ${LABEL}: it still asks GitHub for a macOS machine."
+
+# Again, right before this Mac is offered: the lines above may have taken minutes.
+refuse_outside_runs
 
 # Ephemeral: the runner takes one job and unregisters itself. The token is short-lived and only
 # passed to the runner's own configuration.
