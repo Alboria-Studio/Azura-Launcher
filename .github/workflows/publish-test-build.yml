@@ -12,10 +12,11 @@
 #      kits/versions/x.y.z-test.M.toml, the runtime's tag kit-x.y.z-test.M). When it already has one
 #      (a test build that changes only the launcher), that kit is reused, whatever its version
 #      (x.y.z-test.2, or x.y.z): launcher 0.7.5-test.3 may bundle kit 0.7.5-test.2;
-#   4. Launcher: builds and signs the three launchers with version x.y.z-test.N and that kit. The
+#   4. Launcher: builds the three launchers with version x.y.z-test.N and that kit. The
 #      version is set only in each build machine's checkout (scripts/set-launcher-version.sh), and
 #      the kit is read from its published version file (scripts/fetch-kit.sh --version), so neither
-#      the branch's version nor its kit.toml changes;
+#      the branch's version nor its kit.toml changes. Then Sign, a job of its own, signs them: a
+#      build runs the code of hundreds of packages, so it never gets the signing key;
 #   5. Kit record: the kit.toml of that kit (scripts/kit-record.sh: kit.toml's header and the kit
 #      version file's lines, what Pin kit would write), kept as an artifact;
 #   6. Publish: publishes them to the testing channel (release-tools' publish-launcher.yml): the
@@ -27,13 +28,14 @@
 # ("Test build" x.y.z-test.N) promotes the kit it recorded into the release: kit.toml pins it, and
 # the release x.y.z is built with it.
 #
-# A launcher that fails to build is left out, as in a release; re-running its failed job and the
-# Publish job adds it to the same test build.
+# A launcher that fails to build is left out, as in a release; re-running the failed jobs (Sign and
+# Publish run again after them) adds it to the same test build.
 #
 # Secrets: AZURA_RELEASE_TOKEN (Contents: read and write on Alboria-Studio/Azura, to clone it and
 # tag the kit's commit), R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY (Object Read & Write on the
 # bucket azura-updates), TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (the
-# update signing key, the same as releases'). The testing channel needs no RELEASES_TOKEN.
+# update signing key, the same as releases', for the Sign job only). The testing channel needs no
+# RELEASES_TOKEN.
 
 name: Publish test build
 
@@ -63,7 +65,7 @@ jobs:
       runtime_ref: ${{ steps.version.outputs.runtime_ref }}
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check the release branch
         id: version
@@ -99,9 +101,9 @@ jobs:
   next:
     name: Next version
     needs: version
-    uses: Alboria-Studio/release-tools/.github/workflows/next-test-version.yml@v1
+    uses: Alboria-Studio/release-tools/.github/workflows/next-test-version.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
     with:
-      tools_ref: v1
+      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
       launcher_version: ${{ needs.version.outputs.version }}
       manifest_prefix: launcher-updates
       files_prefix: launcher-v
@@ -118,15 +120,15 @@ jobs:
   kit:
     name: Test kit
     needs: [version, next]
-    uses: Alboria-Studio/release-tools/.github/workflows/publish-kit.yml@v1
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-kit.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
     with:
-      tools_ref: v1
+      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
       runtime_repository: Alboria-Studio/Azura
       ref: ${{ needs.version.outputs.runtime_ref }}
       launcher_version: ${{ needs.version.outputs.version }}
       kind: test
       archive_prefix: azura-kit
-      linux_toolchain_image: ghcr.io/alboria-studio/azura-toolchain:jammy-2
+      linux_toolchain_image: ghcr.io/alboria-studio/azura-toolchain@sha256:7f3b5bdf00bf9ce896672be82e58a71dbac1a282419f727eb4adfea7f9c350e4 # jammy-2
       sdk_version: 0.10.0
       # GitHub's macOS machine, or our own Mac when GitHub has none to give (scripts/mac-runner.sh).
       mac_runner: ${{ vars.MAC_RUNNER || 'macos-latest' }}
@@ -159,7 +161,7 @@ jobs:
           # Ubuntu 22.04, as the Linux kit is built: the AppImage then needs no newer glibc than 2.35.
           - platform: linux-amd64
             runner: ubuntu-22.04
-          # The NSIS installer, built and signed for the updater on Windows itself.
+          # The NSIS installer, built on Windows itself.
           - platform: win-amd64
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
@@ -173,10 +175,10 @@ jobs:
 
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -187,13 +189,12 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev libxdo-dev libssl-dev build-essential file libfuse2 libudev-dev
 
+      # Compiled from nothing: a cache of compiled code is trusted as it comes, so whatever wrote it
+      # would reach the players.
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
         with:
-          workspaces: src-tauri
+          toolchain: stable
 
       # The kit just published or reused, from its version file; kit.toml stays as the branch has it.
       - name: Get the kit ${{ needs.kit.outputs.kit_version }}
@@ -203,14 +204,17 @@ jobs:
       # ncnn on Linux and Windows). Its downloads are pinned by SHA-256 and kept between runs.
       - name: Set up uv (the Core ML conversion's Python)
         if: startsWith(matrix.platform, 'mac-')
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          # Of uv-aarch64-apple-darwin.tar.gz in uv's release: change it with the version.
+          checksum: 9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
+          enable-cache: false
 
       - name: Cache the upscaler's downloads
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            src-tauri/upscaler-build/downloads
-            src-tauri/upscaler-build/convert-venv
+          path: src-tauri/upscaler-build/downloads
           key: upscaler-${{ matrix.platform }}-${{ hashFiles('scripts/build-upscaler.sh') }}
 
       - name: Build the upscaler
@@ -224,26 +228,71 @@ jobs:
       - name: Set the version ${{ needs.next.outputs.version }}
         run: scripts/set-launcher-version.sh "${TEST_VERSION}"
 
-      # The key reaches the build through the environment only; Tauri reads it and never prints it.
       - name: Build the test build
+        run: scripts/release-launcher.sh
+
+      # dist/<x.y.z-test.N>/ with the platform's files, which the Sign job takes.
+      - name: Keep the test build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ matrix.platform }}
+          path: dist/
+          retention-days: 7
+
+  # Signs the platforms that built, even when another one failed (with none, it fails), and writes
+  # their manifest entries. The only job with the signing key: it runs nothing the build made, and
+  # no action but GitHub's own.
+  sign:
+    name: Sign
+    needs: [next, launcher]
+    if: ${{ !cancelled() && needs.launcher.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # Tauri's command line only, at the version and hash package-lock.json has.
+      - name: Install Tauri's signer
+        run: npm ci --ignore-scripts
+
+      - name: Get the launchers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unsigned-*
+          path: dist
+          merge-multiple: true
+
+      # The key reaches the signer through the environment only, which never prints it.
+      - name: Sign the launchers
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: scripts/release-launcher.sh
+          VERSION: ${{ needs.next.outputs.version }}
+        run: scripts/sign-launcher.sh "${VERSION}"
 
-      # dist/<x.y.z-test.N>/ with the platform's files and its manifest entry.
-      - name: Keep the test build
-        uses: actions/upload-artifact@v7
+      # What the Publish job takes, and nothing else. Overwritten when the run's failed jobs are run
+      # again and this one signs one more platform.
+      - name: Keep the signed launchers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: launcher-${{ matrix.platform }}
+          name: launcher-signed
           path: dist/
           retention-days: 7
+          overwrite: true
 
   # The kit record published beside the launchers. One job writes it from the kit version file,
   # which is never replaced once published, so it is the same file the launcher jobs read their
   # kit from. It travels to the Publish job as the artifact kit-toml (publish-launcher.yml's
-  # kit_toml_artifact), whose name must not match the launchers' artifact pattern (launcher-*):
-  # the record is downloaded apart, never among the version's files.
+  # kit_toml_artifact), whose name must not match the launchers' artifact pattern
+  # (launcher-signed): the record is downloaded apart, never among the version's files.
   record:
     name: Kit record
     needs: kit
@@ -251,7 +300,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Write the kit record of ${{ needs.kit.outputs.kit_version }}
         env:
@@ -262,32 +311,33 @@ jobs:
           cat kit-record/kit.toml
 
       - name: Keep the kit record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kit-toml
           path: kit-record/kit.toml
           retention-days: 7
 
-  # Publishes the platforms that built, even when another one failed (with none, it fails), to the
+  # Publishes the platforms that were signed, even when another one failed to build, to the
   # testing channel only: the version x.y.z-test.N says so. Not !failure() here: a launcher that
   # failed must not stop the others from being published, so the jobs before it are checked one
   # by one instead: the version, and a kit that was built (the kit call succeeded) or reused (its
   # build jobs were skipped, whatever result GitHub then gives the call).
   publish:
     name: Publish
-    needs: [next, kit, record, launcher]
+    needs: [next, kit, record, sign]
     if: >-
       !cancelled() && needs.next.result == 'success' &&
       (needs.kit.result == 'success' || needs.kit.outputs.reused == 'true') &&
       needs.kit.outputs.kit_version != '' && needs.record.result == 'success' &&
-      needs.launcher.result != 'skipped'
+      needs.sign.result == 'success'
 
-    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@v1
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
     with:
-      tools_ref: v1
+      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
       version: ${{ needs.next.outputs.version }}
       manifest_prefix: launcher-updates
       files_prefix: launcher-v
+      artifact_pattern: launcher-signed
       # The kit record, the Kit record job's artifact.
       kit_toml_artifact: kit-toml
       r2_bucket: azura-updates

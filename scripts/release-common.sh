@@ -92,6 +92,31 @@ release_notes() {
   printf '%s\n' "${notes}"
 }
 
+# The updater's names for the platforms a launcher is built for ({os}-{arch}, the keys of
+# latest.json).
+# shellcheck disable=SC2034 # read by sign-launcher.sh
+readonly UPDATER_PLATFORMS=(darwin-aarch64 linux-x86_64 windows-x86_64)
+
+# Prints the name of a version's update archive for one of them: what an installed launcher
+# downloads to update itself, and the file that is signed. On Linux and Windows it is also what
+# players download; on macOS they download the .dmg (mac_download).
+update_archive() {
+  case "$1" in
+    darwin-aarch64) printf 'Azura-Launcher_%s_aarch64.app.tar.gz' "$2" ;;
+    linux-x86_64) printf 'Azura-Launcher_%s_amd64.AppImage' "$2" ;;
+    windows-x86_64) printf 'Azura-Launcher_%s_x64-setup.exe' "$2" ;;
+    *)
+      echo "No launcher is built for '$1'." >&2
+      return 1
+      ;;
+  esac
+}
+
+# Prints the name of a version's disk image, macOS' download.
+mac_download() {
+  printf 'Azura-Launcher_%s_aarch64.dmg' "$1"
+}
+
 # Where a version's files are downloaded from (the base of the URLs in its manifest entries).
 version_download_url() {
   printf '%s/%s%s' "${DOWNLOADS_URL}" "${FILES_PREFIX}" "$1"
