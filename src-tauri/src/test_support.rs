@@ -91,6 +91,17 @@ pub fn example_save(dir: &Path, mark: &str, by_seat: bool) {
     write(dir, "azura-save/damaged/abc", "set aside");
 }
 
+/// The text of the file at `path`. Windows does not let a file be read while another handle has it locked,
+/// as a game has its lock file: that one is only said to be there.
+fn text_of(path: &Path) -> String {
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    match std::fs::read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if cfg!(windows) && error.raw_os_error() == Some(ERROR_LOCK_VIOLATION) => "(locked)".into(),
+        Err(error) => panic!("{}: {error}", path.display()),
+    }
+}
+
 /// Every file under `dir` with its text, sorted.
 pub fn files_in(dir: &Path) -> Vec<(String, String)> {
     fn add(dir: &Path, prefix: &str, files: &mut Vec<(String, String)>) {
@@ -99,7 +110,7 @@ pub fn files_in(dir: &Path) -> Vec<(String, String)> {
             if entry.path().is_dir() {
                 add(&entry.path(), &format!("{path}/"), files);
             } else {
-                files.push((path, String::from_utf8_lossy(&std::fs::read(entry.path()).unwrap()).into_owned()));
+                files.push((path, text_of(&entry.path())));
             }
         }
     }
