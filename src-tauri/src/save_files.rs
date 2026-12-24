@@ -37,8 +37,15 @@ const FILE_FOLDERS: [&str; 2] = ["achievements", "finds"];
 pub const OWN_FOLDER: &str = "azura-save";
 /// The runtime's record of the files as it last closed them, and its good copies of them. They are
 /// about the replaced files: with them, the runtime could take the new ones for damaged and put the
-/// old ones back, so they go too. The runtime makes them again.
-const ABOUT_THE_OLD_FILES: [&str; 2] = ["azura-save/checks.toml", "azura-save/good"];
+/// old ones back, so they go too. The runtime makes them again. The values that the start of the
+/// account's progress sent (`save_accounts::BASE_FILE`) are about them as well: beside other files,
+/// what those hold would look like newly earned progress.
+const ABOUT_THE_OLD_FILES: [&str; 3] = ["azura-save/checks.toml", "azura-save/good", "azura-save/started.json"];
+/// The empty file a game holds a lock on while it runs on the save. It never leaves its place: a file
+/// put there instead would not have the lock.
+const LOCK_FILE: &str = "azura-save/in-use.lock";
+/// The folder of the player's finds, which go to the account on their own.
+const FINDS: &str = "finds";
 const SWAP: &str = "azura-save/swap";
 const JOURNAL: &str = "swap.json";
 const JOURNAL_FORMAT: u32 = 1;
@@ -250,11 +257,38 @@ fn units(save: &Path) -> io::Result<Vec<String>> {
     Ok(found)
 }
 
+/// Every top-level name in a saves folder that something of the save in it, or of the other players',
+/// is under. A move that replaces the saves takes these.
+pub fn top_names(root: &Path) -> io::Result<Vec<String>> {
+    let mut names = vec![OWN_FOLDER.to_owned()];
+    for unit in units(root)? {
+        let name = unit.split('/').next().unwrap_or_default().to_owned();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}
+
+/// Each file of a save with its size and when it was written: another list means that the save changed.
+pub type Print = Vec<(String, u64, Option<std::time::SystemTime>)>;
+
+pub fn print_of(save: &Path) -> io::Result<Print> {
+    let files = list(save)?.into_iter().map(|path| {
+        let about = fs::metadata(within(save, &path))?;
+        Ok((path, about.len(), about.modified().ok()))
+    });
+    files.collect()
+}
+
 /// What a replacement covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     /// Every file of the save.
     Whole,
+    /// Every file but the finds: the account's progress takes their place, and a find that was not
+    /// sent yet is nowhere else.
+    Progress,
     /// Only this folder of it, one of FOLDERS.
     Folder(&'static str),
 }
@@ -285,6 +319,8 @@ pub fn sources_in(folder: &Path, path: &str) -> io::Result<Vec<Source>> {
 pub struct Staged {
     save: PathBuf,
     incoming: Vec<String>,
+    /// The files that were copied.
+    files: Vec<String>,
     scope: Scope,
     /// Whether `swap.json` is written: from then on it decides what happens to the copy.
     recorded: bool,
@@ -294,7 +330,7 @@ pub struct Staged {
 /// checking each against what it has to be. The save itself is not touched yet.
 pub fn stage(save: &Path, sources: &[Source], scope: Scope) -> Result<Staged, StageError> {
     recover(save)?;
-    let mut staged = Staged { save: save.to_path_buf(), incoming: Vec::new(), scope, recorded: false };
+    let mut staged = Staged { save: save.to_path_buf(), incoming: Vec::new(), files: Vec::new(), scope, recorded: false };
     let new = within(save, SWAP).join("new");
     disk::step()?;
     fs::create_dir_all(&new).map_err(|e| at(&new, e))?;
@@ -313,6 +349,7 @@ pub fn stage(save: &Path, sources: &[Source], scope: Scope) -> Result<Staged, St
         if !staged.incoming.iter().any(|known| known == unit) {
             staged.incoming.push(unit.to_owned());
         }
+        staged.files.push(path.clone());
     }
     Ok(staged)
 }
@@ -330,8 +367,16 @@ impl Staged {
     /// an error the old ones are back; when not even that could be done, `swap.json` stays and
     /// `recover` ends it, so `recover` has to run before anything uses the save again.
     pub fn commit(mut self) -> io::Result<()> {
+        // Kept until everything is in place, so that no game takes the save in the middle.
+        let _lock = lock(&self.save)?;
+        // Once `swap.json` is there, a file that does not wait means one already in place.
+        let new = within(&self.save, SWAP).join("new");
+        if let Some(gone) = self.files.iter().find(|file| !within(&new, file).is_file()) {
+            return Err(io::Error::other(format!("{gone} is no longer among the files to put in the save")));
+        }
         let mut units: Vec<String> = match self.scope {
             Scope::Whole => units(&self.save)?,
+            Scope::Progress => units(&self.save)?.into_iter().filter(|unit| !is_inside(FINDS, unit)).collect(),
             Scope::Folder(folder) => vec![folder.to_owned()],
         };
         for unit in &self.incoming {
@@ -481,6 +526,7 @@ pub fn recover(save: &Path) -> io::Result<bool> {
         }
         Err(error) => return Err(at(&path, error)),
     };
+    let _lock = lock(save)?;
     let journal: Journal = serde_json::from_slice(&text).map_err(|e| at(&path, e.into()))?;
     if journal.format != JOURNAL_FORMAT || !journal.units.iter().chain(&journal.incoming).all(|unit| is_unit(unit)) {
         return Err(io::Error::other(format!("{}: not a replacement this launcher knows", path.display())));
@@ -493,6 +539,43 @@ pub fn recover(save: &Path) -> io::Result<bool> {
     log::info!("A replacement of the save that was cut is now {}.", if journal.undo { "undone" } else { "finished" });
     finish(save);
     Ok(true)
+}
+
+/// Why a save cannot change now: a game runs on it.
+#[derive(Debug)]
+struct InUse(PathBuf);
+
+impl std::fmt::Display for InUse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: a game is running on this save", self.0.display())
+    }
+}
+
+impl std::error::Error for InUse {}
+
+/// Whether `error` says that a game runs on the save.
+pub fn is_in_use(error: &io::Error) -> bool {
+    error.get_ref().is_some_and(|inner| inner.is::<InUse>())
+}
+
+/// Takes the lock that a game holds while it runs on `save`, until what this returns is dropped; an
+/// error (`is_in_use`) when a game has it. `None` when no game has ever run on the save with a lock, or
+/// the disk has none, as some network folders: the runtime goes on without it there too.
+pub fn lock(save: &Path) -> io::Result<Option<File>> {
+    let path = within(save, LOCK_FILE);
+    let file = match File::open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(at(&path, error)),
+    };
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(fs::TryLockError::WouldBlock) => Err(io::Error::other(InUse(save.to_path_buf()))),
+        Err(fs::TryLockError::Error(error)) => {
+            log::warn!("{} cannot be locked: {error}", path.display());
+            Ok(None)
+        }
+    }
 }
 
 /// Lets the tests make a step on the disk fail.
@@ -685,5 +768,23 @@ mod tests {
         drop(stage(&root, &[], Scope::Whole).unwrap());
         assert_eq!(files_in(&root), before);
         assert!(example_files("old", false).iter().all(|file| before.contains(file)));
+    }
+
+    #[test]
+    fn files_taken_away_before_the_swap_stop_it() {
+        let (save, backup) = (TempFolder::new("taken-save"), TempFolder::new("taken-backup"));
+        example_save(&save, "old", true);
+        example_save(&backup, "new", true);
+        let paths = list(&backup).unwrap();
+        let before = files_in(&save);
+        let sources: Vec<Source> = paths.iter().map(|path| Source { file: within(&backup, path), path: path.clone(), expected: None }).collect();
+        // Everything that waited, a folder of it, or one file.
+        for taken in ["", "new/4D5308AB", &format!("new/{}", paths[0])] {
+            let staged = stage(&save, &sources, Scope::Whole).unwrap();
+            let path = within(&save, SWAP).join(taken);
+            if path.is_dir() { fs::remove_dir_all(path).unwrap() } else { fs::remove_file(path).unwrap() }
+            assert!(staged.commit().is_err());
+            assert_eq!(files_in(&save), before, "{taken}");
+        }
     }
 }

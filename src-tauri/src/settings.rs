@@ -18,6 +18,7 @@
 //! `null`, and the interface fills it from the selected preset (the preset table lives in
 //! `src/graphics.js`, so it is not duplicated here).
 
+use crate::legal_texts::{self, Document, Text};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -263,6 +264,19 @@ struct LauncherFile {
     saves_documents_move_done: bool,
     minimize_while_playing: bool,
     account: Option<String>,
+    /// The id of the Alboria account last signed in, which says whose save is played also offline
+    /// (`save_accounts.rs`). `None` with a local account.
+    account_id: Option<u64>,
+    /// The accounts whose player closed, on this computer, the notice of what Azura sends to Alboria.
+    /// Nothing of the progress of any other is sent (`account_save.rs`).
+    progress_told: Vec<u64>,
+    /// The versions of Alboria's terms and privacy notice last shown on this computer
+    /// (`legal_texts.rs`).
+    terms_shown: Option<String>,
+    privacy_shown: Option<String>,
+    /// The launcher was installed new here, and has not recorded yet the terms and the privacy notice
+    /// that were in force: they are no change for this player.
+    texts_to_learn: bool,
     testing_builds: bool,
     tester: bool,
 }
@@ -281,6 +295,11 @@ impl Default for LauncherFile {
             saves_documents_move_done: false,
             minimize_while_playing: true,
             account: None,
+            account_id: None,
+            progress_told: Vec::new(),
+            terms_shown: None,
+            privacy_shown: None,
+            texts_to_learn: false,
             testing_builds: false,
             tester: false,
         }
@@ -401,6 +420,91 @@ impl SettingsPaths {
         }
         file.tester = tester;
         self.save_launcher_file(&file)
+    }
+
+    /// Records the id of the account that signed in, or that it is not known. Only writes the file
+    /// when the value changes.
+    pub fn set_account_id(&self, id: Option<u64>) -> Result<(), String> {
+        let mut file = self.load_launcher_file()?;
+        if file.account_id == id {
+            return Ok(());
+        }
+        file.account_id = id;
+        self.save_launcher_file(&file)
+    }
+
+    /// Whether the player of `account` was told, on this computer, what is sent of their progress.
+    pub fn progress_told(&self, account: u64) -> Result<bool, String> {
+        Ok(self.load_launcher_file()?.progress_told.contains(&account))
+    }
+
+    /// Records that the player of `account` was told.
+    pub fn set_progress_told(&self, account: u64) -> Result<(), String> {
+        let mut file = self.load_launcher_file()?;
+        if file.progress_told.contains(&account) {
+            return Ok(());
+        }
+        file.progress_told.push(account);
+        self.save_launcher_file(&file)
+    }
+
+    /// Notes that the launcher is new on this computer when it has no settings of its own yet. Called
+    /// when it starts, before anything writes them.
+    pub fn note_first_start(&self) -> Result<(), String> {
+        if self.launcher_config.exists() {
+            return Ok(());
+        }
+        self.save_launcher_file(&LauncherFile { texts_to_learn: true, ..LauncherFile::default() })
+    }
+
+    /// Those of `texts`, the ones in force, that changed since this computer last showed them. A new
+    /// installation records the first ones it hears of, which are no change.
+    pub fn changed_texts(&self, texts: Vec<Text>) -> Result<Vec<Text>, String> {
+        if self.load_launcher_file()?.texts_to_learn {
+            let first: Vec<Text> =
+                texts.iter().filter(|text| matches!(self.text_shown(text.document), Ok(None))).cloned().collect();
+            self.set_texts_shown(&first)?;
+            let mut file = self.load_launcher_file()?;
+            if file.terms_shown.is_some() && file.privacy_shown.is_some() {
+                file.texts_to_learn = false;
+                self.save_launcher_file(&file)?;
+            }
+        }
+        let (terms, privacy) = (self.text_shown(Document::Terms)?, self.text_shown(Document::Privacy)?);
+        Ok(legal_texts::not_shown(texts, |document| match document {
+            Document::Terms => terms.clone(),
+            Document::Privacy => privacy.clone(),
+        }))
+    }
+
+    /// The version of `document` last shown on this computer.
+    pub fn text_shown(&self, document: Document) -> Result<Option<String>, String> {
+        let file = self.load_launcher_file()?;
+        Ok(match document {
+            Document::Terms => file.terms_shown,
+            Document::Privacy => file.privacy_shown,
+        })
+    }
+
+    /// Records that this computer showed `texts`, unless it showed newer ones.
+    pub fn set_texts_shown(&self, texts: &[Text]) -> Result<(), String> {
+        let mut file = self.load_launcher_file()?;
+        for text in texts.iter().filter(|text| legal_texts::is_date(&text.version)) {
+            let shown = match text.document {
+                Document::Terms => &mut file.terms_shown,
+                Document::Privacy => &mut file.privacy_shown,
+            };
+            if shown.as_ref().is_none_or(|last| *last < text.version) {
+                *shown = Some(text.version.clone());
+            }
+        }
+        self.save_launcher_file(&file)
+    }
+
+    /// The Alboria account that plays, `None` with a local account or while its id is not known.
+    pub fn playing_account(&self) -> Result<Option<u64>, String> {
+        let file = self.load_launcher_file()?;
+        Ok(file.account_id.filter(|_| file.account.as_deref() == Some(ACCOUNT_ALBORIA)))
     }
 
     /// Whether this launcher takes test builds: Testing builds on, and an Alboria account with the
@@ -527,6 +631,8 @@ impl SettingsPaths {
         let account = settings.account.clone().filter(|account| account == ACCOUNT_ALBORIA || account == ACCOUNT_LOCAL);
         // Leaving the Alboria account forgets its tester flag: the next account says its own.
         let tester = stored.tester && account.as_deref() == Some(ACCOUNT_ALBORIA);
+        // Playing without an account forgets whose save was played.
+        let account_id = stored.account_id.filter(|_| account.as_deref() != Some(ACCOUNT_LOCAL));
         let launcher = LauncherFile {
             resolution_auto: true,
             ui_language: settings.ui_language.clone(),
@@ -539,6 +645,11 @@ impl SettingsPaths {
             saves_documents_move_done: stored.saves_documents_move_done,
             minimize_while_playing: settings.minimize_while_playing,
             account,
+            account_id,
+            progress_told: stored.progress_told,
+            terms_shown: stored.terms_shown,
+            privacy_shown: stored.privacy_shown,
+            texts_to_learn: stored.texts_to_learn,
             testing_builds: settings.testing_builds,
             tester,
         };
@@ -608,6 +719,45 @@ mod tests {
         assert_eq!(settings.gpu, None);
         // No account chosen yet: the welcome screen asks.
         assert_eq!(settings.account, None);
+    }
+
+    #[test]
+    fn the_account_that_plays_is_kept_until_the_player_leaves_it() {
+        let dir = temp_folder("account-id");
+        let paths = SettingsPaths::new(&dir);
+        let mut settings = sample_settings();
+        assert_eq!(paths.playing_account().unwrap(), None);
+        // The id arrives with the session, before the interface saves the choice.
+        paths.set_account_id(Some(42)).unwrap();
+        assert_eq!(paths.playing_account().unwrap(), None);
+        paths.save(&settings).unwrap();
+        assert_eq!(paths.playing_account().unwrap(), Some(42));
+        paths.set_account_id(Some(77)).unwrap();
+        paths.save(&settings).unwrap();
+        assert_eq!(paths.playing_account().unwrap(), Some(77));
+
+        // Saving the settings keeps who was told what is sent, each account on its own.
+        assert!(!paths.progress_told(77).unwrap());
+        paths.set_progress_told(77).unwrap();
+        paths.save(&paths.load().unwrap()).unwrap();
+        assert!(paths.progress_told(77).unwrap());
+        assert!(!paths.progress_told(42).unwrap());
+
+        // Having seen the terms is not having been told of the progress, nor the other way round.
+        assert_eq!(paths.text_shown(Document::Privacy).unwrap(), None);
+        let text = |document, version: &str| Text { document, version: version.into(), applies_from: version.into() };
+        paths.set_texts_shown(&[text(Document::Terms, "2026-12-23"), text(Document::Privacy, "soon")]).unwrap();
+        paths.set_texts_shown(&[text(Document::Terms, "2026-01-01")]).unwrap();
+        paths.save(&paths.load().unwrap()).unwrap();
+        assert_eq!(paths.text_shown(Document::Terms).unwrap().as_deref(), Some("2026-12-23"));
+        assert_eq!(paths.text_shown(Document::Privacy).unwrap(), None);
+        assert!(!paths.progress_told(42).unwrap());
+        // A local account forgets it, and signing in again waits for the new id.
+        settings.account = Some(ACCOUNT_LOCAL.into());
+        paths.save(&settings).unwrap();
+        settings.account = Some(ACCOUNT_ALBORIA.into());
+        paths.save(&settings).unwrap();
+        assert_eq!(paths.playing_account().unwrap(), None);
     }
 
     #[test]
@@ -937,5 +1087,27 @@ mod tests {
         let settings = paths.load().unwrap();
         assert!(!settings.testing_builds && !settings.tester);
         assert!(!paths.testing_channel().unwrap());
+    }
+
+    #[test]
+    fn a_new_installation_takes_the_first_texts_for_known() {
+        let text = |document, version: &str| Text { document, version: version.into(), applies_from: version.into() };
+        let first = || vec![text(Document::Terms, "2026-12-23"), text(Document::Privacy, "2026-12-23")];
+        let dir = TempFolder::new("texts-new");
+        let paths = SettingsPaths::new(&dir);
+        paths.note_first_start().unwrap();
+        // A service that names none, or one of them, leaves the rest for later.
+        assert_eq!(paths.changed_texts(Vec::new()).unwrap(), []);
+        assert_eq!(paths.changed_texts(vec![text(Document::Terms, "2026-12-23")]).unwrap(), []);
+        paths.note_first_start().unwrap();
+        assert_eq!(paths.changed_texts(first()).unwrap(), []);
+        let newer = vec![text(Document::Terms, "2026-12-23"), text(Document::Privacy, "2027-01-02")];
+        assert_eq!(paths.changed_texts(newer.clone()).unwrap(), newer[1..]);
+        // One that was here before is told of those in force.
+        let dir = TempFolder::new("texts-updated");
+        let paths = SettingsPaths::new(&dir);
+        paths.set_tester(true).unwrap();
+        paths.note_first_start().unwrap();
+        assert_eq!(paths.changed_texts(first()).unwrap(), first());
     }
 }

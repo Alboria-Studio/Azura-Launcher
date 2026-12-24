@@ -12,6 +12,7 @@
 
 import {
   FALLBACK_LOCALE,
+  elideItalianDate,
   interpolate,
   isSupportedLocale,
   lookup,
@@ -68,7 +69,7 @@ export const t = (key, vars) => {
     console.warn(`Missing translation key: ${key}`);
     return key;
   }
-  return interpolate(text, vars);
+  return interpolate(currentLocale === "it" ? elideItalianDate(text, vars) : text, vars);
 };
 
 /** Fills `el` with `text`, turning rich placeholders into their elements. */

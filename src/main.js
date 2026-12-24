@@ -75,6 +75,9 @@ import {
   getCompilerStatus,
   installCompiler,
   openAlboriaDiscord,
+  openAlboriaText,
+  legalChanges,
+  legalSeen,
   onRuntimeBuildProgress,
   onGamepadInput,
   showBuildLog,
@@ -92,6 +95,9 @@ import {
   repairSaves,
   resetSaves,
   restoreSaveBackup,
+  saveFilesMissing,
+  accountProgress,
+  alboriaAccount,
   saveSettings,
   onStartCheckOutcome,
   onUpdateDone,
@@ -104,6 +110,8 @@ import { createBuildTracker } from "./buildProgress.js";
 import { levelImagesDue, levelImagesHold } from "./levelImages.js";
 import { LOCK_ICON, completedBanner, renderAchievementsPage } from "./achievementsPage.js";
 import { setupAccount } from "./account.js";
+import { setupAccountProgress } from "./accountProgress.js";
+import { dayText, setupLegalNotice, setupNoticeScreen } from "./noticeScreen.js";
 import { mirrorSelects, syncMirrors } from "./selectMirror.js";
 import { setupDiagnostics } from "./diagnostics.js";
 
@@ -278,7 +286,9 @@ const toast = (() => {
     el.textContent = message;
     el.classList.add("is-visible");
     clearTimeout(timer);
-    timer = setTimeout(() => el.classList.remove("is-visible"), 2600);
+    // The messages about each account's save are longer, and stay long enough to be read.
+    const reading = state.saveStatus?.perAccount ? message.length * 60 : 0;
+    timer = setTimeout(() => el.classList.remove("is-visible"), Math.max(2600, reading));
   };
 })();
 
@@ -394,7 +404,7 @@ const setupReleaseNotes = async () => {
   // Escape closes the window too (a controller's Back presses its button, data-pad-back).
   document.addEventListener("keydown", (event) => {
     // The update question, above it, answers Escape first.
-    if (event.key === "Escape" && !document.getElementById("release-notes").hidden && document.getElementById("update-confirm").hidden) {
+    if (event.key === "Escape" && !event.defaultPrevented && !document.getElementById("release-notes").hidden && document.getElementById("update-confirm").hidden) {
       event.preventDefault();
       close();
     }
@@ -626,6 +636,15 @@ const launchErrorMessage = (error) => {
   }
 };
 
+/** Whether the game may open: when files of its save are missing the player is told, and says it. */
+const playsAnyway = async () => {
+  const missing = await saveFilesMissing().catch((error) => {
+    console.warn("Whether files of the save are missing could not be known:", error?.detail ?? error);
+    return false;
+  });
+  return !missing || notices.ask({ title: () => t("progress.bad.title"), text: () => [t("progress.bad.lost")] });
+};
+
 /**
  * The main button either opens the Installation view (no game files yet) or starts the game. The
  * game's output fills the log panel; its end re-enables the button.
@@ -670,6 +689,14 @@ const startGame = async (joinCode = null) => {
   setLogState("log.starting");
   renderPlay();
   try {
+    // The native side reads whose save it is from the saved settings.
+    if (saveTimer) await persistNow();
+    if (!(await playsAnyway())) {
+      state.game = "idle";
+      setLogState("progress.bad.lost", "error");
+      renderPlay();
+      return false;
+    }
     // With an update pending the game starts without online (system link), see update.js.
     if (offline) console.info(`Starting the game offline: launcher update ${state.update.version} pending.`);
     await launchGame(joinCode, offline);
@@ -697,10 +724,14 @@ const setupLaunch = () => {
     state.game = "idle";
     if (success) setLogState("log.exitOk", "ok");
     else if (code == null) setLogState("log.exitSignal", "error");
-    else setLogState("log.exitError", "error", { code });
+    else if (SAVE_EXIT_TEXTS[code]) {
+      setLogState(SAVE_EXIT_TEXTS[code], "error");
+      toast(t(SAVE_EXIT_TEXTS[code]));
+    } else setLogState("log.exitError", "error", { code });
     renderPlay();
-    // The game may have unlocked achievements.
+    // The game may have unlocked achievements, and sent what was earned.
     refreshAchievements();
+    lookAtProgress();
     // Starting the game prepares the add-ons' patch: their state may have changed.
     refreshDlc();
   });
@@ -757,7 +788,10 @@ const runRuntimeInstall = async () => {
     renderUpdate();
     // The runtime exports the level images, so their upscale comes right after it, once the
     // install no longer holds it back.
-    if (installed) runLevelImages();
+    if (installed) {
+      runLevelImages();
+      lookAtProgress();
+    }
   }
 };
 
@@ -1705,6 +1739,7 @@ const followUpdateDone = () => {
     renderInstall();
     renderPlay();
     toast(t("update.installed", { version: done.to }));
+    lookAtProgress();
     // The upscale the Game step held back starts now, over the runtime it prepared. After a failed
     // build the runtime is still older than the launcher's: it stays pending until one succeeds.
     if (isInstalled()) resumeLevelImages();
@@ -2057,6 +2092,9 @@ const formatSize = (bytes) => {
   return format.format(value);
 };
 
+/** What the game's exit codes about its save mean: a replacement of it was cut, or it cannot be opened. */
+const SAVE_EXIT_TEXTS = { 78: "progress.exit.cut", 79: "progress.exit.closed" };
+
 /** Translation keys for why a backup was made (BackupKind in saves.rs). */
 const BACKUP_KIND_KEYS = {
   manual: "saves.kindManual",
@@ -2064,11 +2102,20 @@ const BACKUP_KIND_KEYS = {
   beforeReset: "saves.kindBeforeReset",
   beforeMove: "saves.kindBeforeMove",
   beforeReplace: "saves.kindBeforeReplace",
+  beforeAccount: "saves.kindBeforeAccount",
+};
+
+/** The texts of the failed save operations that have one of their own, by the `kind` of SavesError. */
+const SAVES_ERROR_TEXTS = {
+  backupMissing: "saves.errorBackupMissing",
+  backupDamaged: "saves.errorBackupDamaged",
+  backupFailed: "saves.errorBackupFailed",
+  gameRunning: "saves.errorGameRunning",
 };
 
 /** The message for a failed save operation, from its { kind, detail } (SavesError in saves.rs). */
 const savesErrorMessage = (error) => {
-  if (error?.kind === "backupMissing") return t("saves.errorBackupMissing");
+  if (SAVES_ERROR_TEXTS[error?.kind]) return t(SAVES_ERROR_TEXTS[error.kind]);
   return t("saves.errorFailed", { detail: error?.detail ?? String(error) });
 };
 
@@ -2082,6 +2129,9 @@ const renderSavesActions = () => {
   for (const id of ["btn-repair-saves", "btn-reset-saves", "btn-backup-saves"]) document.getElementById(id).disabled = busy;
   for (const button of document.querySelectorAll(".btn-restore-backup")) button.disabled = busy;
   renderSavesConfirm();
+  // What the reset card does depends on the account's progress.
+  progress?.render();
+  notices?.render();
 };
 
 /**
@@ -2120,6 +2170,7 @@ const renderSaves = () => {
   const s = state.saveStatus;
   if (!s) return;
 
+  document.getElementById("save-unknown-owner").hidden = !s.unknownOwner;
   const badgeState = s.status === "ok" ? "ok" : s.status === "corrupted" ? "warn" : "";
   document.getElementById("save-status-badge").dataset.state = badgeState;
   const statusKey = s.status === "ok" ? "Ok" : s.status === "corrupted" ? "Corrupted" : "Empty";
@@ -2148,6 +2199,12 @@ const renderSaves = () => {
     meta.className = "backup-item-meta";
     meta.textContent = [backup.createdMs ? formatDateTime(backup.createdMs) : backup.id, formatSize(backup.sizeBytes)].join(" · ");
     info.append(title, meta);
+    if (backup.complete === false && s.perAccount) {
+      const partial = document.createElement("div");
+      partial.className = "backup-item-meta";
+      partial.textContent = t("saves.backupOld");
+      info.append(partial);
+    }
     const restore = document.createElement("button");
     restore.className = "btn btn-sm btn-restore-backup";
     restore.dataset.id = backup.id;
@@ -2158,6 +2215,22 @@ const renderSaves = () => {
   }
 
   renderSavesConfirm();
+};
+
+/** The account's progress in Saves and its windows (accountProgress.js), once wired. */
+let progress = null;
+/** The general screen of notices (noticeScreen.js), once wired. */
+let notices = null;
+
+/**
+ * Asks how the account's progress is, and shows the save again when another one is played since. It
+ * waits while the runtime is being made or the game is open: the runtime is what reads the save.
+ */
+const lookAtProgress = async () => {
+  if (await progress?.read()) {
+    await refreshAndRenderSaves();
+    refreshAchievements();
+  }
 };
 
 /** Shows the confirmation of the action in state.savesPending, or hides it when there is none. */
@@ -2198,6 +2271,7 @@ const setupSaves = () => {
       toast(savesErrorMessage(error));
     }
     await refreshAndRenderSaves();
+    lookAtProgress();
   };
 
   /** Asks for confirmation of `pending` and moves the focus to its safe answer. */
@@ -2210,7 +2284,10 @@ const setupSaves = () => {
   document.getElementById("btn-repair-saves").addEventListener("click", () =>
     run(repairSaves, (removed) => (removed > 0 ? t("saves.repairedToast", { count: removed }) : t("saves.repairedNone"))),
   );
-  document.getElementById("btn-reset-saves").addEventListener("click", () => ask({ action: "reset" }));
+  document.getElementById("btn-reset-saves").addEventListener("click", () => {
+    // With an Alboria account it erases the account's progress too, and asks in a window of its own.
+    if (!progress?.askErase()) ask({ action: "reset" });
+  });
   document.getElementById("btn-backup-saves").addEventListener("click", () => run(createSaveBackup, (made) => t(made ? "saves.backupToast" : "saves.stateEmpty")));
   document.getElementById("open-saves-dir").addEventListener("click", () =>
     openSavesFolder().catch((error) => console.error("Open folder failed:", error)),
@@ -2235,6 +2312,7 @@ const setupSaves = () => {
       state.savesConflict = null;
       if (error?.kind === "destinationHasSaves") state.savesConflict = folder;
       else if (error?.kind === "nestedFolders") toast(t("toast.savesNested"));
+      else if (SAVES_ERROR_TEXTS[error?.kind]) toast(savesErrorMessage(error));
       else toast(t("toast.savesFailed", { detail: error?.detail ?? String(error) }));
     }
     renderSavesFolder();
@@ -2375,6 +2453,7 @@ const renderAll = () => {
   renderSaves();
   renderAchievements();
   renderCompiler();
+  progress.renderAll();
   account.render();
   diagnostics?.render();
 };
@@ -2399,6 +2478,8 @@ const setupReloadOnFocus = () => {
       renderPlay();
       if (document.querySelector('.view[data-view="saves"]')?.classList.contains("is-active")) {
         await refreshAndRenderSaves();
+        // The connection may be back.
+        if (!progress.known()) lookAtProgress();
       }
       if (achievementsShown()) await refreshAchievements();
       if (saveTimer) return;
@@ -2434,7 +2515,55 @@ const onTesterChange = async () => {
   await persistNow().catch((error) => console.error("Saving settings failed:", error));
   lookAgainForUpdate();
 };
-const account = setupAccount({ state, persist, renderPlay, toast, t, getLocale, onTesterChange });
+/**
+ * Another player plays, or the same one is signed in again: shows their save and achievements, once
+ * it is settled which save is theirs. What the account chose is saved first, as the native side
+ * reads it from there.
+ */
+const onPlayerChange = async ({ signedIn = false } = {}) => {
+  if (state.account !== "alboria") progress.forget();
+  await persistNow().catch((error) => console.error("Saving settings failed:", error));
+  // With no answer about the progress the save stays as it was, and it is settled another time.
+  if (state.account === "alboria") await progress.read();
+  await refreshAndRenderSaves();
+  if (signedIn && state.saveStatus?.ownSave && state.saveStatus.otherAccounts) toast(t("progress.second"));
+  refreshAchievements();
+};
+const formatDay = (when) => dayText(when, getLocale());
+const openText = (document) =>
+  openAlboriaText(document, getLocale()).catch((error) => console.warn(`Opening Alboria's ${document} failed:`, error));
+const progressErrorText = (error) => {
+  if (error?.error === "network") return t("accountErrors.network");
+  if (SAVES_ERROR_TEXTS[error?.error]) return t(SAVES_ERROR_TEXTS[error.error]);
+  return t("saves.errorFailed", { detail: error?.message || error?.error || String(error) });
+};
+const canAskNow = () => state.game === "idle" && !state.updatePreparing && !state.installingRuntime;
+notices = setupNoticeScreen({ t, toast, ready: canAskNow, errorText: progressErrorText });
+progress = setupAccountProgress({
+  state,
+  t,
+  toast,
+  formatWhen: formatDateTime,
+  formatDay,
+  formatNumber: (number) => new Intl.NumberFormat(getLocale()).format(number),
+  look: accountProgress,
+  account: alboriaAccount,
+  refresh: async () => {
+    await refreshAndRenderSaves();
+    refreshAchievements();
+  },
+  ready: canAskNow,
+  showBackups: () => {
+    showView("saves");
+    document.getElementById("backups-list").scrollIntoView({ block: "center" });
+    document.querySelector(".btn-restore-backup")?.focus({ preventScroll: true });
+  },
+  notices,
+  readNotice: () => openText("privacy"),
+  write: (address) => openNoticeLink(`mailto:${address}`).catch((error) => console.warn("Opening the mail failed:", error)),
+  errorText: progressErrorText,
+});
+const account = setupAccount({ state, persist, renderPlay, toast, t, getLocale, onTesterChange, onPlayerChange });
 setupNavigation();
 // The controller belongs to the game while it runs.
 setupGamepad({ showView, blocked: () => state.game !== "idle", t, onLocaleChange, onInput: onGamepadInput });
@@ -2523,6 +2652,7 @@ friends = setupFriends({
 friends.sync();
 setupDevOptions();
 setupReleaseNotes();
+setupLegalNotice({ screen: notices, changes: legalChanges, seen: legalSeen, t, formatDay, openPage: openText });
 diagnostics = setupDiagnostics({ t, formatSize, gameOutput: shownGameOutput });
 // Running the runtime to list the cards takes a moment: the rest of the window is ready first.
 refreshGpus();

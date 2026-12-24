@@ -72,6 +72,19 @@ export const lookup = (messages, key) =>
 export const interpolate = (text, vars = {}) =>
   text.replace(/\{(\w+)\}/g, (placeholder, name) => (name in vars ? String(vars[name]) : placeholder));
 
+/**
+ * The Italian `text` with the article before {date} as the day needs it: the 8th and the 11th start with
+ * a vowel when read, so "il", "dal" or "del" become "l'", "dall'" or "dell'" there. A date that starts
+ * with any other day leaves the text as it is.
+ */
+export const elideItalianDate = (text, vars = {}) =>
+  /^(8|11)\b/.test(vars.date ?? "")
+    ? text.replace(/\b(?:(d[ae]|a|ne|su)l|il) (?=\{date\})/gi, (article, start) => {
+        if (start) return `${start}ll'`;
+        return article[0] === "I" ? "L'" : "l'";
+      })
+    : text;
+
 /** Lists every dotted key that holds a string in a nested message object. */
 export const flattenKeys = (messages, prefix = "") =>
   Object.entries(messages).flatMap(([key, value]) => {

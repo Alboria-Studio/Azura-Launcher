@@ -293,6 +293,9 @@ pub struct AlboriaError {
     pub retry_in: Option<u64>,
     /// Guesses left for a code (`401 bad_code`).
     pub attempts_left: Option<u64>,
+    /// The account's progress as it is, in a refusal of its routes (`progress.rs`).
+    #[serde(skip)]
+    pub progress: Option<Box<Value>>,
 }
 
 impl AlboriaError {
@@ -304,6 +307,7 @@ impl AlboriaError {
             message: message.into(),
             retry_in: None,
             attempts_left: None,
+            progress: None,
         }
     }
 
@@ -325,6 +329,10 @@ pub struct Session {
     pub email_verified: bool,
     pub verify_by: Option<String>,
     pub tester: bool,
+    /// The account's id, which never changes: whose save is played (`save_accounts.rs`). `None` from
+    /// a service that does not send it.
+    #[serde(skip_serializing)]
+    pub account_id: Option<u64>,
 }
 
 /// A code on its way (`/v1/account/code`); or, while the service sends no codes, that none is
@@ -421,7 +429,15 @@ pub struct Alboria {
     /// The service's address: production, or for the development launcher the server it chose.
     base: Mutex<String>,
     client: String,
-    token: Mutex<Option<String>>,
+    signed_in: Mutex<SignedIn>,
+}
+
+/// The token of the account that is signed in, and that account's id when the service said it: always
+/// read and changed together, so that one never passes for the other's.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct SignedIn {
+    token: Option<String>,
+    account: Option<u64>,
 }
 
 impl Default for Alboria {
@@ -436,7 +452,7 @@ impl Default for Alboria {
             events_http,
             base: Mutex::new(std::env::var("ALBORIA_API_URL").unwrap_or_else(|_| DEFAULT_API_URL.into())),
             client: format!("azura-launcher/{}", env!("CARGO_PKG_VERSION")),
-            token: Mutex::new(None),
+            signed_in: Mutex::default(),
         }
     }
 }
@@ -444,8 +460,18 @@ impl Default for Alboria {
 impl Alboria {
     /// POSTs `body` to `path`, with the token when `signed_in`; the answer's JSON, or why it failed.
     async fn post(&self, path: &str, body: Value, token: Option<String>) -> Result<Value, AlboriaError> {
+        self.request(path, Some(&body), token).await
+    }
+
+    /// POSTs `body` to `path`, or GETs `path` without one. The whole copy of a save is PUT.
+    async fn request(&self, path: &str, body: Option<&Value>, token: Option<String>) -> Result<Value, AlboriaError> {
         let http = self.http.as_ref().ok_or_else(|| AlboriaError::local("network", "No HTTPS client"))?;
-        let mut request = http.post(format!("{}{path}", self.base())).json(&body);
+        let url = format!("{}{path}", self.base());
+        let mut request = match body {
+            Some(body) if path == crate::progress::COPY_ROUTE => http.put(url).json(body),
+            Some(body) => http.post(url).json(body),
+            None => http.get(url),
+        };
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
@@ -479,10 +505,13 @@ impl Alboria {
 
     /// Keeps the token of an answer that signed in, and gives who the player is.
     fn keep_session(&self, answer: &Value) -> Session {
+        let session = session_from(answer);
+        let mut signed_in = self.signed_in.lock().unwrap();
         if let Some(token) = answer.get("token").and_then(Value::as_str) {
-            *self.token.lock().unwrap() = Some(token.to_string());
+            signed_in.token = Some(token.to_string());
         }
-        session_from(answer)
+        signed_in.account = session.account_id;
+        session
     }
 
     /// Whether the service is up and how it is, for the game `title_id` when given (its own
@@ -490,6 +519,11 @@ impl Alboria {
     pub async fn status(&self, title_id: Option<&str>) -> Result<Status, AlboriaError> {
         let body = title_id.map_or_else(|| json!({}), |title_id| json!({ "title_id": title_id }));
         Ok(status_from(&self.post("/v1/status", body, None).await?))
+    }
+
+    /// The terms and the privacy notice that the service names (`legal_texts.rs`).
+    pub async fn texts(&self) -> Result<Vec<crate::legal_texts::Text>, AlboriaError> {
+        Ok(crate::legal_texts::texts_in(&self.post("/v1/status", json!({}), None).await?))
     }
 
     /// Signs this device in with `gamertag`, which the account takes on (keeping its tag when it
@@ -560,16 +594,48 @@ impl Alboria {
         path: &str,
         body: Value,
     ) -> Result<Value, AlboriaError> {
-        let token = self.token.lock().unwrap().clone();
-        if let Some(token) = token {
-            match self.post(path, body.clone(), Some(token)).await {
+        self.signed_in_request(identity, gamertag, None, path, Some(&body)).await
+    }
+
+    /// A request about what belongs to `account`, with `body` or, without one, a read. Nothing is sent
+    /// as another account, also when the device has to sign in for it: `progressChanged` instead.
+    pub async fn request_of(
+        &self,
+        account: u64,
+        identity: &Identity,
+        gamertag: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, AlboriaError> {
+        self.signed_in_request(identity, gamertag, Some(account), path, body).await
+    }
+
+    /// `account_request`, only as `account` when it is given.
+    async fn signed_in_request(
+        &self,
+        identity: &Identity,
+        gamertag: &str,
+        account: Option<u64>,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, AlboriaError> {
+        let session = || {
+            let signed_in = self.signed_in.lock().unwrap().clone();
+            match account {
+                Some(account) if signed_in.token.is_some() && signed_in.account != Some(account) => {
+                    Err(AlboriaError::local("progressChanged", "Another account is signed in"))
+                }
+                _ => Ok(signed_in.token),
+            }
+        };
+        if let Some(token) = session()? {
+            match self.request(path, body, Some(token)).await {
                 Err(error) if error.status == 401 => {}
                 result => return result,
             }
         }
         self.sign_in(identity, gamertag).await?;
-        let token = self.token.lock().unwrap().clone();
-        self.post(path, body, token).await
+        self.request(path, body, session()?).await
     }
 
     /// Opens the events channel (`GET /v1/events`, section 4.7), signing in first when there is no
@@ -577,10 +643,10 @@ impl Alboria {
     pub async fn open_events(&self, identity: &Identity, gamertag: &str) -> Result<reqwest::Response, AlboriaError> {
         let http = self.events_http.as_ref().ok_or_else(|| AlboriaError::local("network", "No HTTPS client"))?;
         for attempt in 0..2 {
-            if attempt == 1 || self.token.lock().unwrap().is_none() {
+            if attempt == 1 || self.signed_in.lock().unwrap().token.is_none() {
                 self.sign_in(identity, gamertag).await?;
             }
-            let token = self.token.lock().unwrap().clone().unwrap_or_default();
+            let token = self.signed_in.lock().unwrap().token.clone().unwrap_or_default();
             let response = http
                 .get(format!("{}/v1/events", self.base()))
                 .bearer_auth(token)
@@ -598,6 +664,7 @@ impl Alboria {
                         message: response.text().await.unwrap_or_default(),
                         retry_in: None,
                         attempts_left: None,
+                        progress: None,
                     })
                 }
             }
@@ -618,7 +685,7 @@ impl Alboria {
 
     /// Forgets the token: the device signed out, or was removed from the account.
     pub fn forget_token(&self) {
-        *self.token.lock().unwrap() = None;
+        *self.signed_in.lock().unwrap() = SignedIn::default();
     }
 }
 
@@ -676,6 +743,7 @@ fn refusal_from(status: u16, json: &Value) -> AlboriaError {
         message: text("message"),
         retry_in: json.get("retry_in").and_then(Value::as_u64),
         attempts_left: json.get("attempts_left").and_then(Value::as_u64),
+        progress: json.get("progress").cloned().map(Box::new),
     }
 }
 
@@ -702,6 +770,7 @@ fn session_from(answer: &Value) -> Session {
         email_verified: answer.get("email_verified").and_then(Value::as_bool).unwrap_or(true),
         verify_by: answer.get("verify_by").and_then(Value::as_str).map(str::to_string),
         tester: tester_in(answer).unwrap_or(false),
+        account_id: answer.get("account_id").and_then(Value::as_u64),
     }
 }
 
@@ -823,6 +892,20 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_account_id_when_the_service_sends_it() {
+        let id = |id: Value| session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "account_id": id })).account_id;
+        assert_eq!(id(json!(42)), Some(42));
+        assert_eq!((id(json!("42")), id(json!(-1)), id(Value::Null)), (None, None, None));
+        // It goes with the token, and the interface does not get it.
+        let alboria = Alboria::default();
+        let session = alboria.keep_session(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "account_id": 42 }));
+        assert_eq!(alboria.signed_in.lock().unwrap().account, Some(42));
+        assert!(!serde_json::to_string(&session).unwrap().contains("42"));
+        alboria.forget_token();
+        assert_eq!(*alboria.signed_in.lock().unwrap(), SignedIn::default());
+    }
+
+    #[test]
     fn reads_the_tester_flag_and_takes_a_missing_one_as_false() {
         assert!(session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "tester": true })).tester);
         assert!(!session_from(&json!({ "token": "t", "gamertag": "Anya", "tag": 1500, "tester": false })).tester);
@@ -882,5 +965,94 @@ mod tests {
         assert_eq!(hash_machine_id("abc-123"), BASE64.encode(hasher.finalize()));
         // This computer gives one.
         assert!(raw_machine_id().is_some());
+    }
+
+    /// Answers one request with `status` and `body`, and gives its first line and what it carried.
+    fn answer_once(status: u16, body: &'static str) -> (String, std::thread::JoinHandle<(String, String)>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (mut request, mut buffer) = (Vec::new(), [0u8; 4096]);
+            loop {
+                let read = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..read]);
+                let text = String::from_utf8_lossy(&request).into_owned();
+                let Some((head, sent)) = text.split_once("\r\n\r\n") else { continue };
+                let length = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length: ")?.parse::<usize>().ok());
+                if sent.len() < length.unwrap_or(0) && read > 0 {
+                    continue;
+                }
+                let answer = format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                stream.write_all(answer.as_bytes()).unwrap();
+                return (head.lines().next().unwrap_or_default().to_owned(), sent.to_owned());
+            }
+        });
+        (address, served)
+    }
+
+    #[test]
+    fn the_copy_is_put_and_a_refusal_carries_the_progress() {
+        let ask = |path: &str, status: u16, answer: &'static str| {
+            let (address, served) = answer_once(status, answer);
+            let alboria = Alboria::default();
+            *alboria.base.lock().unwrap() = address;
+            let result = tauri::async_runtime::block_on(alboria.request(path, Some(&json!({ "a": 1 })), None));
+            (result, served.join().unwrap())
+        };
+        let (result, (line, sent)) = ask(crate::progress::COPY_ROUTE, 200, "{\"generation\":1}");
+        assert_eq!((result.unwrap()["generation"].as_u64(), line.as_str(), sent.as_str()), (Some(1), "PUT /v1/azura/progress/copy HTTP/1.1", "{\"a\":1}"));
+        let refusal = "{\"error\":\"already_started\",\"progress\":{\"state\":\"started\"}}";
+        let (result, (line, _)) = ask(crate::progress::START_ROUTE, 409, refusal);
+        let error = result.unwrap_err();
+        assert_eq!((line.as_str(), error.status, error.error.as_str()), ("POST /v1/azura/progress/start HTTP/1.1", 409, "already_started"));
+        assert_eq!(error.progress.unwrap()["state"], "started");
+    }
+
+    #[test]
+    fn what_is_of_one_account_is_never_asked_or_sent_as_another() {
+        let identity = Identity { xuid: OFFLINE_XUID_PREFIX, machine_id: [0; 6], key_seed: [0; 32] };
+        let sign_in = |alboria: &Alboria, token: &str, account: u64| {
+            alboria.keep_session(&json!({ "token": token, "gamertag": "Anya", "tag": 1, "account_id": account }));
+        };
+        let ask = |alboria: &Alboria, account: u64| {
+            tauri::async_runtime::block_on(alboria.request_of(account, &identity, "Anya", "/v1/azura/progress", None))
+        };
+        // The player signs in as another one before the answer, which is still about the first.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let alboria = std::sync::Arc::new(Alboria::default());
+        *alboria.base.lock().unwrap() = format!("http://{}", listener.local_addr().unwrap());
+        sign_in(&alboria, "anya", 42);
+        let other = alboria.clone();
+        let served = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0u8; 4096];
+            assert!(stream.read(&mut buffer).unwrap() > 0);
+            other.keep_session(&json!({ "token": "baird", "gamertag": "Baird", "tag": 1, "account_id": 77 }));
+            stream.write_all(b"HTTP/1.1 401 X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}").unwrap();
+            // Nothing else may come: neither with the other's token nor with a new one.
+            listener.set_nonblocking(true).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let mut more = Vec::new();
+            while let Ok((mut stream, _)) = listener.accept() {
+                stream.set_nonblocking(false).unwrap();
+                let read = stream.read(&mut buffer).unwrap();
+                more.push(String::from_utf8_lossy(&buffer[..read]).lines().next().unwrap_or_default().to_owned());
+                let _ = stream.write_all(b"HTTP/1.1 500 X\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}");
+            }
+            more
+        });
+        assert!(ask(&alboria, 42).is_err());
+        let more = served.join().unwrap();
+        // The device signs in again, and the progress is not asked for once more.
+        assert!(more.iter().all(|line| !line.contains("azura/progress")), "{more:?}");
+        // With another account signed in, nothing leaves at all: this address answers nobody.
+        let alboria = Alboria::default();
+        *alboria.base.lock().unwrap() = "http://127.0.0.1:9".into();
+        sign_in(&alboria, "baird", 77);
+        assert_eq!(ask(&alboria, 42).unwrap_err().error, "progressChanged");
+        assert_eq!(ask(&alboria, 77).unwrap_err().error, "network");
     }
 }

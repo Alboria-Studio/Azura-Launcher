@@ -108,7 +108,73 @@ private key, is never one of them, nor are the add-ons and the cache. Backups of
 One is made before every repair, reset, restore and move of the saves folder, which do not go on
 without it. A restore or a reset puts the new files in place beside the save's and changes them in one
 go: `azura-save/swap/swap.json` records it, and one cut in the middle is finished or undone before
-anything uses the save again. All of it refuses while the game runs.
+anything uses the save again. All of it refuses while the game runs, also one that another launcher
+started: a game holds a lock on `azura-save/in-use.lock` in its save (`save_files::lock`). That file never
+leaves its place, and alone it means nothing. Two launchers never work on the same saves at once: each
+holds a lock on `.azura-launcher.lock` in the saves folder meanwhile, and one that waits for the other more
+than a few seconds refuses as if the game ran. Nothing is held during a request to Alboria
+(`saves::Held::aside`), so the game can always open.
+
+A move over other saves replaces all of them, every player's and what says whose they are, and one that
+fails leaves both folders as they were (`saves::move_saves`).
+
+## One save per account
+
+Each Alboria account has a save of its own on a computer, and playing without an account another. The
+first save is the saves folder itself and the others are `players/<n>` in it; `azura-save/save.toml`
+says whose each one is (`save_accounts.rs`). The game opens the right one from `--save_account=<id>` or
+`none`. A save that nobody owns goes to the account that signs in only once Alboria has said that the
+account has no progress yet, always with the game closed. A runtime that does not know the option
+(`azura.default.toml`, beside it, does not name it) has the first save for everybody.
+
+A runtime with `save_account` and without the `account_progress` setting in that file does not keep the
+account's progress. Then the launcher shows, asks and sends nothing of it: a save that nobody owns goes to
+the first account that plays, and nothing below applies.
+
+Before the game opens, the player is told when files of their save are missing, and chooses whether to go on.
+
+A save that does not say whose it is, is used and removed by nobody. While its progress is not in the
+account, a save can be left for another account. The save of an account deleted from this launcher stays
+with no owner (`account = 0`, `ownership = "left"`), and no account gets it.
+
+## The account's progress
+
+An account keeps one progress in Alboria for all its computers. `account_save.rs` compares it with the
+save here, which the runtime reads (`azura --read_save=<folder>`), and `accountProgress.js` shows the
+windows: which save goes to the account, once, or the account's instead of the one here, with a backup
+first in both cases; the finds stay in the save. Without a clear answer from Alboria, or with a save that
+could not be read, nothing is sent nor replaced, and nothing is sent before the player closed the notice of
+what is sent (`progress_told` in `launcher.toml`, for each account). Every request names the account it is
+for, and none goes out as another one that signed in meanwhile.
+
+The start is kept whole in `azura-save/start.json` before it is sent, and goes again as it was until it is
+answered. Then come the generation and its `started_at` in `save.toml`, and the first whole copy of the save,
+from the files read with the start. `azura-save/started.json` keeps the values that were sent, for the
+runtime, and goes with the files it is about in a restore or a reset. `save.toml` also has the newest state
+seen of the account's progress, for when Alboria is put back from a copy of its own. After that, two
+generations can have the same number: which one it is, and which is the later, is told by `started_at`. With
+one that started earlier than the one seen, the player is asked which to keep, only while the service says
+`restored_at`, since before that it could not take the save here. In the same generation nothing is asked: the
+game sends again what is missing. With no progress left there, the account starts as any other without
+progress.
+
+Every write says the build it is of (`game`): the launcher's version when `alboria_client` names a release in
+the runtime's `azura.default.toml`, or `<launcher version>-dev` when it names none and always in Azura (DEV).
+A test build and the release may have the same kit, so the kit does not say which one it is. The game gets the
+same value as `--azura_release`, when that file has a line for it. Alboria
+refuses a `-dev` build (`dev_build`): everything stays as it was, and it is not sent again by itself from
+that build.
+
+Opening `src/index.html` in a browser with `?progress=<case>` shows each window
+(`simulatedProgress` in `platform.js`).
+
+## Notices of the terms
+
+`noticeScreen.js` shows what the player has to know before going on, one notice at a time: what is sent of
+the progress, and a change of Alboria's terms or privacy notice, with an account or without one. The
+service names their versions in `/v1/status` (`legal_texts.rs`), and the last ones shown are in
+`launcher.toml`. A new installation records those in force, which are no change for its player. When they
+cannot be read nothing shows, and with a runtime without `save_account` they are not asked for. `?legal=terms,privacy` shows it in a browser.
 
 ## Runtime
 

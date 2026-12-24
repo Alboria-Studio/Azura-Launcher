@@ -344,7 +344,8 @@ code, kbd {
 .alboria-state[data-state="warn"] { color: var(--sun); }
 .alboria-state[data-state="warn"] .dot { background: var(--sun); box-shadow: 0 0 8px var(--sun); }
 
-.nav { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+/* No column wider than the rail: a long name in one item would push the marks of the others out of it. */
+.nav { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 
 .nav-item {
   width: 100%;
@@ -372,6 +373,12 @@ code, kbd {
   background: linear-gradient(90deg, rgba(255, 184, 28, 0.18), transparent);
   box-shadow: inset 3px 0 0 var(--imulsion);
 }
+/* Something in the section needs the player. */
+.nav-item > .nav-dot { flex: none; margin: 0 -6px; width: 9px; height: 9px; border-radius: 50%; background: var(--imulsion); box-shadow: 0 0 8px var(--imulsion-glow); }
+.nav-item > .nav-dot[hidden] { display: none; }
+/* A long name is whole with no dot beside it, and Czech's is set tighter to be so with it. */
+.nav-item:not(:has(> .nav-dot:not([hidden]))) > span { flex: 1 0 auto; }
+:lang(cs) .nav-item:has(> .nav-dot:not([hidden])) > span { font-size: 17px; letter-spacing: 0.02em; }
 .nav-item .lock { width: 14px; height: 14px; flex: none; color: var(--text-faint); }
 .nav-item.is-locked:not(.is-active) { color: var(--text-dim); }
 
@@ -462,6 +469,46 @@ code, kbd {
 .update-box-later { padding-top: 10px; border-top: 1px solid var(--steel-line); }
 .update-box-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 4px; }
 .update-box-actions .btn { white-space: normal; text-align: center; }
+
+/* The account's progress: the update question's box, 600 px wide, or 860 with two columns. */
+.progress-box { width: min(600px, 100%); }
+.progress-box.is-wide { width: min(860px, 100%); }
+.progress-player { margin: 4px 0 0; font: 600 15px var(--font-ui); letter-spacing: 0.08em; color: var(--imulsion); overflow-wrap: anywhere; }
+.progress-body { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+/* Its blocks keep their height: what does not fit scrolls. */
+.progress-body > * { flex: none; }
+.progress-text { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--text-soft); }
+.progress-text.is-strong { font-weight: 600; color: var(--text); }
+.progress-later { padding-top: 10px; border-top: 1px solid var(--steel-line); font-size: 14px; color: var(--text-dim); }
+.progress-heading { margin: 0; font: 600 14px var(--font-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--imulsion); }
+.progress-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.progress-pair > div:not(.save-card), .progress-body > div:not([class]) { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* The name over the date; side by side when there are more, so that they fit without scrolling. */
+.progress-computers:not(.is-many) .backup-item { display: block; }
+.progress-computers.is-many .backup-item { padding: 3px 12px; gap: 8px; }
+.progress-computers.is-many .backup-item > :last-child { font-size: 13px; }
+.progress-body:has(.is-many) { gap: 8px; }
+.save-card { margin: 0; padding: 12px 16px; background: var(--well); border: 1px solid #2b2f34; border-radius: 12px; }
+.save-card.is-kept { border-color: rgba(143, 191, 106, 0.6); }
+.save-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; margin-bottom: 8px; }
+.save-card-head strong { font: 600 18px var(--font-ui); color: var(--text); }
+.save-card-tag {
+  padding: 2px 10px; border: 1px solid rgba(255, 184, 28, 0.6); border-radius: 999px;
+  font: 600 13px var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; color: var(--imulsion);
+}
+.save-card-tag.is-kept { border-color: rgba(143, 191, 106, 0.6); color: var(--ok); }
+.save-card-figures { display: grid; grid-template-columns: auto 1fr; gap: 8px 24px; }
+.save-card-figures > div { display: flex; flex-direction: column; min-width: 0; }
+.save-card-figures .metric-label { font-size: 13px; letter-spacing: 0.12em; }
+.save-card-figures .metric-value { font-size: 18px; }
+.save-line { font: 600 18px var(--font-ui); color: var(--text); }
+.progress-points { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14.5px; line-height: 1.4; color: var(--text-soft); }
+.progress-points li { position: relative; padding-left: 16px; }
+.progress-points li::before { content: ""; position: absolute; left: 0; top: 0.5em; width: 6px; height: 6px; transform: rotate(45deg); background: var(--imulsion); }
+.progress-points .is-strong { font-weight: 600; color: var(--text); }
+.progress-box .consent { color: var(--text); }
+/* The button that cannot be undone is at the other edge from the safe one. */
+.progress-actions.is-split { justify-content: space-between; }
 
 /* Azura (DEV)'s Development options: the update question's box, one section per option, and the
    button that opens it beside Play. The box scrolls when the options outgrow a small window. */
@@ -1199,6 +1246,15 @@ input[type="range"] { width: 100%; accent-color: var(--imulsion); }
 .save-detail-msg.is-error { color: #ff8a8f; }
 .is-alboria .save-detail-msg { color: var(--night-soft); }
 .is-alboria .save-detail-msg.is-error { color: var(--crimson); font-weight: 700; }
+
+/* How the account's progress is: its state on the right, what it means and what to do below. */
+.progress-row { margin: 0 0 12px; padding: 12px 16px; background: var(--well); border: 1px solid #2b2f34; border-radius: 12px; }
+.progress-row[hidden] { display: none; }
+.progress-row-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
+.progress-row-head > strong { font: 600 19px var(--font-ui); letter-spacing: 0.02em; color: var(--text); }
+.progress-row-body { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 14px; margin-top: 6px; }
+.progress-row-body p { flex: 1 1 200px; margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-dim); }
+.progress-row-body .btn { max-width: 100%; white-space: normal; text-align: center; }
 
 .save-actions-grid { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .action-card {

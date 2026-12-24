@@ -307,7 +307,7 @@
     "backupHelp": "Kopiert deinen aktuellen Kampagnenfortschritt und dein Profil.",
     "openFolder": "Spielstand-Ordner öffnen",
     "backupsTitle": "Sicherungen",
-    "backupsHelp": "Der Launcher behält deine 10 neuesten Sicherungen und entfernt ältere.",
+    "backupsHelp": "Der Launcher behält deine 10 neuesten Sicherungen und entfernt ältere. Die vor dem Verwenden deines Kontos erstellten werden nicht von selbst entfernt.",
     "noBackups": "Noch keine Sicherungen.",
     "restore": "Wiederherstellen",
     "cancel": "Abbrechen",
@@ -337,8 +337,14 @@
     "documentsOffer": "Deine Spielstände liegen noch in Dokumente: Der Launcher konnte sie nicht in seinen eigenen Ordner verschieben, oder das Spiel lief.",
     "moveToDefault": "In den Ordner des Launchers verschieben",
     "kindBeforeMove": "Vor dem Verschieben",
-    "kindBeforeReplace": "Vor dem Ersetzen",
-    "eyebrow": "Checkpoints und Profil"
+    "kindBeforeReplace": "Vor dem Ersetzen eines Spielstands erstellt",
+    "eyebrow": "Checkpoints und Profil",
+    "kindBeforeAccount": "Vor dem Verwenden deines Kontos",
+    "unknownOwner": "Wir wissen nicht, zu welchem Konto einer der Spielstände auf diesem Computer gehört. Wir verwenden ihn nicht und löschen ihn nicht.",
+    "backupOld": "Diese Sicherung enthält dein Level, deine Medaillen und deine Kontrollpunkte. Abgeschlossene Kapitel und Erfolge sind nicht enthalten.",
+    "errorBackupDamaged": "Diese Sicherung ist beschädigt und kann nicht wiederhergestellt werden. Dein Spielstand hat sich nicht geändert.",
+    "errorBackupFailed": "Die Sicherung konnte nicht erstellt werden, deshalb wurde nichts geändert.",
+    "errorGameRunning": "Schließe das Spiel, um fortzufahren."
   },
   "gamepad": {
     "select": "Auswählen",
@@ -362,7 +368,7 @@
     "local": "Lokales Konto",
     "localHelp": "Ohne Internet: Kampagne, Lokal und System Link.",
     "createTitle": "Konto erstellen",
-    "privacy": "Alboria speichert deine E-Mail-Adresse, deinen Gamertag mit seinem Tag und deine Geräte, nur damit dein Konto funktioniert. Unter Konto kannst du sie herunterladen oder löschen.",
+    "privacy": "Alboria speichert deine E-Mail-Adresse, deinen Gamertag mit seinem Tag, deine Geräte und deinen Azura-Fortschritt, damit dein Konto funktioniert. Der Datenschutzhinweis erklärt alles. Unter Konto kannst du deine Daten herunterladen oder löschen.",
     "consent": "Ich bin mindestens 18 Jahre alt und einverstanden",
     "back": "Zurück",
     "cancel": "Abbrechen",
@@ -677,5 +683,133 @@
       "restart": "Launcher wird neu gestartet…",
       "game": "Spiel wird vorbereitet…"
     }
+  },
+  "progress": {
+    "started": "Dein Fortschritt wird jetzt in deinem Alboria-Konto gespeichert.",
+    "choose": {
+      "title": "Speichere deinen Fortschritt in deinem Konto",
+      "text": "Azura kann jetzt dein Level, deine Kampagne und deine Erfolge in deinem Alboria-Konto speichern. So verlierst du sie nicht, wenn du den Computer wechselst oder dieser kaputtgeht.",
+      "here": "Auf diesem Computer hast du diesen Spielstand",
+      "once": "Du kannst nur einen Spielstand wählen, und nur einmal. Vor dem Speichern bitten wir dich um Bestätigung.",
+      "later": "Jetzt nicht: Du spielst wie immer, dein Fortschritt bleibt nur auf diesem Computer, und wir fragen beim nächsten Öffnen des Launchers wieder.",
+      "yes": "Diesen Spielstand wählen"
+    },
+    "notNow": "Jetzt nicht",
+    "level": "Level",
+    "chapters": "Kapitel",
+    "of": "{done} von {total}",
+    "achievements": "Erfolge",
+    "others": {
+      "title": "Zu deinem Konto gehören noch andere Computer",
+      "used": "Zuletzt verwendet am {date}",
+      "unknown": "Vielleicht haben sie Spielstände. Von hier aus können wir das nicht sehen.",
+      "advice": "Wenn der gewünschte Spielstand auf einem anderen ist, drücke „Jetzt nicht“ und wähle ihn dort. Die nicht gewählten bleiben als Kopie auf ihrem Computer und werden nicht addiert.",
+      "more": "Und {count} weitere, unter Konto."
+    },
+    "confirm": {
+      "title": "Ist das der richtige Spielstand?",
+      "line": "Level {level} · Kapitel {chapters} · Erfolge {achievements}",
+      "only": "Du kannst nur einmal wählen. Danach lässt es sich nicht mehr ändern.",
+      "fromNow": "Ab jetzt geht dein Fortschritt auf allen deinen Computern von diesem Spielstand aus weiter.",
+      "others": "Die Spielstände deiner anderen Computer werden nicht addiert. Sie bleiben auf jedem Computer als Kopie.",
+      "later": "Wenn du unsicher bist, lass es für einen anderen Tag. Du spielst wie immer, verlierst nichts, und wir fragen wieder.",
+      "yes": "Ja, endgültig wählen",
+      "sure": "Ich bin sicher, dass ich diesen Spielstand will",
+      "done": "Spielstand gewählt. Dein Fortschritt gehört jetzt zu deinem Konto."
+    },
+    "join": {
+      "title": "Dein Konto hat schon seinen Fortschritt",
+      "copy": "Vorher bewahren wir eine Kopie des Spielstands dieses Computers auf. Du findest sie unter Spielstände, bei Sicherungen, und sie wird nicht von selbst entfernt. Sie wird deinem Konto nicht hinzugefügt.",
+      "later": "Jetzt nicht: Du machst mit dem Spielstand dieses Computers weiter. Was du hier verdienst, kommt nicht in dein Konto und wird auch ersetzt, sobald du den des Kontos verwendest.",
+      "yes": "Den meines Kontos verwenden",
+      "since": "Dein Konto hat diesen Fortschritt seit dem {date}.",
+      "done": "Fertig. Der Fortschritt deines Kontos kommt auf diesen Computer, wenn du das Spiel startest."
+    },
+    "account": "In deinem Konto",
+    "here": "Auf diesem Computer",
+    "stays": "Bleibt",
+    "replaced": "Wird ersetzt",
+    "empty": {
+      "title": "Dein Konto hat bei null angefangen",
+      "text": "Es hat am {date} auf einem anderen Computer ohne Spielstand angefangen: {device}. Hier hast du einen früheren Spielstand und kannst ihn noch wählen, nur einmal.",
+      "which": "Wenn du den dieses Computers wählst, ersetzt er, was in deinem Konto ist. Sie werden nicht addiert. Wenn du mit dem des Kontos weitermachst, bleibt der dieses Computers hier als Kopie.",
+      "later": "Jetzt nicht: Du spielst mit dem Spielstand dieses Computers, und wir fragen wieder.",
+      "choose": "Den dieses Computers wählen",
+      "keep": "Beim Konto bleiben",
+      "confirm": "Was jetzt in deinem Konto ist, wird auf allen deinen Computern ersetzt."
+    },
+    "row": {
+      "title": "Fortschritt in deinem Konto",
+      "saved": "Gespeichert",
+      "savedText": "Spielstand von {player}. Zuletzt gesendet: {date}.",
+      "waiting": "Noch zu senden",
+      "waitingText": "Was du zuletzt verdient hast, ist noch nur auf diesem Computer. Es wird gesendet, wenn du mit Verbindung spielst.",
+      "offline": "Offline",
+      "offlineText": "Du kannst trotzdem spielen. Dein Fortschritt bleibt auf diesem Computer und wird gesendet, wenn die Verbindung wieder da ist.",
+      "failed": "Nicht gesendet",
+      "failedText": "Dein Fortschritt ist weiter auf diesem Computer, und wir versuchen es noch einmal. Wenn es so bleibt, gehe zu Installation, Problem melden.",
+      "only": "Nur auf diesem Computer",
+      "chooseText": "Du hast den Spielstand deines Kontos noch nicht gewählt.",
+      "chooseButton": "Spielstand wählen",
+      "joinText": "Dein Konto hat anderen Fortschritt, und dieser Computer verwendet ihn noch nicht.",
+      "joinButton": "Beide ansehen",
+      "unreadable": "Nicht lesbar",
+      "unreadableText": "Der Spielstand dieses Computers ist beschädigt. Es wird nichts gesendet.",
+      "unreadableButton": "Was tun?",
+      "unsureText": "Wir können dein Konto gerade nicht abfragen. Was du verdienst, bleibt im Spielstand dieses Computers, nicht in deinem Konto."
+    },
+    "erase": {
+      "name": "Gesamten Fortschritt löschen",
+      "help": "Dein Level, deine Kampagne und deine Erfolge gehen auf allen deinen Computern auf null zurück.",
+      "title": "Deinen gesamten Fortschritt löschen?",
+      "what": "Dein Level, deine Kampagne und deine Erfolge werden gelöscht. Du fängst bei null an.",
+      "where": "Sie werden auf diesem Computer, in deinem Konto und auf allen deinen Computern gelöscht. Auf den anderen, wenn du das Spiel das nächste Mal startest.",
+      "copy": "Vorher bewahren wir eine Kopie auf. Alboria behält sie 30 Tage. Wenn du es bereust, schreib uns, bevor sie um sind.",
+      "sure": "Ich verstehe, dass es auf allen meinen Computern gelöscht wird",
+      "yes": "Alles löschen",
+      "offline": "Du brauchst eine Verbindung, um auch den deines Kontos zu löschen.",
+      "done": "Fortschritt gelöscht. Du fängst bei null an."
+    },
+    "bad": {
+      "title": "Wir können deinen Spielstand nicht lesen",
+      "text": "Der Spielstand dieses Computers ist beschädigt oder unvollständig.",
+      "nothing": "Wir haben nichts gesendet und nichts gelöscht.",
+      "account": "Der Fortschritt deines Kontos ist unverändert.",
+      "play": "Stelle vor dem Spielen eine Sicherung wieder her. Wenn du jetzt spielst, könnte das Spiel deinen Spielstand überschreiben.",
+      "later": "Jetzt nicht: Alles bleibt, wie es ist, und wir sehen beim nächsten Öffnen des Launchers wieder nach.",
+      "yes": "Sicherungen ansehen",
+      "damaged": "Eine Datei deines Spielstands ist beschädigt und es gibt keine intakte Kopie. Azura bewahrt die beschädigte Datei auf.",
+      "lost": "Es fehlen Dateien deines Spielstands. Prüfe vor dem Spielen, ob der Spielstand-Ordner verfügbar ist."
+    },
+    "notice": {
+      "title": "Dein Azura-Fortschritt wird in deinem Konto gespeichert",
+      "text": "Azura sendet an Alboria, was du jedes Mal verdienst, wenn du spielst, und eine Kopie deiner Spielstanddateien. So verlierst du sie nicht und kannst auf einem anderen Computer weiterspielen. Der Datenschutzhinweis erklärt, was gespeichert wird und wie lange.",
+      "read": "Datenschutzhinweis lesen",
+      "yes": "Weiter"
+    },
+    "second": "Dieses Konto hat einen eigenen Spielstand auf diesem Computer. Der des anderen Kontos bleibt erhalten.",
+    "signedOut": "Ohne Konto spielst du mit einem separaten Spielstand. Der deines Kontos bleibt auf diesem Computer und ist wieder da, wenn du dich anmeldest.",
+    "leave": {
+      "title": "Gehört dieser Spielstand zu einem anderen Konto?",
+      "text": "Solange er nicht zu Alboria hochgeladen ist, kannst du ihn einem anderen Konto überlassen. Dein Konto beginnt dann mit einem neuen Spielstand.",
+      "yes": "Einem anderen Konto überlassen",
+      "no": "Er gehört mir"
+    },
+    "corrected": "Das Alboria-Team hat den Fortschritt deines Kontos korrigiert. Dein Level kann gesunken sein. Wenn du das für einen Fehler hältst, kannst du Einspruch einlegen.",
+    "exit": {
+      "cut": "Das Wiederherstellen oder Zurücksetzen eines Spielstands auf diesem Computer wurde nicht abgeschlossen, deshalb wurde das Spiel nicht gestartet. Schließe den Azura-Launcher und öffne ihn wieder, um es abzuschließen.",
+      "closed": "Azura konnte deinen Spielstand nicht öffnen, deshalb wurde das Spiel nicht gestartet. Prüfe, ob der Spielstand-Ordner verfügbar und beschreibbar ist."
+    },
+    "back": {
+      "title": "Welchen Fortschritt möchtest du behalten?",
+      "text": "Alboria ist zu einer früheren Kopie zurückgekehrt, und der Fortschritt deines Kontos ist älter als der dieses Computers."
+    }
+  },
+  "legal": {
+    "title": "Wir haben unsere rechtlichen Texte aktualisiert",
+    "text": "Hier kannst du lesen, was sich geändert hat.",
+    "terms": "Die neuen Nutzungsbedingungen gelten ab dem {date}.",
+    "privacy": "Der neue Datenschutzhinweis gilt ab dem {date}.",
+    "readTerms": "Nutzungsbedingungen lesen"
   }
 }

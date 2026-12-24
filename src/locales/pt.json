@@ -307,7 +307,7 @@
     "backupHelp": "Copia seu progresso atual na campanha e seu perfil.",
     "openFolder": "Abrir pasta de jogos salvos",
     "backupsTitle": "Backups",
-    "backupsHelp": "O launcher mantém seus 10 backups mais recentes e remove os mais antigos.",
+    "backupsHelp": "O launcher mantém seus 10 backups mais recentes e remove os mais antigos. Os feitos antes de usar sua conta não são apagados sozinhos.",
     "noBackups": "Ainda não há backups.",
     "restore": "Restaurar",
     "cancel": "Cancelar",
@@ -337,8 +337,14 @@
     "documentsOffer": "Seus jogos salvos ainda estão em Documentos: o launcher não conseguiu movê-los para a própria pasta, ou o jogo estava aberto.",
     "moveToDefault": "Mover para a pasta do launcher",
     "kindBeforeMove": "Antes de mover",
-    "kindBeforeReplace": "Antes de substituir",
-    "eyebrow": "Pontos de controlo e perfil"
+    "kindBeforeReplace": "Criado antes de substituir um jogo salvo",
+    "eyebrow": "Pontos de controlo e perfil",
+    "kindBeforeAccount": "Antes de usar sua conta",
+    "unknownOwner": "Não sabemos de qual conta é um dos jogos salvos deste computador. Não o usamos nem o apagamos.",
+    "backupOld": "Este backup guarda o nível, as medalhas e os checkpoints. Não inclui os capítulos concluídos nem as conquistas.",
+    "errorBackupDamaged": "Este backup está danificado e não pode ser restaurado. Seu jogo salvo não mudou.",
+    "errorBackupFailed": "Não foi possível criar o backup, por isso nada foi alterado.",
+    "errorGameRunning": "Feche o jogo para continuar."
   },
   "gamepad": {
     "select": "Selecionar",
@@ -362,7 +368,7 @@
     "local": "Conta local",
     "localHelp": "Sem internet: campanha, Local e System Link.",
     "createTitle": "Criar conta",
-    "privacy": "O Alboria guarda seu e-mail, seu gamertag com a etiqueta e seus dispositivos, só para a sua conta funcionar. Você pode baixá-los ou excluí-los em Conta.",
+    "privacy": "O Alboria guarda seu e-mail, seu gamertag com a etiqueta, seus dispositivos e seu progresso do Azura, para a sua conta funcionar. O aviso de privacidade explica tudo. Você pode baixar ou excluir seus dados em Conta.",
     "consent": "Tenho 18 anos ou mais e concordo",
     "back": "Voltar",
     "cancel": "Cancelar",
@@ -677,5 +683,133 @@
       "restart": "A reiniciar o launcher…",
       "game": "A preparar o jogo…"
     }
+  },
+  "progress": {
+    "started": "Seu progresso agora é guardado na sua conta do Alboria.",
+    "choose": {
+      "title": "Guarde seu progresso na sua conta",
+      "text": "O Azura já pode guardar seu nível, sua campanha e suas conquistas na sua conta do Alboria. Assim você não os perde se trocar de computador ou se este estragar.",
+      "here": "Neste computador você tem este jogo salvo",
+      "once": "Você só pode escolher um jogo salvo, uma vez. Antes de guardá-lo, vamos pedir que você confirme.",
+      "later": "Agora não: você joga como sempre, seu progresso fica só neste computador e perguntamos de novo na próxima vez que você abrir o launcher.",
+      "yes": "Escolher este jogo salvo"
+    },
+    "notNow": "Agora não",
+    "level": "Nível",
+    "chapters": "Capítulos",
+    "of": "{done} de {total}",
+    "achievements": "Conquistas",
+    "others": {
+      "title": "Sua conta tem outros computadores",
+      "used": "Último uso em {date}",
+      "unknown": "Talvez tenham jogos salvos. Daqui não podemos saber.",
+      "advice": "Se o jogo salvo que você quer está em outro, aperte \"Agora não\" e escolha-o por lá. Os que você não escolher ficam como cópia no computador deles e não são somados.",
+      "more": "E mais {count}, em Conta."
+    },
+    "confirm": {
+      "title": "Este é o jogo salvo certo?",
+      "line": "Nível {level} · Capítulos {chapters} · Conquistas {achievements}",
+      "only": "Você só pode escolher uma vez. Depois não dá para mudar.",
+      "fromNow": "A partir de agora, seu progresso em todos os seus computadores continua deste jogo salvo.",
+      "others": "Os jogos salvos dos seus outros computadores não são somados. Ficam como cópia em cada computador.",
+      "later": "Se tiver dúvidas, deixe para outro dia. Você joga como sempre, não perde nada e perguntamos de novo.",
+      "yes": "Sim, escolher para sempre",
+      "sure": "Tenho certeza de que quero este jogo salvo",
+      "done": "Jogo salvo escolhido. Seu progresso agora vai com a sua conta."
+    },
+    "join": {
+      "title": "Sua conta já tem seu progresso",
+      "copy": "Antes guardamos uma cópia do jogo salvo deste computador. Você a encontra em Jogos salvos, em Backups, e ela não é apagada sozinha. Não é somada à sua conta.",
+      "later": "Agora não: você continua com o jogo salvo deste computador. O que ganhar aqui não vai para a sua conta e também será substituído quando você usar o da conta.",
+      "yes": "Usar o da minha conta",
+      "since": "Sua conta tem este progresso desde {date}.",
+      "done": "Pronto. O progresso da sua conta será colocado neste computador quando você abrir o jogo."
+    },
+    "account": "Na sua conta",
+    "here": "Neste computador",
+    "stays": "Fica",
+    "replaced": "É substituído",
+    "empty": {
+      "title": "Sua conta começou do zero",
+      "text": "Começou sem jogo salvo em {date} em outro computador: {device}. Aqui você tem um jogo salvo de antes e ainda pode escolhê-lo, uma única vez.",
+      "which": "Se você escolher o deste computador, ele substitui o que há na sua conta. Não são somados. Se continuar com o da conta, o deste computador fica aqui como cópia.",
+      "later": "Agora não: você joga com o jogo salvo deste computador e perguntamos de novo.",
+      "choose": "Escolher o deste computador",
+      "keep": "Ficar com o da conta",
+      "confirm": "O que há agora na sua conta é substituído em todos os seus computadores."
+    },
+    "row": {
+      "title": "Progresso na sua conta",
+      "saved": "Guardado",
+      "savedText": "Jogo salvo de {player}. Último envio: {date}.",
+      "waiting": "A enviar",
+      "waitingText": "O que você ganhou por último ainda está só neste computador. Será enviado quando você jogar com conexão.",
+      "offline": "Sem conexão",
+      "offlineText": "Você pode jogar mesmo assim. Seu progresso fica neste computador e será enviado quando a conexão voltar.",
+      "failed": "Não enviado",
+      "failedText": "Seu progresso continua neste computador e vamos tentar de novo. Se não se resolver, vá em Instalação, Reportar um problema.",
+      "only": "Só neste computador",
+      "chooseText": "Você ainda não escolheu o jogo salvo da sua conta.",
+      "chooseButton": "Escolher jogo salvo",
+      "joinText": "Sua conta tem outro progresso e este computador ainda não o usa.",
+      "joinButton": "Ver os dois",
+      "unreadable": "Não dá para ler",
+      "unreadableText": "O jogo salvo deste computador está danificado. Nada é enviado.",
+      "unreadableButton": "Ver o que fazer",
+      "unsureText": "Agora não podemos consultar sua conta. O que você ganhar fica no jogo salvo deste computador, não na sua conta."
+    },
+    "erase": {
+      "name": "Apagar todo o progresso",
+      "help": "Seu nível, sua campanha e suas conquistas voltam a zero em todos os seus computadores.",
+      "title": "Apagar todo o seu progresso?",
+      "what": "Seu nível, sua campanha e suas conquistas são apagados. Você começa do zero.",
+      "where": "São apagados neste computador, na sua conta e em todos os seus computadores. Nos outros, na próxima vez que você abrir o jogo.",
+      "copy": "Antes guardamos uma cópia. O Alboria a mantém por 30 dias. Se você se arrepender, escreva para nós antes que passem.",
+      "sure": "Entendo que é apagado em todos os meus computadores",
+      "yes": "Apagar tudo",
+      "offline": "Você precisa de conexão para apagar também o da sua conta.",
+      "done": "Progresso apagado. Você começa do zero."
+    },
+    "bad": {
+      "title": "Não conseguimos ler seu jogo salvo",
+      "text": "O jogo salvo deste computador está danificado ou incompleto.",
+      "nothing": "Não enviamos nem apagamos nada.",
+      "account": "O progresso da sua conta continua igual.",
+      "play": "Antes de jogar, restaure um backup. Se você jogar agora, o jogo pode salvar por cima.",
+      "later": "Agora não: tudo fica como está e verificamos de novo quando você abrir o launcher.",
+      "yes": "Ver backups",
+      "damaged": "Um arquivo do seu jogo salvo está danificado e não há uma cópia íntegra. O Azura mantém o arquivo danificado.",
+      "lost": "Faltam arquivos do seu jogo salvo. Verifique se a pasta de jogos salvos está disponível antes de jogar."
+    },
+    "notice": {
+      "title": "Seu progresso do Azura será guardado na sua conta",
+      "text": "O Azura vai enviar para o Alboria o que você ganhar cada vez que jogar e uma cópia dos seus arquivos de salvamento. Assim você não os perde e pode continuar em outro computador. O aviso de privacidade explica o que é guardado e por quanto tempo.",
+      "read": "Ler o aviso de privacidade",
+      "yes": "Continuar"
+    },
+    "second": "Esta conta tem seu próprio jogo salvo neste computador. O da outra conta é mantido.",
+    "signedOut": "Sem conta, você usa um jogo salvo à parte. O da sua conta fica guardado neste computador e volta quando você entrar.",
+    "leave": {
+      "title": "Este jogo salvo é de outra conta?",
+      "text": "Enquanto não for enviado para o Alboria, você pode deixá-lo para outra conta. Sua conta vai começar com um novo jogo salvo.",
+      "yes": "Deixar para outra conta",
+      "no": "É meu"
+    },
+    "corrected": "A equipe do Alboria corrigiu o progresso da sua conta. Seu nível pode ter diminuído. Se você acha que é um erro, pode recorrer.",
+    "exit": {
+      "cut": "A restauração ou redefinição de um jogo salvo deste computador não terminou, por isso o jogo não abriu. Feche o launcher do Azura e abra-o de novo para terminar.",
+      "closed": "O Azura não conseguiu abrir seu jogo salvo, por isso o jogo não abriu. Verifique se a pasta de jogos salvos está disponível e permite gravação."
+    },
+    "back": {
+      "title": "Qual progresso você quer manter?",
+      "text": "O Alboria voltou a uma cópia anterior, e o progresso da sua conta é mais antigo que o deste computador."
+    }
+  },
+  "legal": {
+    "title": "Atualizamos nossos textos legais",
+    "text": "Você pode ler aqui o que mudou.",
+    "terms": "Os novos termos se aplicam a partir de {date}.",
+    "privacy": "O novo aviso de privacidade se aplica a partir de {date}.",
+    "readTerms": "Ler os termos"
   }
 }

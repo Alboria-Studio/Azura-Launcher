@@ -307,7 +307,7 @@
     "backupHelp": "Copie ta progression actuelle dans la campagne et ton profil.",
     "openFolder": "Ouvrir le dossier des sauvegardes",
     "backupsTitle": "Copies de sécurité",
-    "backupsHelp": "Le launcher conserve tes 10 copies les plus récentes et supprime les plus anciennes.",
+    "backupsHelp": "Le launcher conserve tes 10 copies les plus récentes et supprime les plus anciennes. Celles faites avant d'utiliser ton compte ne s'effacent pas toutes seules.",
     "noBackups": "Aucune copie de sécurité pour l'instant.",
     "restore": "Restaurer",
     "cancel": "Annuler",
@@ -337,8 +337,14 @@
     "documentsOffer": "Vos sauvegardes sont toujours dans Documents : le launcher n'a pas pu les déplacer dans son propre dossier, ou le jeu était lancé.",
     "moveToDefault": "Déplacer vers le dossier du launcher",
     "kindBeforeMove": "Avant le déplacement",
-    "kindBeforeReplace": "Avant le remplacement",
-    "eyebrow": "Points de contrôle et profil"
+    "kindBeforeReplace": "Créée avant de remplacer une sauvegarde",
+    "eyebrow": "Points de contrôle et profil",
+    "kindBeforeAccount": "Avant d'utiliser ton compte",
+    "unknownOwner": "Nous ne savons pas à quel compte appartient une des sauvegardes de cet ordinateur. Nous ne l'utilisons pas et ne l'effaçons pas.",
+    "backupOld": "Cette copie contient le niveau, les médailles et les points de contrôle. Elle ne contient ni les chapitres terminés ni les succès.",
+    "errorBackupDamaged": "Cette copie est endommagée et ne peut pas être restaurée. Ta sauvegarde n'a pas changé.",
+    "errorBackupFailed": "La copie de sécurité n'a pas pu être créée, rien n'a donc été changé.",
+    "errorGameRunning": "Fermez le jeu pour continuer."
   },
   "gamepad": {
     "select": "Sélectionner",
@@ -362,7 +368,7 @@
     "local": "Compte local",
     "localHelp": "Sans internet : campagne, Local et Liaison système.",
     "createTitle": "Créer un compte",
-    "privacy": "Alboria conserve votre adresse e-mail, votre gamertag avec son tag et vos appareils, uniquement pour faire fonctionner votre compte. Vous pouvez les télécharger ou les supprimer depuis Compte.",
+    "privacy": "Alboria conserve votre adresse e-mail, votre gamertag avec son tag, vos appareils et votre progression dans Azura, pour faire fonctionner votre compte. La politique de confidentialité explique tout. Vous pouvez télécharger ou supprimer vos données depuis Compte.",
     "consent": "J'ai 18 ans ou plus et j'accepte",
     "back": "Retour",
     "cancel": "Annuler",
@@ -677,5 +683,133 @@
       "restart": "Redémarrage du launcher…",
       "game": "Préparation du jeu…"
     }
+  },
+  "progress": {
+    "started": "Ta progression est maintenant conservée dans ton compte Alboria.",
+    "choose": {
+      "title": "Garde ta progression dans ton compte",
+      "text": "Azura peut maintenant conserver ton niveau, ta campagne et tes succès dans ton compte Alboria. Tu ne les perds donc pas si tu changes d'ordinateur ou si celui-ci tombe en panne.",
+      "here": "Sur cet ordinateur, tu as cette sauvegarde",
+      "once": "Tu ne peux choisir qu'une sauvegarde, une seule fois. Nous te demanderons de confirmer avant de la conserver.",
+      "later": "Pas maintenant : tu joues comme toujours, ta progression reste seulement sur cet ordinateur et nous te le redemanderons à la prochaine ouverture du launcher.",
+      "yes": "Choisir cette sauvegarde"
+    },
+    "notNow": "Pas maintenant",
+    "level": "Niveau",
+    "chapters": "Chapitres",
+    "of": "{done} sur {total}",
+    "achievements": "Succès",
+    "others": {
+      "title": "Ton compte a d'autres ordinateurs",
+      "used": "Dernière utilisation le {date}",
+      "unknown": "Ils ont peut-être des sauvegardes. Nous ne pouvons pas le savoir d'ici.",
+      "advice": "Si la bonne sauvegarde est sur un autre, appuie sur Pas maintenant et choisis-la là-bas. Celles que tu ne choisis pas restent en copie sur leur ordinateur et ne s'additionnent pas.",
+      "more": "Et {count} de plus, dans Compte."
+    },
+    "confirm": {
+      "title": "Est-ce la bonne sauvegarde ?",
+      "line": "Niveau {level} · Chapitres {chapters} · Succès {achievements}",
+      "only": "Tu ne peux choisir qu'une fois. Ensuite, on ne peut plus changer.",
+      "fromNow": "À partir de maintenant, ta progression sur tous tes ordinateurs continue depuis cette sauvegarde.",
+      "others": "Les sauvegardes de tes autres ordinateurs ne s'additionnent pas. Elles restent en copie sur chaque ordinateur.",
+      "later": "En cas de doute, laisse ça pour un autre jour. Tu joues comme toujours, tu ne perds rien et nous te le redemanderons.",
+      "yes": "Oui, choisir pour de bon",
+      "sure": "Oui, c'est bien cette sauvegarde que je veux",
+      "done": "Sauvegarde choisie. Ta progression suit maintenant ton compte."
+    },
+    "join": {
+      "title": "Ton compte a déjà sa progression",
+      "copy": "Nous gardons d'abord une copie de la sauvegarde de cet ordinateur. Tu la trouveras dans Sauvegardes, sous Copies de sécurité, et elle ne s'efface pas toute seule. Elle ne s'ajoute pas à ton compte.",
+      "later": "Pas maintenant : tu continues avec la sauvegarde de cet ordinateur. Ce que tu gagnes ici n'ira pas dans ton compte et sera aussi remplacé quand tu utiliseras celle du compte.",
+      "yes": "Utiliser celle de mon compte",
+      "since": "Ton compte a cette progression depuis le {date}.",
+      "done": "C'est fait. La progression de ton compte sera mise sur cet ordinateur quand tu ouvriras le jeu."
+    },
+    "account": "Dans ton compte",
+    "here": "Sur cet ordinateur",
+    "stays": "Reste",
+    "replaced": "Remplacée",
+    "empty": {
+      "title": "Ton compte est parti de zéro",
+      "text": "Il a commencé sans sauvegarde le {date} sur un autre ordinateur : {device}. Tu as ici une sauvegarde plus ancienne et tu peux encore la choisir, une seule fois.",
+      "which": "Si tu choisis celle de cet ordinateur, elle remplace ce qu'il y a dans ton compte. Elles ne s'additionnent pas. Si tu continues avec celle du compte, celle de cet ordinateur reste ici en copie.",
+      "later": "Pas maintenant : tu joues avec la sauvegarde de cet ordinateur et nous te le redemanderons.",
+      "choose": "Choisir celle de cet ordinateur",
+      "keep": "Garder celle du compte",
+      "confirm": "Ce qu'il y a maintenant dans ton compte est remplacé sur tous tes ordinateurs."
+    },
+    "row": {
+      "title": "Progression dans ton compte",
+      "saved": "Conservée",
+      "savedText": "Sauvegarde de {player}. Dernier envoi : {date}.",
+      "waiting": "À envoyer",
+      "waitingText": "Ce que tu as gagné en dernier est encore seulement sur cet ordinateur. Ce sera envoyé quand tu joueras avec une connexion.",
+      "offline": "Hors ligne",
+      "offlineText": "Tu peux jouer quand même. Ta progression reste sur cet ordinateur et sera envoyée au retour de la connexion.",
+      "failed": "Non envoyée",
+      "failedText": "Ta progression est toujours sur cet ordinateur et nous réessaierons. Si ça continue, va dans Installation, Signaler un problème.",
+      "only": "Seulement sur cet ordinateur",
+      "chooseText": "Tu n'as pas encore choisi la sauvegarde de ton compte.",
+      "chooseButton": "Choisir la sauvegarde",
+      "joinText": "Ton compte a une autre progression et cet ordinateur ne l'utilise pas encore.",
+      "joinButton": "Voir les deux",
+      "unreadable": "Illisible",
+      "unreadableText": "La sauvegarde de cet ordinateur est endommagée. Rien n'est envoyé.",
+      "unreadableButton": "Voir quoi faire",
+      "unsureText": "Nous ne pouvons pas consulter ton compte pour le moment. Ce que tu gagnes reste dans la sauvegarde de cet ordinateur, pas dans ton compte."
+    },
+    "erase": {
+      "name": "Effacer toute la progression",
+      "help": "Ton niveau, ta campagne et tes succès reviennent à zéro sur tous tes ordinateurs.",
+      "title": "Effacer toute ta progression ?",
+      "what": "Ton niveau, ta campagne et tes succès sont effacés. Tu repars de zéro.",
+      "where": "Ils sont effacés sur cet ordinateur, dans ton compte et sur tous tes ordinateurs. Sur les autres, la prochaine fois que tu ouvriras le jeu.",
+      "copy": "Nous gardons d'abord une copie. Alboria la conserve 30 jours. Si tu changes d'avis, écris-nous avant la fin de ce délai.",
+      "sure": "Je comprends que tout est effacé sur tous mes ordinateurs",
+      "yes": "Tout effacer",
+      "offline": "Il te faut une connexion pour effacer aussi celle de ton compte.",
+      "done": "Progression effacée. Tu repars de zéro."
+    },
+    "bad": {
+      "title": "Nous ne pouvons pas lire ta sauvegarde",
+      "text": "La sauvegarde de cet ordinateur est endommagée ou incomplète.",
+      "nothing": "Nous n'avons rien envoyé ni rien effacé.",
+      "account": "La progression de ton compte n'a pas changé.",
+      "play": "Avant de jouer, restaure une copie de sécurité. Si tu joues maintenant, le jeu pourrait enregistrer par-dessus.",
+      "later": "Pas maintenant : tout reste tel quel et nous vérifierons à nouveau à l'ouverture du launcher.",
+      "yes": "Voir les copies de sécurité",
+      "damaged": "Un fichier de ta sauvegarde est endommagé et il n'y a pas de bonne copie. Azura conserve le fichier endommagé.",
+      "lost": "Il manque des fichiers à ta sauvegarde. Vérifie que le dossier des sauvegardes est disponible avant de jouer."
+    },
+    "notice": {
+      "title": "Ta progression dans Azura sera conservée dans ton compte",
+      "text": "Azura enverra à Alboria ce que tu gagnes chaque fois que tu joues et une copie de tes fichiers de sauvegarde. Ainsi, tu ne les perds pas et tu peux continuer sur un autre ordinateur. La politique de confidentialité explique ce qui est conservé et pendant combien de temps.",
+      "read": "Lire la politique de confidentialité",
+      "yes": "Continuer"
+    },
+    "second": "Ce compte a sa propre sauvegarde sur cet ordinateur. Celle de l'autre compte est conservée.",
+    "signedOut": "Sans compte, vous jouez sur une sauvegarde à part. Celle de votre compte reste sur cet ordinateur et revient quand vous vous connectez.",
+    "leave": {
+      "title": "Cette sauvegarde appartient-elle à un autre compte ?",
+      "text": "Tant qu'elle n'est pas envoyée à Alboria, tu peux la laisser à un autre compte. Ton compte commencera une nouvelle sauvegarde.",
+      "yes": "La laisser à un autre compte",
+      "no": "Elle est à moi"
+    },
+    "corrected": "L'équipe d'Alboria a corrigé la progression de ton compte. Ton niveau a peut-être baissé. Si tu penses que c'est une erreur, tu peux faire appel.",
+    "exit": {
+      "cut": "La restauration ou la réinitialisation d'une sauvegarde de cet ordinateur ne s'est pas terminée, le jeu ne s'est donc pas ouvert. Fermez le launcher d'Azura et rouvrez-le pour la terminer.",
+      "closed": "Azura n'a pas pu ouvrir votre sauvegarde, le jeu ne s'est donc pas ouvert. Vérifiez que le dossier des sauvegardes est disponible et accessible en écriture."
+    },
+    "back": {
+      "title": "Quelle progression veux-tu garder ?",
+      "text": "Alboria est revenu à une copie antérieure, et la progression de ton compte est plus ancienne que celle de cet ordinateur."
+    }
+  },
+  "legal": {
+    "title": "Nous avons mis à jour nos textes juridiques",
+    "text": "Tu peux lire ici ce qui a changé.",
+    "terms": "Les nouvelles conditions s'appliquent à partir du {date}.",
+    "privacy": "La nouvelle politique de confidentialité s'applique à partir du {date}.",
+    "readTerms": "Lire les conditions"
   }
 }

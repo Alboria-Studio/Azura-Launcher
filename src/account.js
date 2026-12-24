@@ -56,8 +56,10 @@ const GAME_NAMES = { "4D5308AB": "Gears of War 3" };
  * Wires the welcome screen and the Account section. `state` is main.js's (it reads and sets
  * `account`, `userName` and `alboria`); `persist` saves the settings; `renderPlay` redraws the
  * Play section's player line; `toast` shows a short message; `t` and `getLocale` translate.
+ * `onPlayerChange` is told each time the player signs in, leaves the account or plays without one:
+ * each has a save of their own. `signedIn` says that the player has just signed in themselves.
  */
-export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, onTesterChange = () => {} }) => {
+export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, onTesterChange = () => {}, onPlayerChange = () => {} }) => {
   const $ = (id) => document.getElementById(id);
   const welcome = $("welcome");
   const box = welcome.querySelector(".welcome-box");
@@ -76,7 +78,8 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
 
   /** The message of a failed request, in the interface's language. */
   const errorMessage = (error) =>
-    t(`accountErrors.${accountErrorKey(error)}`, {
+    // Deleting the account writes in its save, which waits for the game to close.
+    error?.error === "gameRunning" ? t("saves.errorGameRunning") : t(`accountErrors.${accountErrorKey(error)}`, {
       attempts: error?.attemptsLeft ?? 0,
       seconds: error?.retryIn ?? 60,
       code: error?.error ?? "?",
@@ -262,6 +265,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
     takeTester(identity.tester);
     renderAll();
     loadAccount();
+    onPlayerChange({ signedIn: true });
   };
 
   /** Uses the code typed for the flow's purpose. */
@@ -328,6 +332,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
     persist();
     renderAll();
     openWelcome(message);
+    onPlayerChange();
   };
 
   // --- The Account section ------------------------------------------------------------------
@@ -343,6 +348,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
       takeTester(identity.tester);
       renderAll();
       loadAccount();
+      onPlayerChange();
     } catch (error) {
       // The account no longer has this device (removed from another one, or deleted): ask again.
       if (error?.error === "no_account") {
@@ -539,6 +545,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
       persist();
       renderAll();
       closeDialog();
+      onPlayerChange();
     }
   });
 
@@ -647,8 +654,9 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
     const current = state.alboria.account?.devices?.find((device) => device.current);
     try {
       if (current) await alboriaRemoveDevice(current.public_key);
+      const separate = Boolean(state.saveStatus?.ownSave);
       leaveAccount();
-      toast(t("account.signedOut"));
+      toast(t(separate ? "progress.signedOut" : "account.signedOut"));
     } catch (error) {
       toast(errorMessage(error));
     }

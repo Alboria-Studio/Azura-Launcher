@@ -307,7 +307,7 @@
     "backupHelp": "Kopiuje obecny postęp w kampanii i profil.",
     "openFolder": "Otwórz folder zapisów",
     "backupsTitle": "Kopie zapasowe",
-    "backupsHelp": "Launcher przechowuje 10 najnowszych kopii i usuwa starsze.",
+    "backupsHelp": "Launcher przechowuje 10 najnowszych kopii i usuwa starsze. Kopie zrobione przed użyciem konta nie usuwają się same.",
     "noBackups": "Brak kopii zapasowych.",
     "restore": "Przywróć",
     "cancel": "Anuluj",
@@ -337,8 +337,14 @@
     "documentsOffer": "Twoje zapisy są nadal w folderze Dokumenty: launcher nie mógł przenieść ich do własnego folderu albo gra była uruchomiona.",
     "moveToDefault": "Przenieś do folderu launchera",
     "kindBeforeMove": "Przed przeniesieniem",
-    "kindBeforeReplace": "Przed zastąpieniem",
-    "eyebrow": "Punkty kontrolne i profil"
+    "kindBeforeReplace": "Utworzona przed zastąpieniem zapisu",
+    "eyebrow": "Punkty kontrolne i profil",
+    "kindBeforeAccount": "Przed użyciem Twojego konta",
+    "unknownOwner": "Nie wiemy, do którego konta należy jeden z zapisów na tym komputerze. Nie używamy go ani nie usuwamy.",
+    "backupOld": "Ta kopia zawiera poziom, medale i punkty kontrolne. Nie zawiera ukończonych rozdziałów ani osiągnięć.",
+    "errorBackupDamaged": "Ta kopia jest uszkodzona i nie można jej przywrócić. Twój zapis się nie zmienił.",
+    "errorBackupFailed": "Nie udało się utworzyć kopii zapasowej, więc nic nie zostało zmienione.",
+    "errorGameRunning": "Zamknij grę, aby kontynuować."
   },
   "gamepad": {
     "select": "Wybierz",
@@ -362,7 +368,7 @@
     "local": "Konto lokalne",
     "localHelp": "Bez internetu: kampania, gra lokalna i System Link.",
     "createTitle": "Utwórz konto",
-    "privacy": "Alboria przechowuje Twój e-mail, gamertag z tagiem i Twoje urządzenia wyłącznie po to, aby konto działało. Możesz je pobrać lub usunąć w sekcji Konto.",
+    "privacy": "Alboria przechowuje Twój e-mail, gamertag z tagiem, Twoje urządzenia i Twoje postępy w Azurze, aby konto działało. Informacja o prywatności wyjaśnia wszystko. Swoje dane możesz pobrać lub usunąć w sekcji Konto.",
     "consent": "Mam co najmniej 18 lat i zgadzam się",
     "back": "Wstecz",
     "cancel": "Anuluj",
@@ -677,5 +683,133 @@
       "restart": "Ponowne uruchamianie launchera…",
       "game": "Przygotowywanie gry…"
     }
+  },
+  "progress": {
+    "started": "Twoje postępy są teraz przechowywane na koncie Alboria.",
+    "choose": {
+      "title": "Zachowaj postępy na swoim koncie",
+      "text": "Azura może teraz przechowywać Twój poziom, kampanię i osiągnięcia na koncie Alboria. Nie stracisz ich, gdy zmienisz komputer albo ten się zepsuje.",
+      "here": "Na tym komputerze jest ten zapis",
+      "once": "Możesz wybrać tylko jeden zapis, jeden raz. Zanim go zachowamy, poprosimy o potwierdzenie.",
+      "later": "Nie teraz: grasz jak zawsze, postępy zostają tylko na tym komputerze, a my zapytamy przy następnym otwarciu launchera.",
+      "yes": "Wybierz ten zapis"
+    },
+    "notNow": "Nie teraz",
+    "level": "Poziom",
+    "chapters": "Rozdziały",
+    "of": "{done} z {total}",
+    "achievements": "Osiągnięcia",
+    "others": {
+      "title": "Twoje konto ma inne komputery",
+      "used": "Ostatnio używany {date}",
+      "unknown": "Mogą mieć zapisy. Stąd nie możemy tego sprawdzić.",
+      "advice": "Jeśli właściwy zapis jest na innym komputerze, naciśnij „Nie teraz” i wybierz go tam. Niewybrane zostają jako kopia na swoim komputerze i nie są dodawane.",
+      "more": "I jeszcze {count}, w sekcji Konto."
+    },
+    "confirm": {
+      "title": "Czy to właściwy zapis?",
+      "line": "Poziom {level} · Rozdziały {chapters} · Osiągnięcia {achievements}",
+      "only": "Możesz wybrać tylko raz. Potem nie da się tego zmienić.",
+      "fromNow": "Od teraz postępy na wszystkich Twoich komputerach będą kontynuowane od tego zapisu.",
+      "others": "Zapisy z innych komputerów nie są dodawane. Zostają jako kopia na każdym komputerze.",
+      "later": "Jeśli masz wątpliwości, zostaw to na inny dzień. Grasz jak zawsze, nic nie tracisz, a my zapytamy ponownie.",
+      "yes": "Tak, wybierz na stałe",
+      "sure": "Na pewno chcę ten zapis",
+      "done": "Zapis wybrany. Postępy są teraz związane z Twoim kontem."
+    },
+    "join": {
+      "title": "Twoje konto ma już swoje postępy",
+      "copy": "Najpierw zachowamy kopię zapisu z tego komputera. Znajdziesz ją w sekcji Zapisy, w Kopiach zapasowych, i nie usunie się sama. Nie jest dodawana do konta.",
+      "later": "Nie teraz: grasz dalej z zapisem z tego komputera. To, co tu zdobędziesz, nie trafi na konto i też zostanie zastąpione, gdy użyjesz postępów z konta.",
+      "yes": "Użyj postępów z konta",
+      "since": "Twoje konto ma te postępy od {date}.",
+      "done": "Gotowe. Postępy z konta pojawią się na tym komputerze, gdy uruchomisz grę."
+    },
+    "account": "Na Twoim koncie",
+    "here": "Na tym komputerze",
+    "stays": "Zostaje",
+    "replaced": "Zastąpiony",
+    "empty": {
+      "title": "Twoje konto zaczęło od zera",
+      "text": "Zaczęło {date} bez zapisu, na innym komputerze: {device}. Masz tu wcześniejszy zapis i nadal możesz go wybrać, tylko raz.",
+      "which": "Jeśli wybierzesz zapis z tego komputera, zastąpi to, co jest na koncie. Nie są sumowane. Jeśli zostaniesz przy koncie, zapis z tego komputera pozostanie tu jako kopia.",
+      "later": "Nie teraz: grasz z zapisem z tego komputera, a my zapytamy ponownie.",
+      "choose": "Wybierz zapis z tego komputera",
+      "keep": "Zostań przy koncie",
+      "confirm": "To, co jest teraz na koncie, zostanie zastąpione na wszystkich Twoich komputerach."
+    },
+    "row": {
+      "title": "Postępy na Twoim koncie",
+      "saved": "Zapisane",
+      "savedText": "Zapis gracza {player}. Ostatnio wysłano: {date}.",
+      "waiting": "Do wysłania",
+      "waitingText": "Ostatnie zdobycze są jeszcze tylko na tym komputerze. Zostaną wysłane, gdy zagrasz z połączeniem.",
+      "offline": "Offline",
+      "offlineText": "Możesz grać mimo to. Postępy zostają na tym komputerze i zostaną wysłane, gdy wróci połączenie.",
+      "failed": "Nie wysłano",
+      "failedText": "Postępy są nadal na tym komputerze i spróbujemy ponownie. Jeśli to nie minie, przejdź do Instalacja, Zgłoś problem.",
+      "only": "Tylko na tym komputerze",
+      "chooseText": "Nie wybrano jeszcze zapisu dla Twojego konta.",
+      "chooseButton": "Wybierz zapis",
+      "joinText": "Twoje konto ma inne postępy, a ten komputer jeszcze ich nie używa.",
+      "joinButton": "Zobacz oba",
+      "unreadable": "Nie można odczytać",
+      "unreadableText": "Zapis na tym komputerze jest uszkodzony. Nic nie jest wysyłane.",
+      "unreadableButton": "Co zrobić",
+      "unsureText": "Nie możemy teraz sprawdzić Twojego konta. To, co zdobędziesz, zostaje w zapisie na tym komputerze, a nie na koncie."
+    },
+    "erase": {
+      "name": "Usuń wszystkie postępy",
+      "help": "Twój poziom, kampania i osiągnięcia wracają do zera na wszystkich Twoich komputerach.",
+      "title": "Usunąć wszystkie postępy?",
+      "what": "Twój poziom, kampania i osiągnięcia zostaną usunięte. Zaczniesz od zera.",
+      "where": "Zostaną usunięte na tym komputerze, na koncie i na wszystkich Twoich komputerach. Na pozostałych przy następnym uruchomieniu gry.",
+      "copy": "Najpierw zachowamy kopię. Alboria trzyma ją 30 dni. Jeśli zmienisz zdanie, napisz do nas, zanim miną.",
+      "sure": "Rozumiem, że zostaną usunięte na wszystkich moich komputerach",
+      "yes": "Usuń wszystko",
+      "offline": "Aby usunąć też postępy z konta, potrzebujesz połączenia.",
+      "done": "Postępy usunięte. Zaczynasz od zera."
+    },
+    "bad": {
+      "title": "Nie możemy odczytać Twojego zapisu",
+      "text": "Zapis na tym komputerze jest uszkodzony lub niekompletny.",
+      "nothing": "Niczego nie wysłaliśmy ani nie usunęliśmy.",
+      "account": "Postępy na Twoim koncie się nie zmieniły.",
+      "play": "Przed grą przywróć kopię zapasową. Jeśli zagrasz teraz, gra może nadpisać zapis.",
+      "later": "Nie teraz: wszystko zostaje bez zmian, a my sprawdzimy ponownie po otwarciu launchera.",
+      "yes": "Zobacz kopie zapasowe",
+      "damaged": "Plik Twojego zapisu jest uszkodzony i nie ma dobrej kopii. Azura zachowuje uszkodzony plik.",
+      "lost": "Brakuje plików Twojego zapisu. Przed grą sprawdź, czy folder zapisów jest dostępny."
+    },
+    "notice": {
+      "title": "Twoje postępy w Azurze będą przechowywane na Twoim koncie",
+      "text": "Azura będzie wysyłać do Alborii to, co zdobędziesz za każdym razem, gdy grasz, oraz kopię Twoich plików zapisu. Dzięki temu ich nie stracisz i możesz grać dalej na innym komputerze. Informacja o prywatności wyjaśnia, co jest przechowywane i jak długo.",
+      "read": "Przeczytaj informację o prywatności",
+      "yes": "Kontynuuj"
+    },
+    "second": "To konto ma na tym komputerze własny zapis. Zapis drugiego konta zostaje zachowany.",
+    "signedOut": "Bez konta grasz na osobnym zapisie. Zapis Twojego konta zostaje na tym komputerze i wróci, gdy się zalogujesz.",
+    "leave": {
+      "title": "Czy ten zapis należy do innego konta?",
+      "text": "Dopóki nie zostanie wysłany do Alborii, możesz zostawić go dla innego konta. Twoje konto zacznie nowy zapis.",
+      "yes": "Zostaw dla innego konta",
+      "no": "Jest mój"
+    },
+    "corrected": "Zespół Alborii skorygował postępy na Twoim koncie. Twój poziom mógł się obniżyć. Jeśli uważasz, że to błąd, możesz się odwołać.",
+    "exit": {
+      "cut": "Przywracanie lub resetowanie zapisu na tym komputerze nie zostało dokończone, więc gra się nie uruchomiła. Zamknij launcher Azury i otwórz go ponownie, aby to dokończyć.",
+      "closed": "Azura nie mogła otworzyć Twojego zapisu, więc gra się nie uruchomiła. Sprawdź, czy folder zapisów jest dostępny i czy można w nim zapisywać."
+    },
+    "back": {
+      "title": "Które postępy chcesz zachować?",
+      "text": "Alboria wróciła do wcześniejszej kopii, a postępy na Twoim koncie są starsze niż na tym komputerze."
+    }
+  },
+  "legal": {
+    "title": "Zaktualizowaliśmy nasze dokumenty prawne",
+    "text": "Tutaj możesz przeczytać, co się zmieniło.",
+    "terms": "Nowe warunki obowiązują od {date}.",
+    "privacy": "Nowa informacja o prywatności obowiązuje od {date}.",
+    "readTerms": "Przeczytaj warunki"
   }
 }
