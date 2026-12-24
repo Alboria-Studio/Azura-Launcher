@@ -76,13 +76,14 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
   const flow = { step: null, purpose: null, email: "", gamertag: "", resendAt: 0, from: "choose", dialog: false };
   let resendTimer = null;
 
-  /** The message of a failed request, in the interface's language. */
-  const errorMessage = (error) =>
+  /** The message of a failed request, in the interface's language; `joining` as accountErrorKey takes it. */
+  const errorMessage = (error, joining = null) =>
     // Deleting the account writes in its save, which waits for the game to close.
-    error?.error === "gameRunning" ? t("saves.errorGameRunning") : t(`accountErrors.${accountErrorKey(error)}`, {
+    error?.error === "gameRunning" ? t("saves.errorGameRunning") : t(`accountErrors.${accountErrorKey(error, joining)}`, {
       attempts: error?.attemptsLeft ?? 0,
       seconds: error?.retryIn ?? 60,
       code: error?.error ?? "?",
+      date: error?.until ? formatDate(error.until) : "",
     });
 
   /** The step's error line: `message`, or nothing. */
@@ -237,7 +238,9 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
       await work();
     } catch (error) {
       console.warn("Alboria request failed:", error?.error ?? error);
-      showError(errorMessage(error));
+      // The purpose outlives its dialog, so it counts only in the steps of joining an account.
+      const joining = ["create", "signin"].includes(flow.purpose) && [flow.purpose, "code"].includes(flow.step);
+      showError(errorMessage(error, joining ? flow.purpose : null));
       if (flow.step === "code") {
         $("code-input").value = "";
         renderCodeBoxes();

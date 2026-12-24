@@ -286,9 +286,8 @@ const toast = (() => {
     el.textContent = message;
     el.classList.add("is-visible");
     clearTimeout(timer);
-    // The messages about each account's save are longer, and stay long enough to be read.
-    const reading = state.saveStatus?.perAccount ? message.length * 60 : 0;
-    timer = setTimeout(() => el.classList.remove("is-visible"), Math.max(2600, reading));
+    // A long message, such as why this computer cannot play online, stays long enough to be read.
+    timer = setTimeout(() => el.classList.remove("is-visible"), Math.max(2600, message.length * 60));
   };
 })();
 
