@@ -11,12 +11,14 @@ import { readFileSync } from "node:fs";
 import {
   FALLBACK_LOCALE,
   SUPPORTED_LOCALES,
+  elideItalianDate,
   flattenKeys,
   interpolate,
   lookup,
   matchLocale,
   resolveLocale,
 } from "../src/locale.js";
+import { dayText } from "../src/noticeScreen.js";
 
 const readLocale = (code) =>
   JSON.parse(readFileSync(new URL(`../src/locales/${code}.json`, import.meta.url), "utf8"));
@@ -57,6 +59,23 @@ test("English is the fallback when nothing matches", () => {
 test("interpolate fills known placeholders and keeps unknown ones visible", () => {
   assert.equal(interpolate("Launcher {version}", { version: "0.1.0" }), "Launcher 0.1.0");
   assert.equal(interpolate("Press {key}", {}), "Press {key}");
+});
+
+test("an Italian date on the 8th or the 11th takes the elided article", () => {
+  const say = (text, day) => {
+    const vars = { date: dayText(`2027-01-${day}`, "it") };
+    return interpolate(elideItalianDate(text, vars), vars);
+  };
+  const { legal, progress } = readLocale("it");
+  assert.ok(say(legal.terms, "08").includes(" dall'8 gennaio 2027"));
+  assert.ok(say(progress.others.used, "11").endsWith(" l'11 gennaio 2027"));
+  assert.equal(say("Dal {date}, il {date} e del {date}", "08"), "Dall'8 gennaio 2027, l'8 gennaio 2027 e dell'8 gennaio 2027");
+  // Every other day, and a text with no article, stay as they are written.
+  for (const day of ["01", "09", "10", "18", "28"]) {
+    assert.equal(elideItalianDate(legal.terms, { date: dayText(`2027-01-${day}`, "it") }), legal.terms, day);
+  }
+  assert.equal(elideItalianDate("Ultimo invio: {date}. Vale il {day}", { date: "8 gen 2027" }), "Ultimo invio: {date}. Vale il {day}");
+  assert.equal(elideItalianDate("Livello {level}"), "Livello {level}");
 });
 
 test("lookup reads dotted keys and returns undefined for gaps", () => {

@@ -21,6 +21,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::save_accounts::{Active, Owner, PLAYERS, Save};
 use crate::save_files::{self, Scope, Source, StageError, StoredFile, disk};
 use crate::saves::SavesError;
 
@@ -52,11 +53,19 @@ pub enum BackupKind {
     BeforeMove,
     /// A save about to be replaced: by the one a move brings, or by a backup being restored.
     BeforeReplace,
+    /// A save before the account's progress starts from it or takes its place. Never removed.
+    BeforeAccount,
 }
 
 impl BackupKind {
-    const ALL: [BackupKind; 5] =
-        [BackupKind::Manual, BackupKind::BeforeRepair, BackupKind::BeforeReset, BackupKind::BeforeMove, BackupKind::BeforeReplace];
+    const ALL: [BackupKind; 6] = [
+        BackupKind::Manual,
+        BackupKind::BeforeRepair,
+        BackupKind::BeforeReset,
+        BackupKind::BeforeMove,
+        BackupKind::BeforeReplace,
+        BackupKind::BeforeAccount,
+    ];
 
     fn tag(self) -> &'static str {
         match self {
@@ -65,6 +74,7 @@ impl BackupKind {
             BackupKind::BeforeReset => "auto_before_reset",
             BackupKind::BeforeMove => "auto_before_move",
             BackupKind::BeforeReplace => "auto_before_replace",
+            BackupKind::BeforeAccount => "auto_before_account",
         }
     }
 
@@ -102,13 +112,72 @@ struct Description {
     version: String,
     /// The Alboria account the save belongs to, when it has one.
     #[serde(default)]
-    owner: Option<i64>,
+    owner: Option<u64>,
+    /// Where the save is in the saves folder: `players/<n>`, or nothing for the first one.
+    #[serde(default)]
+    save: String,
     files: Vec<StoredFile>,
 }
 
 fn known_kind<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<BackupKind>, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).ok())
+}
+
+/// The save a backup is of, or that asks for its backups.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub folder: PathBuf,
+    /// The account it belongs to, when it has one.
+    pub owner: Option<u64>,
+}
+
+impl Place {
+    /// The save `folder` when nobody owns it.
+    #[cfg(test)]
+    pub fn unowned(folder: &Path) -> Self {
+        Self { folder: folder.to_path_buf(), owner: None }
+    }
+
+    /// `players/<n>`, or nothing for the save in the saves folder itself.
+    fn name(&self) -> String {
+        let named = |path: Option<&Path>| Some(path?.file_name()?.to_str()?.to_owned());
+        match (named(self.folder.parent()), named(Some(&self.folder))) {
+            (Some(parent), Some(number)) if parent == PLAYERS && number.parse::<u32>().is_ok() => format!("{PLAYERS}/{number}"),
+            _ => String::new(),
+        }
+    }
+
+    /// Whether a backup made of the save named `save`, then of the account `owner`, is this save's.
+    /// One of an account is that account's wherever its save is; one made while nobody owned the save
+    /// stays with the save, also once an account has it.
+    fn has(&self, owner: Option<u64>, save: &str) -> bool {
+        match owner {
+            Some(owner) => self.owner == Some(owner),
+            None => save == self.name(),
+        }
+    }
+}
+
+/// The account in `owner`, when it says one.
+fn account_of(owner: Owner) -> Option<u64> {
+    match owner {
+        Owner::Account { id, .. } => Some(id),
+        Owner::Nobody | Owner::Left | Owner::Unknown => None,
+    }
+}
+
+impl From<&Save> for Place {
+    fn from(save: &Save) -> Self {
+        Self { folder: save.folder.clone(), owner: account_of(save.owner) }
+    }
+}
+
+impl From<&Active> for Place {
+    fn from(active: &Active) -> Self {
+        // A new save is the player's from the start: `save_accounts::ensure` says so in it.
+        Self { folder: active.folder.clone(), owner: account_of(active.owner).or(active.player) }
+    }
 }
 
 /// The launcher's backups.
@@ -170,37 +239,40 @@ impl Store {
         Self { folder: app_data.join(FOLDER), old: app_data.join(OLD_FOLDER) }
     }
 
-    /// Every backup, newest first. One whose description cannot be read is listed without a kind.
-    pub fn list(&self) -> Vec<BackupInfo> {
+    /// The backups of the save `place`, newest first; those of other accounts are left out. The first
+    /// save's include those whose description cannot be read, without a kind, and those of launchers
+    /// up to 0.8.1, which had no other save.
+    pub fn list(&self, place: &Place) -> Vec<BackupInfo> {
+        let first = place.name().is_empty();
         let mut all: Vec<BackupInfo> = folders_in(&self.folder)
             .into_iter()
-            .map(|(id, path)| {
-                let described = read_description(&path).ok();
-                BackupInfo {
-                    created_ms: described.as_ref().map(|d| d.created_ms),
-                    kind: described.as_ref().and_then(|d| d.kind),
-                    size_bytes: dir_size(&path.join(FILES)),
-                    complete: true,
-                    id,
-                }
+            .map(|(id, path)| (read_description(&path).ok(), id, path))
+            .filter(|(described, ..)| described.as_ref().map_or(first, |d| place.has(d.owner, &d.save)))
+            .map(|(described, id, path)| BackupInfo {
+                created_ms: described.as_ref().map(|d| d.created_ms),
+                kind: described.as_ref().and_then(|d| d.kind),
+                size_bytes: dir_size(&path.join(FILES)),
+                complete: true,
+                id,
             })
             .collect();
         let known: HashSet<String> = all.iter().map(|backup| backup.id.clone()).collect();
-        let old = folders_in(&self.old).into_iter().filter(|(id, _)| !known.contains(id));
+        let old = folders_in(&self.old).into_iter().filter(|(id, _)| first && !known.contains(id));
         all.extend(old.map(|(id, path)| old_info(id, &path)));
         all.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then_with(|| b.id.cmp(&a.id)));
         all
     }
 
-    /// Copies every file of `save` into a new backup; `None` when the save has none. An error leaves
-    /// no backup, and whatever it was made for must not go on.
-    pub fn create(&self, save: &Path, kind: BackupKind) -> Result<Option<BackupInfo>, SavesError> {
-        save_files::recover(save).map_err(|error| SavesError::BackupFailed(error.to_string()))?;
-        self.copy(save, kind)
+    /// Copies every file of the save `place` into a new backup; `None` when the save has none. An
+    /// error leaves no backup, and whatever it was made for must not go on.
+    pub fn create(&self, place: &Place, kind: BackupKind) -> Result<Option<BackupInfo>, SavesError> {
+        save_files::recover(&place.folder).map_err(|error| SavesError::BackupFailed(error.to_string()))?;
+        self.copy(place, kind)
     }
 
     /// `create` for a save known to be whole, with a replacement staged in it or not.
-    fn copy(&self, save: &Path, kind: BackupKind) -> Result<Option<BackupInfo>, SavesError> {
+    fn copy(&self, place: &Place, kind: BackupKind) -> Result<Option<BackupInfo>, SavesError> {
+        let save = place.folder.as_path();
         let failed = |error: io::Error| SavesError::BackupFailed(error.to_string());
         let paths = save_files::list(save).map_err(failed)?;
         if paths.is_empty() {
@@ -215,7 +287,8 @@ impl Store {
         let made = save_files::copy_out(save, &paths, &unfinished.join(FILES)).and_then(|files| {
             let size_bytes = files.iter().map(|file| file.size).sum();
             let version = env!("CARGO_PKG_VERSION").to_owned();
-            let description = Description { format: FORMAT, created_ms, kind: Some(kind), version, owner: None, files };
+            let (owner, save) = (place.owner, place.name());
+            let description = Description { format: FORMAT, created_ms, kind: Some(kind), version, owner, save, files };
             let text = serde_json::to_vec_pretty(&description).map_err(io::Error::other)?;
             save_files::write_whole(&unfinished.join(DESCRIPTION), &text)?;
             save_files::rename(&unfinished, &self.folder.join(&id))?;
@@ -226,7 +299,7 @@ impl Store {
             let _ = disk::step().and_then(|()| fs::remove_dir_all(&unfinished));
             failed(error)
         })?;
-        self.prune(created_ms);
+        self.prune(place, created_ms);
         Ok(Some(BackupInfo { id, created_ms: Some(created_ms), kind: Some(kind), size_bytes, complete: true }))
     }
 
@@ -239,13 +312,13 @@ impl Store {
         }
     }
 
-    /// Removes the oldest backups beyond those kept. Those of launchers up to 0.8.1, and those this
+    /// Removes the oldest backups of `place` beyond those kept. Those of launchers up to 0.8.1, and those this
     /// launcher cannot tell the kind of, stay.
-    fn prune(&self, now: u64) {
-        let ours = || self.list().into_iter().filter(|backup| backup.complete);
+    fn prune(&self, place: &Place, now: u64) {
+        let ours = || self.list(place).into_iter().filter(|backup| backup.complete);
         let manual = ours().filter(|backup| backup.kind == Some(BackupKind::Manual)).skip(MAX_BACKUPS);
         let automatic = ours()
-            .filter(|backup| backup.kind.is_some_and(|kind| kind != BackupKind::Manual))
+            .filter(|backup| backup.kind.is_some_and(|kind| !matches!(kind, BackupKind::Manual | BackupKind::BeforeAccount)))
             .skip(MAX_AUTOMATIC)
             .filter(|backup| backup.created_ms.is_some_and(|made| made.saturating_add(RECENT_MS) < now));
         for old in manual.chain(automatic) {
@@ -293,30 +366,47 @@ impl Store {
         Err(SavesError::BackupMissing(id.to_owned()))
     }
 
-    /// Puts the backup `id` in the place of `save`. The backup is checked and copied beside the save
+    /// Puts the backup `id`, one of those listed for `place`, in the place of that save. The backup is checked and copied beside the save
     /// first, then the save itself is backed up, and only then do they change places.
-    pub fn restore(&self, save: &Path, id: &str) -> Result<(), SavesError> {
+    pub fn restore(&self, place: &Place, id: &str) -> Result<(), SavesError> {
+        if !self.list(place).iter().any(|backup| backup.id == id) {
+            return Err(SavesError::BackupMissing(id.to_owned()));
+        }
         let (sources, scope) = self.contents(id)?;
-        let staged = save_files::stage(save, &sources, scope).map_err(|error| match error {
+        let staged = save_files::stage(&place.folder, &sources, scope).map_err(|error| match error {
             StageError::Damaged(detail) => SavesError::BackupDamaged(detail),
             StageError::Io(error) => error.into(),
         })?;
-        self.replace(save, staged, BackupKind::BeforeReplace)
+        self.replace(place, staged, BackupKind::BeforeReplace)
     }
 
-    /// Erases every file of `save`, after backing it up.
-    pub fn reset(&self, save: &Path) -> Result<(), SavesError> {
-        let nothing = save_files::stage(save, &[], Scope::Whole).map_err(|error| match error {
-            StageError::Damaged(detail) => SavesError::Io(detail),
-            StageError::Io(error) => error.into(),
-        })?;
-        self.replace(save, nothing, BackupKind::BeforeReset)
+    /// Erases every file of the save `place`, after backing it up.
+    pub fn reset(&self, place: &Place) -> Result<(), SavesError> {
+        self.empty_after(place, BackupKind::BeforeReset, Scope::Whole)
     }
 
-    fn replace(&self, save: &Path, staged: save_files::Staged, kind: BackupKind) -> Result<(), SavesError> {
-        self.copy(save, kind)?;
+    /// Empties the `scope` of the save `place`, after a whole backup of the kind `kind`.
+    pub fn empty_after(&self, place: &Place, kind: BackupKind, scope: Scope) -> Result<(), SavesError> {
+        self.replace(place, nothing_for(place, scope)?, kind)
+    }
+
+    /// Empties the `scope` of the save `place`, whose backup was made already.
+    pub fn empty(&self, place: &Place, scope: Scope) -> Result<(), SavesError> {
+        Ok(nothing_for(place, scope)?.commit()?)
+    }
+
+    fn replace(&self, place: &Place, staged: save_files::Staged, kind: BackupKind) -> Result<(), SavesError> {
+        self.copy(place, kind)?;
         Ok(staged.commit()?)
     }
+}
+
+/// A replacement of the `scope` of the save `place` by no files.
+fn nothing_for(place: &Place, scope: Scope) -> Result<save_files::Staged, SavesError> {
+    save_files::stage(&place.folder, &[], scope).map_err(|error| match error {
+        StageError::Damaged(detail) => SavesError::Io(detail),
+        StageError::Io(error) => error.into(),
+    })
 }
 
 #[cfg(test)]
@@ -340,6 +430,10 @@ mod tests {
             Self { store: Store::new(&root.join("app")), save, root }
         }
 
+        fn place(&self) -> Place {
+            Place::unowned(&self.save)
+        }
+
         /// The player's files of the save, as they are now.
         fn player_files(&self) -> Vec<(String, String)> {
             files_in(&self.save).into_iter().filter(|(path, _)| save_files::is_save_file(path)).filter(|(path, _)| !path.contains("/.")).collect()
@@ -359,7 +453,7 @@ mod tests {
         }
 
         fn kinds(&self) -> Vec<Option<BackupKind>> {
-            self.store.list().into_iter().map(|backup| backup.kind).collect()
+            self.store.list(&self.place()).into_iter().map(|backup| backup.kind).collect()
         }
 
         /// Changes the save to one marked "new", with one file more and one less.
@@ -376,11 +470,11 @@ mod tests {
         for by_seat in [false, true] {
             let case = Case::new("backup-whole", by_seat);
             let before = files_in(&case.save);
-            let made = case.store.create(&case.save, BackupKind::Manual).unwrap().unwrap();
+            let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
             assert_eq!(case.files_of(&made), example_files("old", by_seat));
             assert_eq!(files_in(&case.save), before, "a backup changes nothing");
             assert_eq!((made.kind, made.complete), (Some(BackupKind::Manual), true));
-            assert_eq!(case.store.list(), [made.clone()]);
+            assert_eq!(case.store.list(&case.place()), [made.clone()]);
             assert_eq!(made.size_bytes, example_files("old", by_seat).iter().map(|(_, text)| text.len() as u64).sum::<u64>());
         }
     }
@@ -388,10 +482,10 @@ mod tests {
     #[test]
     fn the_identity_is_in_no_copy() {
         let case = Case::new("backup-identity", true);
-        let made = case.store.create(&case.save, BackupKind::Manual).unwrap().unwrap();
+        let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
         case.play(true);
-        case.store.restore(&case.save, &made.id).unwrap();
-        case.store.reset(&case.save).unwrap();
+        case.store.restore(&case.place(), &made.id).unwrap();
+        case.store.reset(&case.place()).unwrap();
         let copies = files_in(&case.root.join("app"));
         assert!(copies.len() > 30, "three backups: {}", copies.len());
         for (path, text) in copies {
@@ -405,16 +499,16 @@ mod tests {
     fn restoring_puts_the_whole_save_back_and_keeps_a_copy_of_the_other() {
         for by_seat in [false, true] {
             let case = Case::new("restore-whole", by_seat);
-            let made = case.store.create(&case.save, BackupKind::Manual).unwrap().unwrap();
+            let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
             case.play(true);
             let (played, others) = (case.player_files(), case.other_files());
-            case.store.restore(&case.save, &made.id).unwrap();
+            case.store.restore(&case.place(), &made.id).unwrap();
             assert_eq!(case.player_files(), example_files("old", by_seat));
             assert_eq!(case.other_files(), others, "nothing else in the folder changes");
             // What the runtime knew of the replaced files goes with them.
             assert!(!case.save.join("azura-save/checks.toml").exists() && !case.save.join("azura-save/good").exists());
             assert!(!case.save.join("azura-save/swap").exists());
-            let kept = case.store.list().into_iter().find(|backup| backup.kind == Some(BackupKind::BeforeReplace)).unwrap();
+            let kept = case.store.list(&case.place()).into_iter().find(|backup| backup.kind == Some(BackupKind::BeforeReplace)).unwrap();
             assert_eq!(case.files_of(&kept), played);
         }
     }
@@ -423,18 +517,18 @@ mod tests {
     fn a_reset_leaves_nothing_of_the_save_and_a_copy_of_all_of_it() {
         let case = Case::new("reset", true);
         let others = case.other_files();
-        case.store.reset(&case.save).unwrap();
+        case.store.reset(&case.place()).unwrap();
         assert_eq!(case.player_files(), []);
         assert_eq!(case.other_files(), others);
         assert!(!case.save.join("azura-save/good").exists());
-        let kept = case.store.list();
+        let kept = case.store.list(&case.place());
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].kind, Some(BackupKind::BeforeReset));
         assert_eq!(case.files_of(&kept[0]), example_files("old", true));
         // It can be put back, and a save with nothing in it needs no copy.
-        case.store.reset(&case.save).unwrap();
-        assert_eq!(case.store.list().len(), 1);
-        case.store.restore(&case.save, &kept[0].id).unwrap();
+        case.store.reset(&case.place()).unwrap();
+        assert_eq!(case.store.list(&case.place()).len(), 1);
+        case.store.restore(&case.place(), &kept[0].id).unwrap();
         assert_eq!(case.player_files(), example_files("old", true));
     }
 
@@ -463,6 +557,12 @@ mod tests {
         }
     }
 
+    /// Puts beside the save the lock file of the game and the values that its start sent.
+    fn add_game_files(case: &Case) {
+        fs::write(case.save.join("azura-save/in-use.lock"), "").unwrap();
+        fs::write(case.save.join("azura-save/started.json"), "{}").unwrap();
+    }
+
     /// After a fault: the save is wholly the one before or the one after, once what was cut is over;
     /// it is the one before when the player was told of an error and nothing was cut.
     fn check_whole(case: &Case, result: Result<(), SavesError>, before: &[(String, String)], after: &[(String, String)], at: &str) {
@@ -475,9 +575,12 @@ mod tests {
         assert!(now == before || now == after, "{at}: {result:?} {now:?}");
         assert!(!case.save.join("azura-save/swap").exists(), "{at}");
         assert!(case.save.join("identity.toml").is_file() && case.save.join("azura-save/save.toml").is_file(), "{at}");
+        // The lock file never leaves its place, and the values that were sent go with their files.
+        assert!(case.save.join("azura-save/in-use.lock").is_file(), "{at}");
+        assert_eq!(case.save.join("azura-save/started.json").exists(), now == before, "{at}");
         // Whatever left its place has a whole copy.
         if now == after {
-            let copies: Vec<_> = case.store.list().iter().map(|backup| case.files_of(backup)).collect();
+            let copies: Vec<_> = case.store.list(&case.place()).iter().map(|backup| case.files_of(backup)).collect();
             assert!(copies.iter().any(|copy| copy == before), "{at}: no copy of what was replaced");
         }
     }
@@ -492,11 +595,12 @@ mod tests {
         at_every_step(
             "restore-faults",
             |case| {
-                let made = case.store.create(&case.save, BackupKind::Manual).unwrap().unwrap();
+                add_game_files(case);
+                let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
                 case.play(true);
                 made.id
             },
-            |case, id| case.store.restore(&case.save, id),
+            |case, id| case.store.restore(&case.place(), id),
             |case, result, at| check_whole(case, result, &played, &example_files("old", true), at),
         );
     }
@@ -505,10 +609,32 @@ mod tests {
     fn a_reset_that_fails_or_is_cut_at_any_step_leaves_one_whole_save() {
         at_every_step(
             "reset-faults",
-            |_| String::new(),
-            |case, _| case.store.reset(&case.save),
+            |case| {
+                add_game_files(case);
+                String::new()
+            },
+            |case, _| case.store.reset(&case.place()),
             |case, result, at| check_whole(case, result, &example_files("old", true), &[], at),
         );
+    }
+
+    #[test]
+    fn a_save_held_by_a_game_is_not_reset_nor_restored() {
+        let case = Case::new("held", true);
+        let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
+        case.play(true);
+        add_game_files(&case);
+        let game = fs::File::open(case.save.join("azura-save/in-use.lock")).unwrap();
+        game.lock().unwrap();
+        let before = case.player_files();
+        assert!(matches!(case.store.reset(&case.place()), Err(SavesError::GameRunning(_))));
+        assert!(matches!(case.store.restore(&case.place(), &made.id), Err(SavesError::GameRunning(_))));
+        assert_eq!(case.player_files(), before);
+        assert!(!case.save.join("azura-save/swap").exists());
+        drop(game);
+        case.store.restore(&case.place(), &made.id).unwrap();
+        assert_eq!(case.player_files(), example_files("old", true));
+        assert!(case.save.join("azura-save/in-use.lock").is_file());
     }
 
     #[test]
@@ -516,13 +642,13 @@ mod tests {
         at_every_step(
             "backup-faults",
             |_| String::new(),
-            |case, _| case.store.create(&case.save, BackupKind::Manual).map(|_| ()),
+            |case, _| case.store.create(&case.place(), BackupKind::Manual).map(|_| ()),
             |case, result, at| {
                 assert!(matches!(result, Err(SavesError::BackupFailed(_))), "{at}: {result:?}");
-                assert_eq!(case.store.list(), [], "{at}");
+                assert_eq!(case.store.list(&case.place()), [], "{at}");
                 assert_eq!(case.player_files(), example_files("old", true), "{at}");
                 // The next one works, and clears what the cut left behind.
-                case.store.create(&case.save, BackupKind::Manual).unwrap().unwrap();
+                case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
                 assert_eq!(fs::read_dir(&case.store.folder).unwrap().count(), 1, "{at}");
             },
         );
@@ -531,7 +657,7 @@ mod tests {
     #[test]
     fn without_a_copy_nothing_is_replaced_or_erased() {
         let case = Case::new("no-copy", true);
-        let made = case.store.create(&case.save, BackupKind::Manual).unwrap().unwrap();
+        let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
         case.play(true);
         let before = files_in(&case.save);
         // The backups folder is a file, except for the backup being restored.
@@ -540,10 +666,10 @@ mod tests {
         fs::write(&blocked.folder, "not a folder").unwrap();
         fs::create_dir_all(blocked.old.join("backup_1729000000_manual/00000001")).unwrap();
         fs::write(blocked.old.join("backup_1729000000_manual/00000001/x"), "old").unwrap();
-        assert!(matches!(blocked.reset(&case.save), Err(SavesError::BackupFailed(_))));
-        assert!(matches!(blocked.restore(&case.save, "backup_1729000000_manual"), Err(SavesError::BackupFailed(_))));
+        assert!(matches!(blocked.reset(&case.place()), Err(SavesError::BackupFailed(_))));
+        assert!(matches!(blocked.restore(&case.place(), "backup_1729000000_manual"), Err(SavesError::BackupFailed(_))));
         assert_eq!(files_in(&case.save), before);
-        assert_eq!(case.store.list(), [made]);
+        assert_eq!(case.store.list(&case.place()), [made]);
     }
 
     #[test]
@@ -552,7 +678,7 @@ mod tests {
         let file = case.save.join("4D5308AB/player/1/63E83FFF");
         fs::rename(&file, file.with_file_name(".63E83FFF.icloud")).unwrap();
         let before = files_in(&case.save);
-        assert!(matches!(case.store.reset(&case.save), Err(SavesError::BackupFailed(_))));
+        assert!(matches!(case.store.reset(&case.place()), Err(SavesError::BackupFailed(_))));
         assert_eq!(files_in(&case.save), before);
     }
 
@@ -579,14 +705,14 @@ mod tests {
         ];
         for (name, harm) in harms {
             let case = Case::new("damaged-backup", true);
-            let made = case.store.create(&case.save, BackupKind::Manual).unwrap().unwrap();
+            let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
             case.play(true);
             harm(&case.store.folder.join(&made.id));
             let before = files_in(&case.save);
-            let result = case.store.restore(&case.save, &made.id);
+            let result = case.store.restore(&case.place(), &made.id);
             assert!(matches!(result, Err(SavesError::BackupDamaged(_))), "{name}: {result:?}");
             assert_eq!(files_in(&case.save), before, "{name}");
-            assert_eq!(case.store.list().len(), 1, "{name}: still listed, and no other copy made");
+            assert_eq!(case.store.list(&case.place()).len(), 1, "{name}: still listed, and no other copy made");
         }
     }
 
@@ -596,7 +722,7 @@ mod tests {
         fs::create_dir_all(case.root.join("app/save-backups")).unwrap();
         fs::create_dir_all(case.root.join("elsewhere/files")).unwrap();
         for id in ["", ".", "..", "../elsewhere", "..\\elsewhere", "/tmp", "backup_1_manual", ".unfinished-x"] {
-            assert!(matches!(case.store.restore(&case.save, id), Err(SavesError::BackupMissing(_))), "{id}");
+            assert!(matches!(case.store.restore(&case.place(), id), Err(SavesError::BackupMissing(_))), "{id}");
         }
         assert_eq!(case.player_files(), example_files("old", true));
     }
@@ -607,11 +733,11 @@ mod tests {
         let old = case.root.join("app/backups/backup_1729000000_auto_before_reset");
         fs::create_dir_all(old.join("00000001/PlayerStorage.dat")).unwrap();
         fs::write(old.join("00000001/PlayerStorage.dat/PlayerStorage.dat"), "older level").unwrap();
-        let listed = case.store.list();
+        let listed = case.store.list(&case.place());
         assert_eq!(listed.len(), 1);
         assert_eq!((listed[0].kind, listed[0].complete), (Some(BackupKind::BeforeReset), false));
         assert_eq!(listed[0].created_ms, Some(1_729_000_000_000));
-        case.store.restore(&case.save, &listed[0].id).unwrap();
+        case.store.restore(&case.place(), &listed[0].id).unwrap();
         let expected: Vec<_> = example_files("old", true)
             .into_iter()
             .filter(|(path, _)| !path.starts_with(save_files::CONTENT))
@@ -629,7 +755,7 @@ mod tests {
         let old = case.root.join("app/backups/backup_1729000000_manual/profile/Marcus");
         fs::create_dir_all(&old).unwrap();
         fs::write(old.join("63E83FFF"), "older chapters").unwrap();
-        case.store.restore(&case.save, "backup_1729000000_manual").unwrap();
+        case.store.restore(&case.place(), "backup_1729000000_manual").unwrap();
         assert_eq!(fs::read_to_string(case.save.join("4D5308AB/profile/Marcus/63E83FFF")).unwrap(), "older chapters");
         assert!(!case.save.join("4D5308AB/profile/Anya Test").exists());
         let level = case.save.join(save_files::CONTENT).join("00000001/PlayerStorage.dat/PlayerStorage.dat");
@@ -650,23 +776,25 @@ mod tests {
     fn the_ten_kept_are_the_players_and_the_others_stay_a_month() {
         let root = TempFolder::new("retention");
         let store = Store::new(&root);
+        let place = Place::unowned(&root.join("Saves"));
         let now = now_ms();
         let manual: Vec<_> = (1..=12).map(|days| pretend(&store, "manual", days, now)).collect();
         let recent: Vec<_> = (1..=14).map(|days| pretend(&store, "beforeReplace", days, now)).collect();
         let later = pretend(&store, "aKindOfALaterLauncher", 400, now);
+        let account: Vec<_> = (1..=12).map(|days| pretend(&store, "beforeAccount", 100 + days, now)).collect();
         let old = store.old.join("backup_1500000000_manual");
         fs::create_dir_all(&old).unwrap();
-        store.prune(now);
-        let ids: HashSet<String> = store.list().into_iter().map(|backup| backup.id).collect();
+        store.prune(&place, now);
+        let ids: HashSet<String> = store.list(&place).into_iter().map(|backup| backup.id).collect();
         assert!(manual[..10].iter().all(|id| ids.contains(id)) && manual[10..].iter().all(|id| !ids.contains(id)));
         assert!(recent.iter().all(|id| ids.contains(id)), "more than ten, all of this month");
         assert!(ids.contains(&later) && old.is_dir());
 
         // Past the month, only the ten newest.
-        store.prune(now + 40 * 24 * 60 * 60 * 1000);
-        let ids: HashSet<String> = store.list().into_iter().map(|backup| backup.id).collect();
+        store.prune(&place, now + 40 * 24 * 60 * 60 * 1000);
+        let ids: HashSet<String> = store.list(&place).into_iter().map(|backup| backup.id).collect();
         assert!(recent[..10].iter().all(|id| ids.contains(id)) && recent[10..].iter().all(|id| !ids.contains(id)));
-        assert!(ids.contains(&later));
+        assert!(ids.contains(&later) && account.iter().all(|id| ids.contains(id)));
         assert_eq!(manual.iter().filter(|id| ids.contains(*id)).count(), 10);
     }
 
@@ -674,8 +802,69 @@ mod tests {
     fn two_backups_in_the_same_moment_are_two() {
         let case = Case::new("same-moment", true);
         let made: HashSet<_> =
-            (0..5).map(|_| case.store.create(&case.save, BackupKind::BeforeReplace).unwrap().unwrap().id).collect();
+            (0..5).map(|_| case.store.create(&case.place(), BackupKind::BeforeReplace).unwrap().unwrap().id).collect();
         assert_eq!(made.len(), 5);
-        assert_eq!(case.store.list().len(), 5);
+        assert_eq!(case.store.list(&case.place()).len(), 5);
+    }
+
+    #[test]
+    fn each_save_has_its_own_backups() {
+        let case = Case::new("backups-by-owner", true);
+        let other = case.save.join("players/2");
+        example_save(&other, "another", true);
+        fs::create_dir_all(case.root.join("app/backups/backup_1729000000_manual/00000001")).unwrap();
+        let place = |folder: &Path, owner| Place { folder: folder.to_path_buf(), owner };
+        let ids = |place: &Place| {
+            let mut ids = case.store.list(place).into_iter().map(|backup| backup.id).collect::<Vec<_>>();
+            ids.sort();
+            ids
+        };
+        let make = |place: &Place| case.store.create(place, BackupKind::Manual).unwrap().unwrap().id;
+        let sorted = |ids: &[&String]| {
+            let mut ids = ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+            ids.sort();
+            ids
+        };
+
+        let unowned = make(&place(&case.save, None));
+        let anya = make(&place(&case.save, Some(42)));
+        let baird = make(&place(&other, Some(77)));
+        let old = "backup_1729000000_manual".to_owned();
+        // An account keeps those from before it had the save, and the older launchers'.
+        assert_eq!(ids(&place(&case.save, Some(42))), sorted(&[&anya, &unowned, &old]));
+        assert_eq!(ids(&place(&other, Some(77))), sorted(&[&baird]));
+        // A save nobody owns sees no account's, and an account's follow it to another folder.
+        assert_eq!(ids(&place(&case.save, None)), sorted(&[&unowned, &old]));
+        assert_eq!(ids(&place(&case.save.join("players/3"), None)), sorted(&[]));
+        assert_eq!(ids(&place(&case.save.join("players/3"), Some(42))), sorted(&[&anya]));
+
+        // What is not listed is not restored either.
+        let before = files_in(&case.save);
+        for (place, id) in [(place(&other, Some(77)), &anya), (place(&other, Some(77)), &old), (place(&case.save, Some(42)), &baird)] {
+            assert_eq!(case.store.restore(&place, id), Err(SavesError::BackupMissing(id.clone())));
+        }
+        assert_eq!(files_in(&case.save), before);
+
+        // Nor do one player's backups push out another's.
+        for _ in 0..MAX_BACKUPS + 2 {
+            make(&place(&other, Some(77)));
+        }
+        assert_eq!(ids(&place(&other, Some(77))).len(), MAX_BACKUPS);
+        assert_eq!(ids(&place(&case.save, Some(42))).len(), 3);
+    }
+
+    #[test]
+    fn another_players_save_is_in_no_copy_and_is_not_touched() {
+        let case = Case::new("backup-players", true);
+        let other = case.save.join("players/2");
+        example_save(&other, "another", true);
+        let before = files_in(&other);
+        let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
+        case.store.reset(&case.place()).unwrap();
+        case.store.restore(&case.place(), &made.id).unwrap();
+        assert_eq!(files_in(&other), before);
+        for (path, text) in files_in(&case.root.join("app")) {
+            assert!(!text.contains("another"), "{path}");
+        }
     }
 }

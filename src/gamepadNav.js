@@ -234,8 +234,12 @@ export const setupGamepad = ({ showView, blocked, t, onLocaleChange, onInput }) 
       cancel.click();
       return;
     }
-    // A dialog with nothing to cancel (the welcome screen's first step) stays until answered.
-    if (openModal()) return;
+    // A dialog with nothing to cancel (the welcome screen's first step) stays until answered, unless it
+    // takes Back itself (noticeScreen.js).
+    if (openModal()) {
+      openModal().dispatchEvent(new Event("pad-back"));
+      return;
+    }
     if (!document.querySelector('.view.is-active[data-view="play"]')) showView("play");
     const launch = document.getElementById("launch");
     if (launch && isUsable(launch)) focus(launch);

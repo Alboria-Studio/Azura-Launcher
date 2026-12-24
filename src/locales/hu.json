@@ -307,7 +307,7 @@
     "backupHelp": "Lemásolja a jelenlegi hadjárat-előrehaladásodat és profilodat.",
     "openFolder": "Mentések mappájának megnyitása",
     "backupsTitle": "Biztonsági mentések",
-    "backupsHelp": "A launcher a 10 legújabb biztonsági mentést tartja meg, a régebbieket törli.",
+    "backupsHelp": "A launcher a 10 legújabb biztonsági mentést tartja meg, a régebbieket törli. A fiókod használata előtt készültek maguktól nem törlődnek.",
     "noBackups": "Még nincs biztonsági mentés.",
     "restore": "Visszaállítás",
     "cancel": "Mégse",
@@ -337,8 +337,14 @@
     "documentsOffer": "A mentéseid még a Dokumentumok mappában vannak: a launcher nem tudta áthelyezni őket a saját mappájába, vagy a játék futott.",
     "moveToDefault": "Áthelyezés a launcher mappájába",
     "kindBeforeMove": "Áthelyezés előtt",
-    "kindBeforeReplace": "Felülírás előtt",
-    "eyebrow": "Ellenőrzőpontok és profil"
+    "kindBeforeReplace": "Egy mentés lecserélése előtt készült",
+    "eyebrow": "Ellenőrzőpontok és profil",
+    "kindBeforeAccount": "A fiókod használata előtt",
+    "unknownOwner": "Nem tudjuk, melyik fiókhoz tartozik az egyik mentés ezen a számítógépen. Nem használjuk és nem is töröljük.",
+    "backupOld": "Ez a biztonsági mentés a szintet, az érmeket és az ellenőrzőpontokat őrzi. A befejezett fejezeteket és a teljesítményeket nem tartalmazza.",
+    "errorBackupDamaged": "Ez a biztonsági mentés sérült, és nem állítható vissza. A mentésed nem változott.",
+    "errorBackupFailed": "Nem sikerült biztonsági mentést készíteni, ezért semmi sem változott.",
+    "errorGameRunning": "A folytatáshoz zárd be a játékot."
   },
   "gamepad": {
     "select": "Kiválasztás",
@@ -362,7 +368,7 @@
     "local": "Helyi fiók",
     "localHelp": "Internet nélkül: kampány, helyi játék és System Link.",
     "createTitle": "Fiók létrehozása",
-    "privacy": "Az Alboria csak a fiókod működéséhez tárolja az e-mail-címedet, a gamertagedet a címkéjével és az eszközeidet. A Fiók részben letöltheted vagy törölheted őket.",
+    "privacy": "Az Alboria a fiókod működéséhez tárolja az e-mail-címedet, a gamertagedet a címkéjével, az eszközeidet és az Azura-előrehaladásodat. Az adatvédelmi tájékoztató mindent elmagyaráz. Az adataidat a Fiók részben töltheted le vagy törölheted.",
     "consent": "Elmúltam 18 éves, és elfogadom",
     "back": "Vissza",
     "cancel": "Mégse",
@@ -677,5 +683,133 @@
       "restart": "A launcher újraindítása…",
       "game": "A játék előkészítése…"
     }
+  },
+  "progress": {
+    "started": "Az előrehaladásodat mostantól az Alboria-fiókod őrzi.",
+    "choose": {
+      "title": "Őrizd az előrehaladásodat a fiókodban",
+      "text": "Az Azura mostantól az Alboria-fiókodban őrizheti a szintedet, a hadjáratodat és a teljesítményeidet. Így nem vesznek el, ha számítógépet váltasz, vagy ha ez elromlik.",
+      "here": "Ezen a számítógépen ez a mentés van",
+      "once": "Csak egy mentést választhatsz, egyszer. Mielőtt megőriznénk, megerősítést kérünk.",
+      "later": "Most nem: ugyanúgy játszol, az előrehaladásod csak ezen a számítógépen marad, és a launcher következő megnyitásakor újra megkérdezzük.",
+      "yes": "Ezt a mentést választom"
+    },
+    "notNow": "Most nem",
+    "level": "Szint",
+    "chapters": "Fejezetek",
+    "of": "{done} / {total}",
+    "achievements": "Teljesítmények",
+    "others": {
+      "title": "A fiókodhoz más számítógépek is tartoznak",
+      "used": "Utoljára használva: {date}",
+      "unknown": "Lehet, hogy vannak rajtuk mentések. Innen nem tudhatjuk.",
+      "advice": "Ha a kívánt mentés egy másikon van, nyomd meg a Most nem gombot, és ott válaszd ki. Amelyiket nem választod, másolatként a saját gépén marad, és nem adódik hozzá.",
+      "more": "És még {count}, a Fiók alatt."
+    },
+    "confirm": {
+      "title": "Ez a megfelelő mentés?",
+      "line": "Szint {level} · Fejezetek {chapters} · Teljesítmények {achievements}",
+      "only": "Csak egyszer választhatsz. Utána nem lehet módosítani.",
+      "fromNow": "Mostantól minden számítógépeden ebből a mentésből folytatódik az előrehaladásod.",
+      "others": "A többi számítógéped mentései nem adódnak hozzá. Másolatként ott maradnak mindegyiken.",
+      "later": "Ha bizonytalan vagy, hagyd máskorra. Ugyanúgy játszol, nem veszítesz semmit, és újra megkérdezzük.",
+      "yes": "Igen, végleg ezt választom",
+      "sure": "Biztosan ezt a mentést szeretném",
+      "done": "Mentés kiválasztva. Az előrehaladásod mostantól a fiókoddal tart."
+    },
+    "join": {
+      "title": "A fiókodnak már van előrehaladása",
+      "copy": "Előbb másolatot készítünk a számítógép mentéséről. A Mentések között, a Biztonsági mentéseknél találod, és magától nem törlődik. Nem adódik hozzá a fiókodhoz.",
+      "later": "Most nem: ennek a számítógépnek a mentésével folytatod. Amit itt szerzel, nem kerül a fiókodba, és az is lecserélődik, amikor a fiókodét használod.",
+      "yes": "A fiókomét használom",
+      "since": "A fiókodban {date} óta van ez az előrehaladás.",
+      "done": "Kész. A fiókod előrehaladása akkor kerül erre a számítógépre, amikor elindítod a játékot."
+    },
+    "account": "A fiókodban",
+    "here": "Ezen a számítógépen",
+    "stays": "Marad",
+    "replaced": "Lecserélődik",
+    "empty": {
+      "title": "A fiókod nulláról indult",
+      "text": "Mentés nélkül indult: {date}, egy másik számítógépen: {device}. Itt van egy korábbi mentésed, és még választhatod, egyetlen egyszer.",
+      "which": "Ha ennek a számítógépnek a mentését választod, az lecseréli a fiókodban lévőt. Nem adódnak össze. Ha a fiókéval folytatod, a számítógépé itt marad másolatként.",
+      "later": "Most nem: ennek a számítógépnek a mentésével játszol, és újra megkérdezzük.",
+      "choose": "E számítógép mentését választom",
+      "keep": "Maradjon a fióké",
+      "confirm": "Ami most a fiókodban van, minden számítógépeden lecserélődik."
+    },
+    "row": {
+      "title": "Előrehaladás a fiókodban",
+      "saved": "Mentve",
+      "savedText": "{player} mentése. Utolsó küldés: {date}.",
+      "waiting": "Küldésre vár",
+      "waitingText": "Amit legutóbb szereztél, még csak ezen a számítógépen van. Akkor küldjük el, amikor kapcsolattal játszol.",
+      "offline": "Nincs kapcsolat",
+      "offlineText": "Így is játszhatsz. Az előrehaladásod ezen a számítógépen marad, és elküldjük, amikor visszatér a kapcsolat.",
+      "failed": "Nincs elküldve",
+      "failedText": "Az előrehaladásod továbbra is ezen a számítógépen van, és újra megpróbáljuk. Ha nem oldódik meg, menj a Telepítés, Probléma jelentése részhez.",
+      "only": "Csak ezen a számítógépen",
+      "chooseText": "Még nem választottad ki a fiókod mentését.",
+      "chooseButton": "Mentés választása",
+      "joinText": "A fiókodnak más előrehaladása van, és ez a számítógép még nem azt használja.",
+      "joinButton": "Mindkettő megnézése",
+      "unreadable": "Nem olvasható",
+      "unreadableText": "Ennek a számítógépnek a mentése sérült. Semmit nem küldünk el.",
+      "unreadableButton": "Mi a teendő?",
+      "unsureText": "Most nem tudjuk ellenőrizni a fiókodat. Amit szerzel, ennek a számítógépnek a mentésében marad, nem a fiókodban."
+    },
+    "erase": {
+      "name": "A teljes előrehaladás törlése",
+      "help": "A szinted, a hadjáratod és a teljesítményeid minden számítógépeden nullára állnak.",
+      "title": "Törlöd a teljes előrehaladásodat?",
+      "what": "A szinted, a hadjáratod és a teljesítményeid törlődnek. Nulláról kezdesz.",
+      "where": "Törlődnek ezen a számítógépen, a fiókodban és minden számítógépeden. A többin akkor, amikor legközelebb elindítod a játékot.",
+      "copy": "Előbb másolatot készítünk. Az Alboria 30 napig őrzi. Ha meggondolod magad, írj nekünk, mielőtt letelik.",
+      "sure": "Megértettem, hogy minden számítógépemen törlődik",
+      "yes": "Minden törlése",
+      "offline": "Kapcsolat szükséges ahhoz, hogy a fiókodban lévő előrehaladást is töröld.",
+      "done": "Előrehaladás törölve. Nulláról kezdesz."
+    },
+    "bad": {
+      "title": "Nem tudjuk elolvasni a mentésedet",
+      "text": "Ennek a számítógépnek a mentése sérült vagy hiányos.",
+      "nothing": "Semmit nem küldtünk el és semmit nem töröltünk.",
+      "account": "A fiókod előrehaladása változatlan.",
+      "play": "Játék előtt állíts vissza egy biztonsági mentést. Ha most játszol, a játék felülírhatja a mentésedet.",
+      "later": "Most nem: minden marad, ahogy van, és a launcher megnyitásakor újra megnézzük.",
+      "yes": "Biztonsági mentések",
+      "damaged": "A mentésed egyik fájlja sérült, és nincs jó másolat. Az Azura megőrzi a sérült fájlt.",
+      "lost": "Hiányoznak fájlok a mentésedből. Játék előtt ellenőrizd, hogy elérhető-e a mentések mappája."
+    },
+    "notice": {
+      "title": "Az Azura-előrehaladásodat a fiókodban őrizzük",
+      "text": "Az Azura elküldi az Alboriának, amit minden alkalommal szerzel, amikor játszol, és a mentésfájljaid másolatát. Így nem vesznek el, és egy másik számítógépen is folytathatod. Az adatvédelmi tájékoztató elmagyarázza, mit őrzünk meg és mennyi ideig.",
+      "read": "Adatvédelmi tájékoztató elolvasása",
+      "yes": "Folytatás"
+    },
+    "second": "Ennek a fióknak saját mentése van ezen a számítógépen. A másik fiók mentése megmarad.",
+    "signedOut": "Fiók nélkül külön mentéssel játszol. A fiókod mentése ezen a számítógépen marad, és visszatér, amikor bejelentkezel.",
+    "leave": {
+      "title": "Ez a mentés egy másik fióké?",
+      "text": "Amíg nincs feltöltve az Alboriába, meghagyhatod egy másik fióknak. A fiókod új mentést kezd.",
+      "yes": "Meghagyom egy másik fióknak",
+      "no": "Az enyém"
+    },
+    "corrected": "Az Alboria csapata javította a fiókod előrehaladását. Lehet, hogy csökkent a szinted. Ha szerinted ez hiba, fellebbezhetsz.",
+    "exit": {
+      "cut": "Egy mentés visszaállítása vagy alaphelyzetbe állítása nem fejeződött be ezen a számítógépen, ezért a játék nem indult el. A befejezéshez zárd be az Azura launchert, és nyisd meg újra.",
+      "closed": "Az Azura nem tudta megnyitni a mentésedet, ezért a játék nem indult el. Ellenőrizd, hogy a mentések mappája elérhető és írható-e."
+    },
+    "back": {
+      "title": "Melyik előrehaladást szeretnéd megtartani?",
+      "text": "Az Alboria visszatért egy korábbi másolathoz, és a fiókod előrehaladása régebbi, mint ezé a számítógépé."
+    }
+  },
+  "legal": {
+    "title": "Frissítettük a jogi szövegeinket",
+    "text": "Itt elolvashatod, mi változott.",
+    "terms": "Az új feltételek {date} napjától érvényesek.",
+    "privacy": "Az új adatvédelmi tájékoztató {date} napjától érvényes.",
+    "readTerms": "Feltételek elolvasása"
   }
 }

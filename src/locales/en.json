@@ -307,7 +307,7 @@
     "backupHelp": "Copies your current campaign progress and profile.",
     "openFolder": "Open saves folder",
     "backupsTitle": "Backups",
-    "backupsHelp": "The launcher keeps your 10 most recent backups and removes older ones.",
+    "backupsHelp": "The launcher keeps your 10 most recent backups and removes older ones. Those made before using your account are not removed on their own.",
     "noBackups": "No backups yet.",
     "restore": "Restore",
     "cancel": "Cancel",
@@ -337,8 +337,14 @@
     "documentsOffer": "Your saves are still in Documents: the launcher could not move them to its own folder, or the game was running.",
     "moveToDefault": "Move to the launcher's folder",
     "kindBeforeMove": "Before moving",
-    "kindBeforeReplace": "Before replacing",
-    "eyebrow": "Checkpoints and profile"
+    "kindBeforeReplace": "Made before replacing a save",
+    "eyebrow": "Checkpoints and profile",
+    "kindBeforeAccount": "Before using your account",
+    "unknownOwner": "We do not know which account one of the saves on this computer belongs to. We do not use it or delete it.",
+    "backupOld": "This backup has your level, medals and checkpoints. It does not include finished chapters or achievements.",
+    "errorBackupDamaged": "This backup is damaged and cannot be restored. Your save has not changed.",
+    "errorBackupFailed": "The backup could not be made, so nothing was changed.",
+    "errorGameRunning": "Close the game to continue."
   },
   "gamepad": {
     "select": "Select",
@@ -362,7 +368,7 @@
     "local": "Local account",
     "localHelp": "No internet: campaign, Local and System Link.",
     "createTitle": "Create account",
-    "privacy": "Alboria keeps your email, your gamertag with its tag and your devices, only to run your account. You can download or delete them from Account.",
+    "privacy": "Alboria keeps your email, your gamertag with its tag, your devices and your Azura progress, to run your account. The privacy notice explains it all. You can download or delete your data from Account.",
     "consent": "I am 18 or older and I agree",
     "back": "Back",
     "cancel": "Cancel",
@@ -677,5 +683,133 @@
       "restart": "Restarting the launcher…",
       "game": "Preparing the game…"
     }
+  },
+  "progress": {
+    "started": "Your progress is now kept in your Alboria account.",
+    "choose": {
+      "title": "Keep your progress in your account",
+      "text": "Azura can now keep your level, campaign and achievements in your Alboria account, so you do not lose them if you change computers or this one breaks.",
+      "here": "This computer has this save",
+      "once": "You can choose only one save, once. We will ask you to confirm before keeping it.",
+      "later": "Not now: you play as always, your progress stays only on this computer, and we ask again the next time you open the launcher.",
+      "yes": "Choose this save"
+    },
+    "notNow": "Not now",
+    "level": "Level",
+    "chapters": "Chapters",
+    "of": "{done} of {total}",
+    "achievements": "Achievements",
+    "others": {
+      "title": "Your account has other computers",
+      "used": "Last used {date}",
+      "unknown": "They may have saves. We cannot tell from here.",
+      "advice": "If the save you want is on another one, press Not now and choose it there. The ones you do not choose stay as a copy on their computer and are not added.",
+      "more": "And {count} more, under Account."
+    },
+    "confirm": {
+      "title": "Is this the right save?",
+      "line": "Level {level} · Chapters {chapters} · Achievements {achievements}",
+      "only": "You can choose only once. It cannot be changed afterwards.",
+      "fromNow": "From now on, your progress on all your computers continues from this save.",
+      "others": "Saves on your other computers are not added. They stay as a copy on each computer.",
+      "later": "If you are not sure, leave it for another day. You play as always, you lose nothing, and we will ask again.",
+      "yes": "Yes, choose for good",
+      "sure": "I am sure this is the save I want",
+      "done": "Save chosen. Your progress now goes with your account."
+    },
+    "join": {
+      "title": "Your account already has its progress",
+      "copy": "First we keep a copy of this computer's save. You will find it in Saves, under Backups, and it is not removed on its own. It is not added to your account.",
+      "later": "Not now: you go on with this computer's save. What you earn here will not go to your account, and it will also be replaced once you use the account's.",
+      "yes": "Use my account's",
+      "since": "Your account has had this progress since {date}.",
+      "done": "Done. Your account's progress will be put on this computer when you open the game."
+    },
+    "account": "In your account",
+    "here": "On this computer",
+    "stays": "Stays",
+    "replaced": "Replaced",
+    "empty": {
+      "title": "Your account started from zero",
+      "text": "It started with no save on {date} on another computer: {device}. You have an earlier save here and can still choose it, only once.",
+      "which": "If you choose this computer's, it replaces what is in your account. They are not added. If you go on with the account's, this computer's stays here as a copy.",
+      "later": "Not now: you play with this computer's save and we ask again.",
+      "choose": "Choose this computer's",
+      "keep": "Keep the account's",
+      "confirm": "What is in your account now is replaced on all your computers."
+    },
+    "row": {
+      "title": "Progress in your account",
+      "saved": "Saved",
+      "savedText": "{player}'s save. Last sent: {date}.",
+      "waiting": "Waiting to send",
+      "waitingText": "What you earned last is still only on this computer. It will be sent when you play online.",
+      "offline": "Offline",
+      "offlineText": "You can still play. Your progress is kept on this computer and will be sent when the connection is back.",
+      "failed": "Not sent",
+      "failedText": "Your progress is still on this computer and we will try again. If it goes on, go to Installation, Report a problem.",
+      "only": "Only on this computer",
+      "chooseText": "You have not chosen your account's save yet.",
+      "chooseButton": "Choose save",
+      "joinText": "Your account has other progress and this computer does not use it yet.",
+      "joinButton": "See both",
+      "unreadable": "Cannot be read",
+      "unreadableText": "This computer's save is damaged. Nothing is sent.",
+      "unreadableButton": "See what to do",
+      "unsureText": "We cannot check your account right now. What you earn stays in this computer's save, not in your account."
+    },
+    "erase": {
+      "name": "Erase all progress",
+      "help": "Your level, campaign and achievements go back to zero on all your computers.",
+      "title": "Erase all your progress?",
+      "what": "Your level, campaign and achievements are erased. You start from zero.",
+      "where": "They are erased on this computer, in your account and on all your computers. On the others, the next time you open the game.",
+      "copy": "First we keep a copy. Alboria holds it for 30 days. If you change your mind, write to us before they end.",
+      "sure": "I understand it is erased on all my computers",
+      "yes": "Erase all",
+      "offline": "You need a connection to erase your account's too.",
+      "done": "Progress erased. You start from zero."
+    },
+    "bad": {
+      "title": "We cannot read your save",
+      "text": "This computer's save is damaged or incomplete.",
+      "nothing": "We have not sent anything or erased anything.",
+      "account": "Your account's progress is unchanged.",
+      "play": "Before you play, restore a backup. If you play now, the game could save over it.",
+      "later": "Not now: everything stays as it is and we check again when you open the launcher.",
+      "yes": "See backups",
+      "damaged": "A file in your save is damaged and there is no good copy. Azura keeps the damaged file.",
+      "lost": "Some files from your save are missing. Check that your saves folder is available before you play."
+    },
+    "notice": {
+      "title": "Your Azura progress will be kept in your account",
+      "text": "Azura will send Alboria what you earn each time you play and a copy of your save files. That way you do not lose them and can continue on another computer. The privacy notice explains what is kept and for how long.",
+      "read": "Read the privacy notice",
+      "yes": "Continue"
+    },
+    "second": "This account has its own save on this computer. The other account's save is kept.",
+    "signedOut": "Without an account you play on a separate save. Your account's save stays on this computer and comes back when you sign in.",
+    "leave": {
+      "title": "Does this save belong to another account?",
+      "text": "Until it is uploaded to Alboria, you can leave it for another account. Your account will start a new save.",
+      "yes": "Leave it for another account",
+      "no": "It's mine"
+    },
+    "corrected": "The Alboria team has corrected your account's progress. Your level may have gone down. If you think this is a mistake, you can appeal.",
+    "exit": {
+      "cut": "Restoring or resetting a save on this computer was not finished, so the game did not open. Close the Azura launcher and open it again to finish it.",
+      "closed": "Azura could not open your save, so the game did not open. Check that your saves folder is available and can be written to."
+    },
+    "back": {
+      "title": "Which progress do you want to keep?",
+      "text": "Alboria went back to an earlier copy, and your account's progress is older than this computer's."
+    }
+  },
+  "legal": {
+    "title": "We have updated our legal texts",
+    "text": "Here you can read what has changed.",
+    "terms": "The new terms apply from {date}.",
+    "privacy": "The new privacy notice applies from {date}.",
+    "readTerms": "Read the terms"
   }
 }

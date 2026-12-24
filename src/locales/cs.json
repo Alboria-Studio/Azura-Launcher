@@ -307,7 +307,7 @@
     "backupHelp": "Zkopíruje aktuální postup v kampani a profil.",
     "openFolder": "Otevřít složku uložených her",
     "backupsTitle": "Zálohy",
-    "backupsHelp": "Launcher uchovává 10 nejnovějších záloh a starší odstraňuje.",
+    "backupsHelp": "Launcher uchovává 10 nejnovějších záloh a starší odstraňuje. Zálohy vytvořené před použitím účtu se samy nemažou.",
     "noBackups": "Zatím žádné zálohy.",
     "restore": "Obnovit",
     "cancel": "Zrušit",
@@ -337,8 +337,14 @@
     "documentsOffer": "Tvoje uložené hry jsou stále v Dokumentech: launcher je nemohl přesunout do své složky, nebo hra běžela.",
     "moveToDefault": "Přesunout do složky launcheru",
     "kindBeforeMove": "Před přesunem",
-    "kindBeforeReplace": "Před nahrazením",
-    "eyebrow": "Kontrolní body a profil"
+    "kindBeforeReplace": "Vytvořená před nahrazením uložené hry",
+    "eyebrow": "Kontrolní body a profil",
+    "kindBeforeAccount": "Před použitím vašeho účtu",
+    "unknownOwner": "Nevíme, ke kterému účtu patří jedna z uložených her v tomto počítači. Nepoužíváme ji ani nemažeme.",
+    "backupOld": "Tato záloha obsahuje úroveň, medaile a checkpointy. Neobsahuje dokončené kapitoly ani úspěchy.",
+    "errorBackupDamaged": "Tato záloha je poškozená a nedá se obnovit. Vaše uložená hra se nezměnila.",
+    "errorBackupFailed": "Zálohu se nepodařilo vytvořit, takže se nic nezměnilo.",
+    "errorGameRunning": "Pro pokračování zavřete hru."
   },
   "gamepad": {
     "select": "Vybrat",
@@ -362,7 +368,7 @@
     "local": "Místní účet",
     "localHelp": "Bez internetu: kampaň, místní hra a System Link.",
     "createTitle": "Vytvořit účet",
-    "privacy": "Alboria uchovává váš e-mail, gamertag s tagem a vaše zařízení, jen aby účet fungoval. Můžete je stáhnout nebo smazat v sekci Účet.",
+    "privacy": "Alboria uchovává váš e-mail, gamertag s tagem, vaše zařízení a váš postup v Azuře, aby účet fungoval. Vše vysvětluje informace o ochraně soukromí. Svá data můžete stáhnout nebo smazat v sekci Účet.",
     "consent": "Je mi 18 let nebo více a souhlasím",
     "back": "Zpět",
     "cancel": "Zrušit",
@@ -677,5 +683,133 @@
       "restart": "Restartování launcheru…",
       "game": "Příprava hry…"
     }
+  },
+  "progress": {
+    "started": "Váš postup se teď ukládá do vašeho účtu Alboria.",
+    "choose": {
+      "title": "Uložte si postup do svého účtu",
+      "text": "Azura teď může ukládat vaši úroveň, kampaň a úspěchy do vašeho účtu Alboria. Nepřijdete o ně, když změníte počítač nebo se tento pokazí.",
+      "here": "Tento počítač má tuto uloženou hru",
+      "once": "Vybrat můžete jen jednu uloženou hru, a to jednou. Před uložením vás požádáme o potvrzení.",
+      "later": "Teď ne: hrajete jako vždy, postup zůstane jen v tomto počítači a zeptáme se při příštím otevření launcheru.",
+      "yes": "Vybrat tuto uloženou hru"
+    },
+    "notNow": "Teď ne",
+    "level": "Úroveň",
+    "chapters": "Kapitoly",
+    "of": "{done} z {total}",
+    "achievements": "Úspěchy",
+    "others": {
+      "title": "Váš účet má další počítače",
+      "used": "Naposledy použito {date}",
+      "unknown": "Možná mají uložené hry. Odsud to nepoznáme.",
+      "advice": "Pokud je ta správná uložená hra v jiném počítači, stiskněte „Teď ne“ a vyberte ji tam. Ty, které nevyberete, zůstanou jako kopie ve svém počítači a nesčítají se.",
+      "more": "A další ({count}) v části Účet."
+    },
+    "confirm": {
+      "title": "Je to ta správná uložená hra?",
+      "line": "Úroveň {level} · Kapitoly {chapters} · Úspěchy {achievements}",
+      "only": "Vybrat můžete jen jednou. Potom to nejde změnit.",
+      "fromNow": "Odteď bude váš postup ve všech vašich počítačích pokračovat z této uložené hry.",
+      "others": "Uložené hry z vašich dalších počítačů se nesčítají. Zůstanou jako kopie v každém počítači.",
+      "later": "Pokud váháte, nechte to na jindy. Hrajete jako vždy, o nic nepřijdete a zeptáme se znovu.",
+      "yes": "Ano, vybrat natrvalo",
+      "sure": "Opravdu chci tuto uloženou hru",
+      "done": "Uložená hra vybrána. Váš postup teď patří k vašemu účtu."
+    },
+    "join": {
+      "title": "Váš účet už svůj postup má",
+      "copy": "Nejdřív uložíme kopii uložené hry z tohoto počítače. Najdete ji v části Uložené pozice, Zálohy, a sama se nesmaže. K účtu se nepřičte.",
+      "later": "Teď ne: pokračujete s uloženou hrou tohoto počítače. Co tu získáte, se do účtu nedostane a také se nahradí, až použijete postup z účtu.",
+      "yes": "Použít postup z účtu",
+      "since": "Váš účet má tento postup od {date}.",
+      "done": "Hotovo. Postup z vašeho účtu se do tohoto počítače vloží, až spustíte hru."
+    },
+    "account": "Ve vašem účtu",
+    "here": "V tomto počítači",
+    "stays": "Zůstane",
+    "replaced": "Nahradí se",
+    "empty": {
+      "title": "Váš účet začal od nuly",
+      "text": "Začal {date} bez uložené hry v jiném počítači: {device}. Tady máte dřívější uloženou hru a ještě ji můžete vybrat, jen jednou.",
+      "which": "Když vyberete uloženou hru z tohoto počítače, nahradí to, co je v účtu. Nesčítají se. Když budete pokračovat s účtem, uložená hra z tohoto počítače tu zůstane jako kopie.",
+      "later": "Teď ne: hrajete s uloženou hrou tohoto počítače a zeptáme se znovu.",
+      "choose": "Vybrat uloženou hru z tohoto počítače",
+      "keep": "Pokračovat s účtem",
+      "confirm": "To, co máte teď v účtu, se nahradí ve všech vašich počítačích."
+    },
+    "row": {
+      "title": "Postup ve vašem účtu",
+      "saved": "Uloženo",
+      "savedText": "Uložená hra hráče {player}. Naposledy odesláno: {date}.",
+      "waiting": "Čeká na odeslání",
+      "waitingText": "Co jste získali naposledy, je zatím jen v tomto počítači. Odešle se, až budete hrát s připojením.",
+      "offline": "Offline",
+      "offlineText": "Hrát můžete i tak. Postup zůstává v tomto počítači a odešle se, až se připojení obnoví.",
+      "failed": "Neodesláno",
+      "failedText": "Postup je pořád v tomto počítači a zkusíme to znovu. Pokud to potrvá, přejděte na Instalace, Nahlásit problém.",
+      "only": "Jen v tomto počítači",
+      "chooseText": "Uloženou hru svého účtu jste ještě nevybrali.",
+      "chooseButton": "Vybrat uloženou hru",
+      "joinText": "Váš účet má jiný postup a tento počítač ho zatím nepoužívá.",
+      "joinButton": "Zobrazit obě",
+      "unreadable": "Nelze přečíst",
+      "unreadableText": "Uložená hra v tomto počítači je poškozená. Nic se neodesílá.",
+      "unreadableButton": "Co dělat",
+      "unsureText": "Teď nemůžeme ověřit váš účet. Co získáte, zůstane v uložené hře v tomto počítači, ne ve vašem účtu."
+    },
+    "erase": {
+      "name": "Smazat veškerý postup",
+      "help": "Vaše úroveň, kampaň a úspěchy se ve všech vašich počítačích vrátí na nulu.",
+      "title": "Smazat veškerý postup?",
+      "what": "Vaše úroveň, kampaň a úspěchy se smažou. Začnete od nuly.",
+      "where": "Smažou se v tomto počítači, ve vašem účtu a ve všech vašich počítačích. V ostatních při příštím spuštění hry.",
+      "copy": "Nejdřív uložíme kopii. Alboria ji uchová 30 dní. Když si to rozmyslíte, napište nám, než uplynou.",
+      "sure": "Rozumím, že se to smaže ve všech mých počítačích",
+      "yes": "Smazat vše",
+      "offline": "Ke smazání postupu i v účtu potřebujete připojení.",
+      "done": "Postup smazán. Začínáte od nuly."
+    },
+    "bad": {
+      "title": "Vaši uloženou hru nejde přečíst",
+      "text": "Uložená hra v tomto počítači je poškozená nebo neúplná.",
+      "nothing": "Nic jsme neodeslali ani nesmazali.",
+      "account": "Postup ve vašem účtu se nezměnil.",
+      "play": "Než začnete hrát, obnovte zálohu. Když budete hrát teď, hra by mohla uloženou hru přepsat.",
+      "later": "Teď ne: všechno zůstane, jak je, a zkontrolujeme to při příštím otevření launcheru.",
+      "yes": "Zobrazit zálohy",
+      "damaged": "Soubor vaší uložené hry je poškozený a dobrá kopie neexistuje. Azura poškozený soubor uchovává.",
+      "lost": "Chybí soubory vaší uložené hry. Než začnete hrát, zkontrolujte, že je složka uložených her dostupná."
+    },
+    "notice": {
+      "title": "Váš postup v Azuře se bude ukládat do vašeho účtu",
+      "text": "Azura bude posílat do Alborie to, co získáte pokaždé, když hrajete, a kopii vašich souborů s uloženou hrou. Díky tomu o ně nepřijdete a můžete pokračovat na jiném počítači. Informace o ochraně soukromí vysvětluje, co se uchovává a jak dlouho.",
+      "read": "Přečíst informaci o ochraně soukromí",
+      "yes": "Pokračovat"
+    },
+    "second": "Tento účet má v tomto počítači vlastní uloženou hru. Uložená hra druhého účtu zůstává zachovaná.",
+    "signedOut": "Bez účtu hrajete se samostatnou uloženou hrou. Uložená hra vašeho účtu zůstává v tomto počítači a vrátí se, až se přihlásíte.",
+    "leave": {
+      "title": "Patří tato uložená hra jinému účtu?",
+      "text": "Dokud se nenahraje do Alborie, můžete ji nechat jinému účtu. Váš účet začne s novou uloženou hrou.",
+      "yes": "Nechat ji jinému účtu",
+      "no": "Je moje"
+    },
+    "corrected": "Tým Alborie opravil postup ve vašem účtu. Vaše úroveň mohla klesnout. Pokud si myslíte, že jde o chybu, můžete se odvolat.",
+    "exit": {
+      "cut": "Obnovení nebo resetování uložené hry v tomto počítači nebylo dokončeno, proto se hra nespustila. Zavřete launcher Azury a znovu ho otevřete, aby se dokončilo.",
+      "closed": "Azura nemohla otevřít vaši uloženou hru, proto se hra nespustila. Zkontrolujte, že je složka uložených her dostupná a že do ní lze zapisovat."
+    },
+    "back": {
+      "title": "Který postup si chcete nechat?",
+      "text": "Alboria se vrátila ke starší kopii a postup ve vašem účtu je starší než v tomto počítači."
+    }
+  },
+  "legal": {
+    "title": "Aktualizovali jsme naše právní texty",
+    "text": "Tady si můžete přečíst, co se změnilo.",
+    "terms": "Nové podmínky platí od {date}.",
+    "privacy": "Nová informace o ochraně soukromí platí od {date}.",
+    "readTerms": "Přečíst podmínky"
   }
 }

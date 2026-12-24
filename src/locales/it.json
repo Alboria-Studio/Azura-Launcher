@@ -307,7 +307,7 @@
     "backupHelp": "Copia i tuoi progressi attuali nella campagna e il tuo profilo.",
     "openFolder": "Apri cartella salvataggi",
     "backupsTitle": "Backup",
-    "backupsHelp": "Il launcher conserva i tuoi 10 backup più recenti e rimuove quelli più vecchi.",
+    "backupsHelp": "Il launcher conserva i tuoi 10 backup più recenti e rimuove quelli più vecchi. Quelli fatti prima di usare il tuo account non si cancellano da soli.",
     "noBackups": "Ancora nessun backup.",
     "restore": "Ripristina",
     "cancel": "Annulla",
@@ -337,8 +337,14 @@
     "documentsOffer": "I tuoi salvataggi sono ancora in Documenti: il launcher non è riuscito a spostarli nella sua cartella, oppure il gioco era aperto.",
     "moveToDefault": "Sposta nella cartella del launcher",
     "kindBeforeMove": "Prima dello spostamento",
-    "kindBeforeReplace": "Prima della sostituzione",
-    "eyebrow": "Checkpoint e profilo"
+    "kindBeforeReplace": "Creato prima di sostituire un salvataggio",
+    "eyebrow": "Checkpoint e profilo",
+    "kindBeforeAccount": "Prima di usare il tuo account",
+    "unknownOwner": "Non sappiamo a quale account appartenga uno dei salvataggi di questo computer. Non lo usiamo e non lo cancelliamo.",
+    "backupOld": "Questo backup contiene il livello, le medaglie e i checkpoint. Non include i capitoli completati né gli obiettivi.",
+    "errorBackupDamaged": "Questo backup è danneggiato e non si può ripristinare. Il tuo salvataggio non è cambiato.",
+    "errorBackupFailed": "Non è stato possibile creare il backup, quindi non è cambiato nulla.",
+    "errorGameRunning": "Chiudi il gioco per continuare."
   },
   "gamepad": {
     "select": "Seleziona",
@@ -362,7 +368,7 @@
     "local": "Account locale",
     "localHelp": "Senza internet: campagna, Locale e System Link.",
     "createTitle": "Crea account",
-    "privacy": "Alboria conserva la tua email, il tuo gamertag con il suo tag e i tuoi dispositivi, solo per far funzionare il tuo account. Puoi scaricarli o eliminarli da Account.",
+    "privacy": "Alboria conserva la tua email, il tuo gamertag con il suo tag, i tuoi dispositivi e i tuoi progressi in Azura, per far funzionare il tuo account. L'informativa sulla privacy spiega tutto. Puoi scaricare o eliminare i tuoi dati da Account.",
     "consent": "Ho almeno 18 anni e accetto",
     "back": "Indietro",
     "cancel": "Annulla",
@@ -677,5 +683,133 @@
       "restart": "Riavvio del launcher…",
       "game": "Preparazione del gioco…"
     }
+  },
+  "progress": {
+    "started": "I tuoi progressi ora sono conservati nel tuo account Alboria.",
+    "choose": {
+      "title": "Conserva i tuoi progressi nel tuo account",
+      "text": "Azura ora può conservare il tuo livello, la tua campagna e i tuoi obiettivi nel tuo account Alboria. Così non li perdi se cambi computer o se questo si guasta.",
+      "here": "Su questo computer hai questo salvataggio",
+      "once": "Puoi scegliere un solo salvataggio, una volta sola. Prima di conservarlo ti chiederemo conferma.",
+      "later": "Non ora: giochi come sempre, i tuoi progressi restano solo su questo computer e te lo richiediamo alla prossima apertura del launcher.",
+      "yes": "Scegli questo salvataggio"
+    },
+    "notNow": "Non ora",
+    "level": "Livello",
+    "chapters": "Capitoli",
+    "of": "{done} di {total}",
+    "achievements": "Obiettivi",
+    "others": {
+      "title": "Il tuo account ha altri computer",
+      "used": "Ultimo uso il {date}",
+      "unknown": "Potrebbero avere dei salvataggi. Da qui non possiamo saperlo.",
+      "advice": "Se il salvataggio che vuoi è su un altro, premi «Non ora» e sceglilo da lì. Quelli che non scegli restano come copia sul loro computer e non si sommano.",
+      "more": "E altri {count}, in Account."
+    },
+    "confirm": {
+      "title": "È il salvataggio giusto?",
+      "line": "Livello {level} · Capitoli {chapters} · Obiettivi {achievements}",
+      "only": "Puoi scegliere una volta sola. Dopo non si può cambiare.",
+      "fromNow": "D'ora in poi, i tuoi progressi su tutti i tuoi computer continuano da questo salvataggio.",
+      "others": "I salvataggi degli altri tuoi computer non si sommano. Restano come copia su ogni computer.",
+      "later": "Se hai dubbi, lascialo per un altro giorno. Giochi come sempre, non perdi nulla e te lo richiederemo.",
+      "yes": "Sì, scegli per sempre",
+      "sure": "Voglio proprio questo salvataggio",
+      "done": "Salvataggio scelto. I tuoi progressi ora seguono il tuo account."
+    },
+    "join": {
+      "title": "Il tuo account ha già i suoi progressi",
+      "copy": "Prima conserviamo una copia del salvataggio di questo computer. La troverai in Salvataggi, sotto Backup, e non si cancella da sola. Non si somma al tuo account.",
+      "later": "Non ora: continui con il salvataggio di questo computer. Quello che guadagni qui non andrà nel tuo account e sarà sostituito anch'esso quando userai quello dell'account.",
+      "yes": "Usa quello del mio account",
+      "since": "Il tuo account ha questi progressi dal {date}.",
+      "done": "Fatto. I progressi del tuo account saranno messi su questo computer quando aprirai il gioco."
+    },
+    "account": "Nel tuo account",
+    "here": "Su questo computer",
+    "stays": "Resta",
+    "replaced": "Sostituito",
+    "empty": {
+      "title": "Il tuo account è partito da zero",
+      "text": "È iniziato senza salvataggio il {date} su un altro computer: {device}. Qui hai un salvataggio precedente e puoi ancora sceglierlo, una volta sola.",
+      "which": "Se scegli quello di questo computer, sostituisce ciò che c'è nel tuo account. Non si sommano. Se continui con quello dell'account, quello di questo computer resta qui come copia.",
+      "later": "Non ora: giochi con il salvataggio di questo computer e te lo richiederemo.",
+      "choose": "Scegli quello di questo computer",
+      "keep": "Continua con l'account",
+      "confirm": "Quello che hai ora nel tuo account viene sostituito su tutti i tuoi computer."
+    },
+    "row": {
+      "title": "Progressi nel tuo account",
+      "saved": "Conservati",
+      "savedText": "Salvataggio di {player}. Ultimo invio: {date}.",
+      "waiting": "Da inviare",
+      "waitingText": "Quello che hai guadagnato per ultimo è ancora solo su questo computer. Sarà inviato quando giocherai con la connessione.",
+      "offline": "Offline",
+      "offlineText": "Puoi giocare lo stesso. I tuoi progressi restano su questo computer e saranno inviati quando tornerà la connessione.",
+      "failed": "Non inviati",
+      "failedText": "I tuoi progressi sono ancora su questo computer e riproveremo. Se continua, vai in Installazione, Segnala un problema.",
+      "only": "Solo su questo computer",
+      "chooseText": "Non hai ancora scelto il salvataggio del tuo account.",
+      "chooseButton": "Scegli salvataggio",
+      "joinText": "Il tuo account ha altri progressi e questo computer non li usa ancora.",
+      "joinButton": "Vedi entrambi",
+      "unreadable": "Illeggibile",
+      "unreadableText": "Il salvataggio di questo computer è danneggiato. Non viene inviato nulla.",
+      "unreadableButton": "Vedi cosa fare",
+      "unsureText": "Ora non possiamo consultare il tuo account. Ciò che ottieni resta nel salvataggio di questo computer, non nel tuo account."
+    },
+    "erase": {
+      "name": "Cancella tutti i progressi",
+      "help": "Il tuo livello, la tua campagna e i tuoi obiettivi tornano a zero su tutti i tuoi computer.",
+      "title": "Cancellare tutti i tuoi progressi?",
+      "what": "Il tuo livello, la tua campagna e i tuoi obiettivi vengono cancellati. Riparti da zero.",
+      "where": "Vengono cancellati su questo computer, nel tuo account e su tutti i tuoi computer. Sugli altri, la prossima volta che apri il gioco.",
+      "copy": "Prima conserviamo una copia. Alboria la tiene per 30 giorni. Se cambi idea, scrivici prima che passino.",
+      "sure": "Capisco che si cancella su tutti i miei computer",
+      "yes": "Cancella tutto",
+      "offline": "Serve la connessione per cancellare anche quelli del tuo account.",
+      "done": "Progressi cancellati. Riparti da zero."
+    },
+    "bad": {
+      "title": "Non riusciamo a leggere il tuo salvataggio",
+      "text": "Il salvataggio di questo computer è danneggiato o incompleto.",
+      "nothing": "Non abbiamo inviato né cancellato nulla.",
+      "account": "I progressi del tuo account sono invariati.",
+      "play": "Prima di giocare, ripristina un backup. Se giochi ora, il gioco potrebbe salvarci sopra.",
+      "later": "Non ora: tutto resta com'è e ricontrolleremo quando aprirai il launcher.",
+      "yes": "Vedi i backup",
+      "damaged": "Un file del tuo salvataggio è danneggiato e non c'è una copia integra. Azura conserva il file danneggiato.",
+      "lost": "Mancano dei file del tuo salvataggio. Controlla che la cartella dei salvataggi sia disponibile prima di giocare."
+    },
+    "notice": {
+      "title": "I tuoi progressi in Azura saranno conservati nel tuo account",
+      "text": "Azura invierà ad Alboria ciò che ottieni ogni volta che giochi e una copia dei tuoi file di salvataggio. Così non li perdi e puoi continuare su un altro computer. L'informativa sulla privacy spiega che cosa viene conservato e per quanto tempo.",
+      "read": "Leggi l'informativa sulla privacy",
+      "yes": "Continua"
+    },
+    "second": "Questo account ha un proprio salvataggio su questo computer. Quello dell'altro account viene conservato.",
+    "signedOut": "Senza account giochi con un salvataggio a parte. Quello del tuo account resta su questo computer e torna quando accedi.",
+    "leave": {
+      "title": "Questo salvataggio è di un altro account?",
+      "text": "Finché non viene caricato su Alboria, puoi lasciarlo per un altro account. Il tuo account inizierà un nuovo salvataggio.",
+      "yes": "Lascialo per un altro account",
+      "no": "È mio"
+    },
+    "corrected": "Il team di Alboria ha corretto i progressi del tuo account. Il tuo livello potrebbe essere sceso. Se pensi che sia un errore, puoi fare ricorso.",
+    "exit": {
+      "cut": "Non è stato completato il ripristino o la reimpostazione di un salvataggio di questo computer, quindi il gioco non si è aperto. Chiudi il launcher di Azura e riaprilo per completare l'operazione.",
+      "closed": "Azura non è riuscito ad aprire il tuo salvataggio, quindi il gioco non si è aperto. Controlla che la cartella dei salvataggi sia disponibile e che ci si possa scrivere."
+    },
+    "back": {
+      "title": "Quali progressi vuoi conservare?",
+      "text": "Alboria è tornata a una copia precedente e i progressi del tuo account sono più vecchi di quelli di questo computer."
+    }
+  },
+  "legal": {
+    "title": "Abbiamo aggiornato i nostri testi legali",
+    "text": "Qui puoi leggere che cosa è cambiato.",
+    "terms": "Le nuove condizioni si applicano dal {date}.",
+    "privacy": "La nuova informativa sulla privacy si applica dal {date}.",
+    "readTerms": "Leggi le condizioni"
   }
 }

@@ -307,7 +307,7 @@
     "backupHelp": "Copia tu progreso de la campaña y tu perfil actuales.",
     "openFolder": "Abrir carpeta de partidas",
     "backupsTitle": "Copias de seguridad",
-    "backupsHelp": "El launcher guarda tus 10 copias más recientes y borra las anteriores.",
+    "backupsHelp": "El launcher guarda tus 10 copias más recientes y borra las anteriores. Las hechas antes de usar tu cuenta no se borran solas.",
     "noBackups": "Todavía no hay copias de seguridad.",
     "restore": "Restaurar",
     "cancel": "Cancelar",
@@ -337,8 +337,14 @@
     "documentsOffer": "Tus partidas siguen en Documentos: el launcher no pudo moverlas a su propia carpeta, o el juego estaba abierto.",
     "moveToDefault": "Mover a la carpeta del launcher",
     "kindBeforeMove": "Antes de mover",
-    "kindBeforeReplace": "Antes de reemplazar",
-    "eyebrow": "Puntos de control y perfil"
+    "kindBeforeReplace": "Creada antes de reemplazar una partida",
+    "eyebrow": "Puntos de control y perfil",
+    "kindBeforeAccount": "Antes de usar tu cuenta",
+    "unknownOwner": "No sabemos de qué cuenta es una de las partidas de este equipo. No la usamos ni la borramos.",
+    "backupOld": "Esta copia guarda el nivel, las medallas y los puntos de control. No incluye los capítulos terminados ni los logros.",
+    "errorBackupDamaged": "Esta copia está dañada y no se puede restaurar. Tu partida no ha cambiado.",
+    "errorBackupFailed": "No se pudo crear la copia de seguridad, así que no se ha cambiado nada.",
+    "errorGameRunning": "Cierra el juego para continuar."
   },
   "gamepad": {
     "select": "Seleccionar",
@@ -362,7 +368,7 @@
     "local": "Cuenta local",
     "localHelp": "Sin internet: campaña, Local e Interconexión en red local.",
     "createTitle": "Crear cuenta",
-    "privacy": "Alboria guarda tu correo, tu gamertag con su etiqueta y tus equipos, solo para que funcione tu cuenta. Puedes descargarlos o borrarlos desde Cuenta.",
+    "privacy": "Alboria guarda tu correo, tu gamertag con su etiqueta, tus equipos y tu progreso de Azura, para que funcione tu cuenta. El aviso de privacidad lo explica todo. Puedes descargar o borrar tus datos desde Cuenta.",
     "consent": "Tengo 18 años o más y estoy de acuerdo",
     "back": "Atrás",
     "cancel": "Cancelar",
@@ -677,5 +683,133 @@
       "restart": "Reiniciando el launcher…",
       "game": "Preparando el juego…"
     }
+  },
+  "progress": {
+    "started": "Tu progreso se guarda ahora en tu cuenta de Alboria.",
+    "choose": {
+      "title": "Guarda tu progreso en tu cuenta",
+      "text": "Azura ya puede guardar tu nivel, tu campaña y tus logros en tu cuenta de Alboria. Así no los pierdes si cambias de equipo o si este se estropea.",
+      "here": "En este equipo tienes esta partida",
+      "once": "Solo se puede elegir una partida, una vez. Antes de guardarla te pediremos que lo confirmes.",
+      "later": "Ahora no: juegas como siempre, tu progreso se queda solo en este equipo y te lo preguntamos la próxima vez que abras el launcher.",
+      "yes": "Elegir esta partida"
+    },
+    "notNow": "Ahora no",
+    "level": "Nivel",
+    "chapters": "Capítulos",
+    "of": "{done} de {total}",
+    "achievements": "Logros",
+    "others": {
+      "title": "Tu cuenta tiene otros equipos",
+      "used": "Último uso el {date}",
+      "unknown": "Puede que tengan partidas. Desde aquí no podemos saberlo.",
+      "advice": "Si tu partida buena está en otro, pulsa Ahora no y elígela desde allí. Las que no elijas se quedan como copia en su equipo y no se suman.",
+      "more": "Y {count} más, en Cuenta."
+    },
+    "confirm": {
+      "title": "¿Seguro que es esta partida?",
+      "line": "Nivel {level} · Capítulos {chapters} · Logros {achievements}",
+      "only": "Solo puedes elegir una vez. Después no se puede cambiar.",
+      "fromNow": "Desde ahora, tu progreso en todos tus equipos sigue a partir de esta partida.",
+      "others": "Las partidas de tus otros equipos no se suman. Se quedan como copia en cada equipo.",
+      "later": "Si tienes dudas, déjalo para otro día. Juegas como siempre, no pierdes nada y te lo volvemos a preguntar.",
+      "yes": "Sí, elegir para siempre",
+      "sure": "Estoy seguro de que quiero esta partida",
+      "done": "Partida elegida. Tu progreso ya va con tu cuenta."
+    },
+    "join": {
+      "title": "Tu cuenta ya tiene su progreso",
+      "copy": "Antes guardamos una copia de la partida de este equipo. La tendrás en Partidas, en Copias de seguridad, y no se borra sola. No se suma a tu cuenta.",
+      "later": "Ahora no: sigues con la partida de este equipo. Lo que ganes aquí no irá a tu cuenta y también se sustituirá cuando uses la de la cuenta.",
+      "yes": "Usar el de mi cuenta",
+      "since": "Tu cuenta tiene este progreso desde el {date}.",
+      "done": "Listo. El progreso de tu cuenta se pondrá en este equipo cuando abras el juego."
+    },
+    "account": "En tu cuenta",
+    "here": "En este equipo",
+    "stays": "Se queda",
+    "replaced": "Se sustituye",
+    "empty": {
+      "title": "Tu cuenta empezó de cero",
+      "text": "Empezó sin partida el {date} en otro equipo: {device}. Aquí tienes una partida de antes y todavía puedes elegirla, una sola vez.",
+      "which": "Si eliges la de este equipo, sustituye a lo que hay en tu cuenta. No se suman. Si sigues con la de la cuenta, la de este equipo se queda aquí como copia.",
+      "later": "Ahora no: juegas con la partida de este equipo y te lo volvemos a preguntar.",
+      "choose": "Elegir la de este equipo",
+      "keep": "Seguir con la cuenta",
+      "confirm": "Lo que tienes ahora en tu cuenta se sustituye en todos tus equipos."
+    },
+    "row": {
+      "title": "Progreso en tu cuenta",
+      "saved": "Guardado",
+      "savedText": "Partida de {player}. Último envío: {date}.",
+      "waiting": "Por enviar",
+      "waitingText": "Lo último que has ganado aún está solo en este equipo. Se enviará cuando juegues con conexión.",
+      "offline": "Sin conexión",
+      "offlineText": "Puedes jugar igual. Tu progreso se guarda en este equipo y se enviará cuando vuelva la conexión.",
+      "failed": "No se ha enviado",
+      "failedText": "Tu progreso sigue en este equipo y volveremos a intentarlo. Si no se arregla, ve a Instalación, Informar de un problema.",
+      "only": "Solo en este equipo",
+      "chooseText": "Todavía no has elegido la partida de tu cuenta.",
+      "chooseButton": "Elegir partida",
+      "joinText": "Tu cuenta tiene otro progreso y este equipo aún no lo usa.",
+      "joinButton": "Ver las dos",
+      "unreadable": "No se puede leer",
+      "unreadableText": "La partida de este equipo está dañada. No se envía nada.",
+      "unreadableButton": "Ver qué hacer",
+      "unsureText": "Ahora no podemos consultar tu cuenta. Lo que ganes se queda en la partida de este equipo, no en tu cuenta."
+    },
+    "erase": {
+      "name": "Borrar todo el progreso",
+      "help": "Tu nivel, tu campaña y tus logros vuelven a cero en todos tus equipos.",
+      "title": "¿Borrar todo tu progreso?",
+      "what": "Se borran tu nivel, tu campaña y tus logros. Empiezas de cero.",
+      "where": "Se borran en este equipo, en tu cuenta y en todos tus equipos. En los demás, la próxima vez que abras el juego.",
+      "copy": "Antes guardamos una copia. Alboria la conserva 30 días. Si te arrepientes, escríbenos antes de que pasen.",
+      "sure": "Entiendo que se borra en todos mis equipos",
+      "yes": "Borrar todo",
+      "offline": "Necesitas conexión para borrar también el de tu cuenta.",
+      "done": "Progreso borrado. Empiezas de cero."
+    },
+    "bad": {
+      "title": "No podemos leer tu partida",
+      "text": "La partida de este equipo está dañada o incompleta.",
+      "nothing": "No hemos enviado nada ni hemos borrado nada.",
+      "account": "El progreso de tu cuenta sigue igual.",
+      "play": "Antes de jugar, restaura una copia de seguridad. Si juegas ahora, el juego podría guardar encima.",
+      "later": "Ahora no: todo se queda como está y lo miramos otra vez cuando abras el launcher.",
+      "yes": "Ver copias de seguridad",
+      "damaged": "Un archivo de tu partida está dañado y no hay una copia buena. Azura conserva el archivo dañado.",
+      "lost": "Faltan archivos de tu partida. Comprueba que la carpeta de partidas está disponible antes de jugar."
+    },
+    "notice": {
+      "title": "Tu progreso de Azura se guardará en tu cuenta",
+      "text": "Azura enviará a Alboria lo que ganes en cada partida y una copia de tus archivos de guardado. Así no los pierdes y puedes seguir en otro equipo. El aviso de privacidad explica qué se guarda y durante cuánto tiempo.",
+      "read": "Leer el aviso de privacidad",
+      "yes": "Continuar"
+    },
+    "second": "Esta cuenta tiene su propia partida en este equipo. La de la otra cuenta se conserva.",
+    "signedOut": "Sin cuenta juegas en una partida aparte. La de tu cuenta se queda guardada en este equipo y vuelve cuando inicies sesión.",
+    "leave": {
+      "title": "¿Esta partida es de otra cuenta?",
+      "text": "Mientras no se suba a Alboria, puedes dejarla para otra cuenta. Tu cuenta empezará una partida nueva.",
+      "yes": "Dejarla para otra cuenta",
+      "no": "Es mía"
+    },
+    "corrected": "El equipo de Alboria ha corregido el progreso de tu cuenta. Tu nivel puede haber bajado. Si crees que es un error, puedes reclamar.",
+    "exit": {
+      "cut": "No se terminó de restaurar o reiniciar una partida de este equipo, así que el juego no se ha abierto. Cierra el launcher de Azura y vuelve a abrirlo para terminarlo.",
+      "closed": "Azura no ha podido abrir tu partida, así que el juego no se ha abierto. Comprueba que la carpeta de partidas está disponible y que permite escribir."
+    },
+    "back": {
+      "title": "¿Qué progreso quieres conservar?",
+      "text": "Alboria ha vuelto a una copia anterior y el progreso de tu cuenta es más antiguo que el de este equipo."
+    }
+  },
+  "legal": {
+    "title": "Hemos actualizado nuestros textos legales",
+    "text": "Puedes leer aquí lo que ha cambiado.",
+    "terms": "Los nuevos términos se aplican desde el {date}.",
+    "privacy": "El nuevo aviso de privacidad se aplica desde el {date}.",
+    "readTerms": "Leer los términos"
   }
 }

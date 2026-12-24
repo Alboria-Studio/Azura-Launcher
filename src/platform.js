@@ -364,6 +364,12 @@ export const getSaveStatus = async () => {
     checkpointCount: 3,
     isCorrupted: false,
     status: "ok",
+    perAccount: simulatedQuery.has("progress"),
+    keepsProgress: simulatedQuery.has("progress") && !simulatedQuery.has("unkept"),
+    ownSave: simulatedQuery.has("progress"),
+    inAccount: ["saved", "waiting", "failed", "new", "corrected"].includes(simulatedProgress),
+    otherAccounts: simulatedQuery.has("second"),
+    unknownOwner: simulatedQuery.has("unknown"),
     savePath: "~/.local/share/azura/B13EBABEBABEBABE/4D5308AB",
     lastSavedMs: now - 3_600_000,
     backups: [
@@ -371,6 +377,27 @@ export const getSaveStatus = async () => {
       { id: "backup_preview_auto_before_repair", createdMs: now - 172_800_000, kind: "beforeRepair", sizeBytes: 1_048_576 },
     ],
   };
+};
+
+/**
+ * Whether files of the save that is about to be played are missing (false when it is not known). In the
+ * simulation, with "?progress=lost" in the address.
+ */
+export const saveFilesMissing = async () => {
+  if (isNativeApp) return tauri.core.invoke("save_files_missing");
+  return simulatedProgress === "lost";
+};
+
+/**
+ * Asks Alboria how the account's progress is and does `step` with it and the save here: "look" (and
+ * settle what needs no question), "choose" the save here, "join" the account's progress, or "erase"
+ * both. Resolves to { case, account, here, sending, startedEmpty, saveChanged } (account_save.rs) and
+ * rejects like the account's calls: with no clear answer nothing is sent nor changed. In the
+ * simulation "?progress=<case>" in the address says how it is.
+ */
+export const accountProgress = async (step) => {
+  if (isNativeApp) return tauri.core.invoke("account_progress", { step });
+  return simulatedProgressAnswer(step);
 };
 
 /**
@@ -519,6 +546,59 @@ const simulatedCodesOff = simulatedQuery.has("codesoff");
 const simulatedVerifyBy = simulatedQuery.get("verifyby");
 // "?tester" in the address makes the simulated account a tester, which shows Testing builds.
 const simulatedTester = simulatedQuery.has("tester");
+// "?progress=choose|empty|join|back|bad|lost|damaged|corrected|saved|waiting|failed|new|offline" in the address is how the account's
+// progress is. With "&then=<case>" the player's choice leaves that one, "&then=error" fails, and
+// "&others=<n>" gives the account more computers. "&plain" is a save with no level nor chapters,
+// "&untold" starts with the notice of what is sent, "&unkept" is a runtime that has a save for each account
+// and does not keep the progress, and "&unknown" adds a save of nobody knows whom.
+let simulatedProgress = simulatedQuery.get("progress");
+let simulatedTold = !simulatedQuery.has("untold");
+const simulatedProgressAnswer = (step) => {
+  if (!simulatedProgress) throw simulatedError("not_available", { status: 503 });
+  if (simulatedQuery.has("unkept")) throw simulatedError("progressUnsupported", { status: 0 });
+  if (simulatedProgress === "offline") throw simulatedError("network", { status: 0 });
+  if (step === "told") simulatedTold = true;
+  else if (step !== "look") {
+    const then = simulatedQuery.get("then") ?? "saved";
+    if (then === "error") throw simulatedError("network", { status: 0 });
+    simulatedProgress = then;
+  }
+  const now = simulatedProgress;
+  const plain = simulatedQuery.has("plain");
+  const day = (text) => Date.parse(text);
+  const here = { level: plain ? null : 47, chapters: plain ? null : { done: 21, total: 31 }, achievements: 28, savedMs: day("2026-12-21T22:14:00") };
+  const account = {
+    figures: { level: 62, chapters: { done: 31, total: 31 }, achievements: 41, savedMs: day("2026-12-23T09:12:00") },
+    startedMs: day("2026-12-23T09:00:00"),
+    startedOn: "Windows",
+  };
+  const started = { ...account, figures: { level: 4, chapters: { done: 2, total: 31 }, achievements: 3, savedMs: day("2026-12-22T20:05:00") }, startedOn: "Linux" };
+  const unreadable = ["bad", "lost", "damaged"].includes(now);
+  const cases = { choose: "choose", empty: "chooseOrJoin", join: "join", back: "wentBack" };
+  return {
+    case: unreadable ? "unreadable" : (cases[now] ?? "active"),
+    account: now === "choose" ? null : now === "empty" ? started : account,
+    here,
+    sending: { saved: "saved", new: "saved", waiting: "waiting", failed: "failed", corrected: "saved" }[now] ?? null,
+    trouble: ["lost", "damaged"].includes(now) ? now : null,
+    needsTelling: !simulatedTold,
+    corrected: now === "corrected",
+    canLeave: now === "choose",
+    startedEmpty: now === "new",
+    saveChanged: false,
+  };
+};
+/** The simulated account's other computers. */
+const simulatedOthers = () =>
+  Array.from({ length: Number(simulatedQuery.get("others") ?? 0) }, (_, index) => ({
+    public_key: `other-${index}`,
+    title_id: "4D5308AB",
+    platform: ["Windows", "Mac", "Linux"][index % 3],
+    created_at: "2026-08-02T10:00:00Z",
+    last_seen_at: new Date(Date.parse("2026-12-14T10:00:00Z") - index * 9 * 86_400_000).toISOString(),
+    computer: index + 2,
+    current: false,
+  }));
 const simulatedError = (error, extra = {}) => ({ status: 400, error, reason: null, message: error, retryIn: null, attemptsLeft: null, ...extra });
 /** Refuses the simulation's one bad gamertag as the service does. */
 const refuseSimulatedGamertag = (gamertag) => {
@@ -594,7 +674,7 @@ export const alboriaVerify = async ({ purpose, email, code, gamertag = "User", l
     email, gamertag, tag: purpose === "signin" ? 97 : 3290,
     email_verified: verified, verify_by: verified ? null : simulatedVerifyBy, tester: simulatedTester,
   };
-  simulatedAccount.devices = [{ public_key: "this", title_id: "4D5308AB", platform: "Mac", created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), current: true }];
+  simulatedAccount.devices = [{ public_key: "this", title_id: "4D5308AB", platform: "Mac", created_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), computer: 1, current: true }, ...simulatedOthers()];
   return {
     gamertag: simulatedAccount.account.gamertag,
     tag: simulatedAccount.account.tag,
@@ -689,6 +769,28 @@ export const openAlboriaSite = async () => {
 export const openAlboriaBlog = async (language) => {
   if (isNativeApp) return tauri.core.invoke("open_alboria_blog", { language });
   window.open(`https://alboria.org/${encodeURIComponent(language)}/blog/`, "_blank", "noopener");
+};
+
+/** Opens Alboria's "privacy" notice or "terms" in `language` in the system browser (the address is built on the Rust side). */
+export const openAlboriaText = async (document, language) => {
+  if (isNativeApp) return tauri.core.invoke("open_alboria_text", { document, language });
+  window.open(`https://alboria.org/${encodeURIComponent(language)}/${document}/`, "_blank", "noopener");
+};
+
+/**
+ * The terms and the privacy notice newer than the last ones this computer showed, as [{ document,
+ * version, appliesFrom }]. Rejects when they cannot be read. In the simulation, "?legal=terms,privacy"
+ * in the address says which changed.
+ */
+export const legalChanges = async () => {
+  if (isNativeApp) return tauri.core.invoke("legal_changes");
+  const changed = simulatedQuery.get("legal")?.split(",") ?? [];
+  return changed.map((document) => ({ document, version: "2026-12-23", appliesFrom: document === "terms" ? "2099-01-31" : "2026-12-23" }));
+};
+
+/** Records that the player saw these `texts`, as legalChanges gave them. */
+export const legalSeen = async (texts) => {
+  if (isNativeApp) return tauri.core.invoke("legal_seen", { texts });
 };
 
 /** Opens Alboria's official Discord server in the system browser (the address is fixed on the Rust side). */

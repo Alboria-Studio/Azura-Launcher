@@ -98,7 +98,7 @@
         <li><button class="nav-item is-active" data-view="play"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><span data-i18n="nav.play"></span></button></li>
         <li><button class="nav-item" data-view="install"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span data-i18n="nav.install"></span></button></li>
         <li><button class="nav-item" data-view="graphics"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/></svg><span data-i18n="nav.graphics"></span></button></li>
-        <li><button class="nav-item" data-view="saves"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/></svg><span data-i18n="nav.saves"></span></button></li>
+        <li><button class="nav-item" data-view="saves"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/></svg><span data-i18n="nav.saves"></span><i class="nav-dot" id="nav-saves-dot" hidden></i></button></li>
         <li>
           <!-- Shows a lock mark until the achievements can be read (see renderAchievements()). -->
           <button class="nav-item" data-view="achievements" id="nav-achievements"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0zM6 5H3v2a4 4 0 0 0 4 4M18 5h3v2a4 4 0 0 1-4 4M12 13v4M8 20h8"/></svg><span data-i18n="nav.achievements"></span></button>
@@ -434,6 +434,19 @@
                 </div>
               </div>
               <p class="save-detail-msg" id="save-detail-msg"></p>
+              <!-- How the account's progress is, with an Alboria account (accountProgress.js). -->
+              <div class="progress-row" id="progress-row" hidden>
+                <div class="progress-row-head">
+                  <strong data-i18n="progress.row.title"></strong>
+                  <span class="status-badge" id="progress-row-badge"><span class="dot"></span><span id="progress-row-state"></span></span>
+                </div>
+                <div class="progress-row-body">
+                  <p id="progress-row-text"></p>
+                  <button class="btn btn-sm" id="progress-row-button" hidden></button>
+                  <button class="btn btn-sm" id="progress-row-leave" data-i18n="progress.leave.title" hidden></button>
+                </div>
+              </div>
+              <p class="help" id="save-unknown-owner" data-i18n="saves.unknownOwner" hidden></p>
               <div class="path-row">
                 <input class="path" id="save-path" type="text" readonly>
                 <button class="btn" id="open-saves-dir" data-i18n="saves.openFolder"></button>
@@ -458,10 +471,11 @@
                 </div>
                 <div class="action-card">
                   <div class="action-card-info">
-                    <strong data-i18n="saves.clean"></strong>
-                    <p class="help" data-i18n="saves.cleanHelp"></p>
+                    <!-- Only this computer's save, or the account's progress too (accountProgress.js). -->
+                    <strong id="reset-title"></strong>
+                    <p class="help" id="reset-help"></p>
                   </div>
-                  <button class="btn btn-danger" id="btn-reset-saves" data-i18n="saves.clean"></button>
+                  <button class="btn btn-danger" id="btn-reset-saves"></button>
                 </div>
               </div>
               <!-- Shown when resetting or restoring waits for the player to confirm replacing the saves. -->
@@ -688,6 +702,36 @@
         <button class="btn btn-primary" id="update-confirm-yes" data-i18n="update.confirmYes"></button>
         <button class="btn" id="update-confirm-no" data-pad-back data-i18n="update.later"></button>
       </div>
+    </div>
+  </div>
+
+  <!-- THE ACCOUNT'S PROGRESS: choosing the save that goes to the account, using the account's instead,
+       erasing all of it, or a save that cannot be read. accountProgress.js fills it. In the update
+       question's look and after it in the page: that one is answered first. The text scrolls inside;
+       the title and the buttons stay. -->
+  <div class="update-dialog" id="progress-window" data-modal hidden>
+    <div class="update-box progress-box" id="progress-box" role="dialog" aria-modal="true" aria-labelledby="progress-title">
+      <header class="update-box-top">
+        <span class="update-box-mark" aria-hidden="true"></span>
+        <div>
+          <h2 id="progress-title"></h2>
+          <p class="progress-player" id="progress-player"></p>
+        </div>
+      </header>
+      <div class="progress-body" id="progress-body"></div>
+      <div class="update-box-actions progress-actions" id="progress-actions"></div>
+    </div>
+  </div>
+
+  <!-- NOTICES: what the player has to be told before going on, one at a time (noticeScreen.js). -->
+  <div class="update-dialog" id="notice-window" data-modal hidden>
+    <div class="update-box progress-box" role="dialog" aria-modal="true" aria-labelledby="notice-title">
+      <header class="update-box-top">
+        <span class="update-box-mark" aria-hidden="true"></span>
+        <h2 id="notice-title"></h2>
+      </header>
+      <div class="progress-body" id="notice-body"></div>
+      <div class="update-box-actions progress-actions" id="notice-actions"></div>
     </div>
   </div>
 

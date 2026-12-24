@@ -17,11 +17,13 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::save_backups::{BackupInfo, BackupKind, Store};
-use crate::save_files;
+use crate::save_accounts;
+use crate::save_backups::{BackupInfo, BackupKind, Place, Store};
+use crate::save_files::{self, disk};
 
 /// Folder for saves when the player has not chosen one on Linux and Windows, relative to the home
 /// folder; on macOS, the folder `move_out_of_documents` moves saves out of. The development
@@ -40,6 +42,9 @@ const APP_DATA_SAVES: &str = "Saves";
 
 /// Where the runtime kept its data before the launcher chose the folder, relative to home.
 const LEGACY_USER_DATA: &str = ".local/share/azura";
+
+/// Where a move puts what it replaces until it is over, in the folder it moves to.
+const REPLACED_ENTRY: &str = ".azura-replaced";
 
 /// Entry of the runtime's user data folder that is a cache, not a save.
 const CACHE_ENTRY: &str = "cache";
@@ -66,6 +71,9 @@ pub enum SavesError {
 
 impl From<io::Error> for SavesError {
     fn from(error: io::Error) -> Self {
+        if save_files::is_in_use(&error) {
+            return SavesError::GameRunning(error.to_string());
+        }
         SavesError::Io(error.to_string())
     }
 }
@@ -180,8 +188,9 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 /// Moves the saves of `from` into `to`. When `to` already holds saves it stops with
-/// `DestinationHasSaves` unless `replace` is set, in which case entries with the same name in `to`
-/// are replaced. Moving a folder into itself does nothing.
+/// `DestinationHasSaves` unless `replace` is set, in which case all of those go: every player's save and
+/// what says whose they are, so that nothing left there takes what arrives for its own. Moving a folder
+/// into itself does nothing. After an error both folders are as they were.
 pub fn move_saves(from: &Path, to: &Path, replace: bool) -> Result<usize, SavesError> {
     let (from_c, to_c) = (canonical(from), canonical(to));
     if from_c == to_c {
@@ -190,7 +199,7 @@ pub fn move_saves(from: &Path, to: &Path, replace: bool) -> Result<usize, SavesE
     if to_c.starts_with(&from_c) || from_c.starts_with(&to_c) {
         return Err(SavesError::NestedFolders);
     }
-    let entries = save_entries(from);
+    let mut entries = save_entries(from);
     if entries.is_empty() {
         return Ok(0);
     }
@@ -198,12 +207,89 @@ pub fn move_saves(from: &Path, to: &Path, replace: bool) -> Result<usize, SavesE
         return Err(SavesError::DestinationHasSaves(to.to_string_lossy().into_owned()));
     }
     fs::create_dir_all(to).map_err(|e| SavesError::Io(format!("{}: {e}", to.display())))?;
-    for entry in &entries {
-        let target = to.join(entry.file_name().unwrap_or_default());
-        remove_entry(&target).map_err(|e| SavesError::Io(format!("{}: {e}", target.display())))?;
-        move_entry(entry, &target).map_err(|e| SavesError::Io(format!("{}: {e}", entry.display())))?;
+    // What says whose the save is leaves last: until then the save here keeps its owner.
+    entries.sort_by_key(|entry| entry.file_name().is_some_and(|name| name == save_files::OWN_FOLDER));
+    let aside = to.join(REPLACED_ENTRY);
+    let mut moves = Moves::default();
+    let moved = (|| {
+        remove_entry(&aside).map_err(|e| failed_at(&aside, e))?;
+        let named = |path: &PathBuf| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut replaced: Vec<String> = entries.iter().map(named).collect();
+        replaced.extend(save_files::top_names(to)?);
+        replaced.push(save_accounts::PLAYERS.to_owned());
+        for name in replaced {
+            if fs::symlink_metadata(to.join(&name)).is_ok() {
+                moves.take(&to.join(&name), &aside.join(&name))?;
+            }
+        }
+        for entry in &entries {
+            moves.take(entry, &to.join(entry.file_name().unwrap_or_default()))?;
+        }
+        Ok(())
+    })();
+    match moved {
+        Ok(()) => {
+            moves.finish();
+            if let Err(error) = remove_entry(&aside) {
+                log::warn!("What the move replaced could not be removed from {}: {error}", aside.display());
+            }
+            Ok(entries.len())
+        }
+        Err(error) => {
+            moves.undo();
+            Err(error)
+        }
     }
-    Ok(entries.len())
+}
+
+fn failed_at(path: &Path, error: io::Error) -> SavesError {
+    SavesError::Io(format!("{}: {error}", path.display()))
+}
+
+/// Entries moved one after another, all of them or none: an original stays until every one arrived, and
+/// `undo` takes back those that did.
+#[derive(Default)]
+struct Moves {
+    /// From where to where, and whether it was copied, as to another disk.
+    done: Vec<(PathBuf, PathBuf, bool)>,
+}
+
+impl Moves {
+    fn take(&mut self, from: &Path, to: &Path) -> Result<(), SavesError> {
+        disk::step().map_err(|e| failed_at(from, e))?;
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(|e| failed_at(parent, e))?;
+        }
+        let copied = fs::rename(from, to).is_err();
+        if copied && let Err(error) = copy_entry(from, to) {
+            let _ = remove_entry(to);
+            return Err(failed_at(from, error));
+        }
+        self.done.push((from.to_path_buf(), to.to_path_buf(), copied));
+        Ok(())
+    }
+
+    fn undo(self) {
+        for (from, to, copied) in self.done.into_iter().rev() {
+            if let Err(error) = if copied { remove_entry(&to) } else { fs::rename(&to, &from) } {
+                log::error!("{} could not go back to {}: {error}", to.display(), from.display());
+            }
+        }
+    }
+
+    /// Removes the originals of what was copied. One that stays is in a folder that is no longer used.
+    fn finish(self) {
+        for (from, ..) in self.done.into_iter().filter(|(_, _, copied)| *copied) {
+            if let Err(error) = remove_entry(&from) {
+                log::warn!("{} was copied and could not be removed: {error}", from.display());
+            }
+        }
+    }
+}
+
+/// Whether `one` and `other` are the same folder.
+pub fn same_folder(one: &Path, other: &Path) -> bool {
+    canonical(one) == canonical(other)
 }
 
 /// Backs up the saves a move from `from` to `to` would touch, before it touches them: those in
@@ -216,9 +302,12 @@ pub fn backups_before_move(backups: &Store, from: &Path, to: &Path, replace: boo
     if refused || !has_saves(from) || (has_saves(to) && !replace) {
         return Ok(Vec::new());
     }
-    let mut made = backups.create(from, BackupKind::BeforeMove)?.into_iter().collect::<Vec<_>>();
-    if has_saves(to) {
-        made.extend(backups.create(to, BackupKind::BeforeReplace)?);
+    let mut made = Vec::new();
+    // Every player's save leaves, and every one in the destination is overwritten.
+    for (root, kind) in [(from, BackupKind::BeforeMove), (to, BackupKind::BeforeReplace)] {
+        for save in save_accounts::saves_in(root)? {
+            made.extend(backups.create(&Place::from(&save), kind)?);
+        }
     }
     Ok(made)
 }
@@ -313,12 +402,18 @@ pub fn move_out_of_documents(
     }
 }
 
+/// The data folder of the launcher with bundle `identifier`, before Tauri can say it.
+#[cfg(target_os = "macos")]
+pub fn app_data_folder(identifier: &str) -> PathBuf {
+    home().join("Library/Application Support").join(identifier)
+}
+
 /// Runs `move_out_of_documents` for the launcher with bundle `identifier`, whose data folder is
 /// `~/Library/Application Support/<identifier>` (Tauri's `app_data_dir` on macOS), and logs what
 /// it did. Called when the launcher starts, before its window opens.
 #[cfg(target_os = "macos")]
 pub fn move_out_of_documents_at_start(identifier: &str) {
-    let app_data = home().join("Library/Application Support").join(identifier);
+    let app_data = app_data_folder(identifier);
     let settings = crate::settings::SettingsPaths::new(&app_data);
     let executable = crate::runtime::executable_path(&app_data.join("runtime"));
     let outcome = move_out_of_documents(
@@ -418,38 +513,134 @@ pub fn runtime_running(executable: &Path) -> bool {
 /// the middle of the other.
 static IN_USE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Waits until nothing else in the launcher uses the saves, and keeps it so until it is dropped.
-pub fn hold() -> std::sync::MutexGuard<'static, ()> {
-    // Nothing is left half done in memory by an operation that panicked: the files say how it was.
-    IN_USE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+/// The file of a saves folder that a launcher holds a lock on while it works on the saves, so that two
+/// launchers never do at once. A game's lock is another one (`save_files::lock`). Hidden, it is not
+/// taken for a save.
+const LAUNCHER_LOCK: &str = ".azura-launcher.lock";
+/// How long a launcher waits for another one to end what it does with the saves.
+const LAUNCHER_WAIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 3 });
+
+/// The saves, held for one piece of work until this is dropped.
+pub struct Hold {
+    // In this order: the file is free before the next one in this launcher goes on.
+    _file: Option<fs::File>,
+    _here: std::sync::MutexGuard<'static, ()>,
 }
 
-/// Runs `work` on `save` with the game closed (`game_running` says whether it is), once any
-/// replacement of it that was cut is over. Refused with `GameRunning` otherwise.
-pub fn with_game_closed<T>(
-    save: &Path,
-    game_running: impl FnOnce() -> bool,
-    work: impl FnOnce() -> Result<T, SavesError>,
-) -> Result<T, SavesError> {
-    let _held = hold();
-    if game_running() {
-        return Err(SavesError::GameRunning("the game is running".into()));
+/// Waits until nothing else uses the saves in `root`, in this launcher or in another one, and keeps it so.
+/// Another launcher that does not end soon counts as the game running.
+pub fn hold(root: &Path) -> Result<Hold, SavesError> {
+    // Nothing is left half done in memory by an operation that panicked: the files say how it was.
+    let here = IN_USE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    Ok(Hold { _file: lock_for_launcher(root)?, _here: here })
+}
+
+/// Takes the launchers' lock of the saves folder `root`. `None` when there is no folder yet, or it takes
+/// no such file or lock (a disk that is read only, some network folders): it goes on without one there.
+pub fn lock_for_launcher(root: &Path) -> Result<Option<fs::File>, SavesError> {
+    if !root.is_dir() {
+        return Ok(None);
     }
-    save_files::recover(save)?;
-    work()
+    let path = root.join(LAUNCHER_LOCK);
+    let file = match fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path) {
+        Ok(file) => file,
+        Err(error) => {
+            log::warn!("{} cannot be opened: {error}", path.display());
+            return Ok(None);
+        }
+    };
+    let until = Instant::now() + LAUNCHER_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
+            Err(fs::TryLockError::WouldBlock) => return Err(SavesError::GameRunning("another launcher uses the saves".into())),
+            Err(fs::TryLockError::Error(error)) => {
+                log::warn!("{} cannot be locked: {error}", path.display());
+                return Ok(None);
+            }
+        }
+    }
+}
+
+/// The saves held with the game closed, for work that also waits for the service (`aside`).
+pub struct Held<'a> {
+    root: &'a Path,
+    game_running: &'a dyn Fn() -> bool,
+    now: std::cell::RefCell<Option<Hold>>,
+}
+
+impl<'a> Held<'a> {
+    fn new(root: &'a Path, game_running: &'a dyn Fn() -> bool) -> Result<Self, SavesError> {
+        let held = Self { root, game_running, now: std::cell::RefCell::new(None) };
+        held.take()?;
+        Ok(held)
+    }
+
+    fn take(&self) -> Result<(), SavesError> {
+        let hold = hold(self.root)?;
+        if (self.game_running)() {
+            return Err(SavesError::GameRunning("the game is running".into()));
+        }
+        // A game that this launcher knows nothing of, such as another launcher's on the same saves.
+        save_accounts::none_in_use(self.root)?;
+        save_accounts::recover_all(self.root)?;
+        *self.now.borrow_mut() = Some(hold);
+        Ok(())
+    }
+
+    /// Runs `work`, which may take long, with the saves free, so that the player can open the game
+    /// meanwhile. After an error they are not held any more, and nothing in them may be touched.
+    pub fn aside<T>(&self, work: impl FnOnce() -> T) -> Result<T, SavesError> {
+        drop(self.now.take());
+        let done = work();
+        self.take()?;
+        Ok(done)
+    }
+}
+
+/// Runs `work` on the saves in `root` with the game closed (`game_running` says whether it is), once
+/// any replacement in them that was cut is over. Refused with `GameRunning` otherwise.
+pub fn with_game_closed<T>(
+    root: &Path,
+    game_running: impl Fn() -> bool,
+    work: impl FnOnce(&Held) -> Result<T, SavesError>,
+) -> Result<T, SavesError> {
+    work(&Held::new(root, &game_running)?)
+}
+
+/// Whose the save that is played is, and what other saves there are, for the interface.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Whose {
+    /// Whether the runtime has a save for each account, which can go with the account's progress.
+    pub per_account: bool,
+    /// Whether it also keeps the save with the account's progress (`save_accounts::keeps_progress`).
+    pub keeps_progress: bool,
+    /// The save that is played is the signed-in account's.
+    pub own_save: bool,
+    /// It is, and its progress goes with the account.
+    pub in_account: bool,
+    /// Another account has a save here.
+    pub other_accounts: bool,
+    /// A save here does not say whose it is.
+    pub unknown_owner: bool,
 }
 
 /// The state of the game's saves, sent to the interface as JSON; the interface words it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveStatus {
+    /// Whose the saves are, for a runtime that has one for each account.
+    #[serde(flatten)]
+    pub whose: Whose,
     pub has_saves: bool,
     pub checkpoint_count: usize,
     pub is_corrupted: bool,
     /// "ok", "corrupted" or "empty".
     pub status: String,
     pub save_path: String,
-    /// When a checkpoint was last written, in milliseconds since 1970 (UTC).
+    /// When the save was last written, multiplayer included, in milliseconds since 1970 (UTC).
     pub last_saved_ms: Option<u64>,
     pub backups: Vec<BackupInfo>,
 }
@@ -457,6 +648,22 @@ pub struct SaveStatus {
 /// Where the content packages and headers of the save in `save` are, whether they exist or not.
 fn content_dir(save: &Path) -> PathBuf {
     save_files::within(save, save_files::CONTENT)
+}
+
+/// When the game last wrote its progress in the save `save` (level, checkpoints or profile), in
+/// milliseconds since 1970 (UTC).
+pub fn last_saved(save: &Path) -> Option<u64> {
+    let files = save_files::list(save).ok()?;
+    let written = files
+        .iter()
+        // The headers and the runtime's own files say nothing of what was played.
+        .filter(|file| file.starts_with("4D5308AB/") || file.starts_with(&format!("{}/00000001/", save_files::CONTENT)))
+        .filter_map(|file| {
+            let meta = fs::metadata(save_files::within(save, file)).ok()?;
+            // An empty checkpoint slot is made with the save, not written by playing.
+            (meta.len() > 0).then(|| meta.modified().ok().and_then(millis)).flatten()
+        });
+    written.max()
 }
 
 fn millis(time: std::time::SystemTime) -> Option<u64> {
@@ -516,7 +723,8 @@ fn scan_saves(content_dir: &Path) -> SavesScan {
 }
 
 /// Inspects the current state of saved games.
-pub fn inspect_saves(backups: &Store, saves_dir: &Path) -> SaveStatus {
+pub fn inspect_saves(backups: &Store, place: &Place, whose: Whose) -> SaveStatus {
+    let saves_dir = place.folder.as_path();
     let content_dir = content_dir(saves_dir);
     let SavesScan { has_saves, checkpoint_count, is_corrupted, latest_time } = scan_saves(&content_dir);
 
@@ -529,13 +737,14 @@ pub fn inspect_saves(backups: &Store, saves_dir: &Path) -> SaveStatus {
     };
 
     SaveStatus {
+        whose,
         has_saves,
         checkpoint_count,
         is_corrupted,
         status: status.to_string(),
         save_path: content_dir.to_string_lossy().to_string(),
-        last_saved_ms: latest_time.and_then(millis),
-        backups: backups.list(),
+        last_saved_ms: last_saved(saves_dir).or(latest_time.and_then(millis)),
+        backups: backups.list(place),
     }
 }
 
@@ -566,13 +775,14 @@ fn orphaned_headers(headers_dir: &Path, packages_dir: &Path) -> Vec<(PathBuf, Pa
 
 /// Removes orphaned headers and their empty package folders, and returns how many. Only runs when
 /// the player asks for it, and backs the saves up first: nothing is deleted if the backup fails.
-pub fn repair_saves(backups: &Store, saves_dir: &Path) -> Result<usize, SavesError> {
+pub fn repair_saves(backups: &Store, place: &Place) -> Result<usize, SavesError> {
+    let saves_dir = place.folder.as_path();
     let content_dir = content_dir(saves_dir);
     let headers_dir = content_dir.join("Headers").join("00000001");
     let packages_dir = content_dir.join("00000001");
     let orphans = orphaned_headers(&headers_dir, &packages_dir);
     if !orphans.is_empty() {
-        backups.create(saves_dir, BackupKind::BeforeRepair)?;
+        backups.create(place, BackupKind::BeforeRepair)?;
     }
     let removed = orphans.len();
     for (header, pkg_dir) in orphans {
@@ -723,7 +933,7 @@ mod tests {
         assert!(settings.documents_move_done().unwrap());
 
         // A "Before moving" backup of the saves, without the identity's key.
-        let backups = case.backups().list();
+        let backups = case.backups().list(&Place::unowned(&case.default()));
         assert_eq!(backups.len(), 1);
         assert_eq!(backups[0].kind, Some(BackupKind::BeforeMove));
         let copied = crate::test_support::files_in(&case.app_data.join("save-backups").join(&backups[0].id));
@@ -749,7 +959,7 @@ mod tests {
         assert!(case.documents.join("4D5308AB/profile/Marcus").is_dir());
         assert_eq!(case.settings().saves_folder().unwrap(), chosen);
         assert!(!case.default().exists());
-        assert!(case.backups().list().is_empty());
+        assert!(case.backups().list(&Place::unowned(&case.default())).is_empty());
     }
 
     #[test]
@@ -764,7 +974,7 @@ mod tests {
         let settings = case.settings();
         assert_eq!(settings.saves_folder().unwrap(), case.documents);
         assert!(settings.documents_move_done().unwrap());
-        assert!(case.backups().list().is_empty());
+        assert!(case.backups().list(&Place::unowned(&case.default())).is_empty());
     }
 
     #[test]
@@ -886,6 +1096,26 @@ mod tests {
     }
 
     #[test]
+    fn a_move_copies_every_players_save_first_and_takes_them_all() {
+        let dir = TempFolder::new("backup-players-move");
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        for (folder, mark) in [(from.clone(), "first"), (from.join("players/3"), "third"), (to.join("players/2"), "theirs")] {
+            crate::test_support::example_save(&folder, mark, true);
+            fs::remove_dir_all(folder.join("players")).unwrap();
+        }
+        let made = backups_before_move(&Store::new(&dir), &from, &to, true).unwrap();
+        // The destination's own first save is empty, so there is nothing of it to copy.
+        let kinds: Vec<_> = made.iter().map(|backup| backup.kind.unwrap()).collect();
+        assert_eq!(kinds, [BackupKind::BeforeMove, BackupKind::BeforeMove, BackupKind::BeforeReplace]);
+        let texts = crate::test_support::files_in(&dir.join("save-backups"));
+        for mark in ["first", "third", "theirs"] {
+            assert!(texts.iter().any(|(_, text)| text == &format!("{mark} level")), "{mark}");
+        }
+        move_saves(&from, &to, true).unwrap();
+        assert!(to.join("players/3/achievements/4D5308AB.toml").is_file());
+    }
+
+    #[test]
     fn a_move_that_does_nothing_or_is_refused_makes_no_backup() {
         let dir = TempFolder::new("backup-none");
         let (backups, from, to, empty) = (Store::new(&dir), dir.join("from"), dir.join("to"), dir.join("empty"));
@@ -897,7 +1127,7 @@ mod tests {
         assert!(backups_before_move(&backups, &from, &from, true).unwrap().is_empty());
         assert!(backups_before_move(&backups, &from, &from.join("inner"), true).unwrap().is_empty());
         assert!(backups_before_move(&backups, &empty, &to, true).unwrap().is_empty());
-        assert!(backups.list().is_empty());
+        assert!(backups.list(&Place::unowned(&from)).is_empty());
     }
 
     #[test]
@@ -914,12 +1144,54 @@ mod tests {
     }
 
     #[test]
+    fn the_last_save_counts_the_level_and_the_profile() {
+        let dir = TempFolder::new("last-saved");
+        crate::test_support::example_save(&dir, "old", true);
+        let at = |path: &str, seconds: u64| {
+            let file = fs::OpenOptions::new().write(true).open(dir.join(path)).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)).unwrap();
+        };
+        for (path, _) in crate::test_support::files_in(&dir) {
+            at(&path, 100);
+        }
+        assert_eq!(last_saved(&dir), Some(100_000));
+        // Not the achievements, a header, an empty slot, or another player's save.
+        for path in [
+            "achievements/4D5308AB.toml",
+            "B13EBABEBABEBABE/4D5308AB/Headers/00000001/GearsCheckpoint.header",
+            "B13EBABEBABEBABE/4D5308AB/00000001/GearsCheckpoint/GearsCheckpoint1.sav",
+            "players/2/achievements/4D5308AB.toml",
+        ] {
+            at(path, 900);
+        }
+        assert_eq!(last_saved(&dir), Some(100_000));
+        for (seconds, path) in [
+            (200, "B13EBABEBABEBABE/4D5308AB/00000001/GearsCheckpoint/GearsCheckpoint0.sav"),
+            (300, "B13EBABEBABEBABE/4D5308AB/00000001/PlayerStorage.dat/PlayerStorage.dat"),
+            (400, "4D5308AB/player/1/63E83FFF"),
+        ] {
+            at(path, seconds);
+            assert_eq!(last_saved(&dir), Some(seconds * 1000));
+        }
+        assert_eq!(last_saved(&dir.join("none")), None);
+    }
+
+    #[test]
     fn a_running_game_refuses_every_change() {
         let dir = TempFolder::new("game-running");
         fake_user_data(&dir);
-        let refused = with_game_closed(&dir, || true, || -> Result<(), SavesError> { panic!("the save was touched") });
+        let refused = with_game_closed(&dir, || true, |_| -> Result<(), SavesError> { panic!("the save was touched") });
         assert!(matches!(refused, Err(SavesError::GameRunning(_))), "{refused:?}");
-        assert_eq!(with_game_closed(&dir, || false, || Ok(7)), Ok(7));
+        assert_eq!(with_game_closed(&dir, || false, |_| Ok(7)), Ok(7));
+        // A game that this launcher knows nothing of, on any of the saves.
+        let other = dir.join("players/2/azura-save/in-use.lock");
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        let game = std::fs::File::create(&other).unwrap();
+        game.lock().unwrap();
+        let refused = with_game_closed(&dir, || false, |_| -> Result<(), SavesError> { panic!("the save was touched") });
+        assert!(matches!(refused, Err(SavesError::GameRunning(_))));
+        drop(game);
+        assert_eq!(with_game_closed(&dir, || false, |_| Ok(7)), Ok(7));
     }
 
     #[test]
@@ -970,19 +1242,19 @@ mod tests {
         let dir = TempFolder::new("repair");
         let (saves, app) = (dir.join("Saves"), dir.join("app"));
         crate::test_support::example_save(&saves, "old", true);
-        assert_eq!(repair_saves(&Store::new(&app), &saves), Ok(0));
-        assert!(Store::new(&app).list().is_empty(), "nothing to repair needs no backup");
+        assert_eq!(repair_saves(&Store::new(&app), &Place::unowned(&saves)), Ok(0));
+        assert!(Store::new(&app).list(&Place::unowned(&saves)).is_empty(), "nothing to repair needs no backup");
         let package = content_dir(&saves).join("00000001/GearsCheckpoint");
         fs::remove_dir_all(&package).unwrap();
         // Without a backup nothing is removed.
         fs::write(dir.join("blocked"), b"not a folder").unwrap();
         let before = crate::test_support::files_in(&saves);
-        assert!(repair_saves(&Store::new(&dir.join("blocked")), &saves).is_err());
+        assert!(repair_saves(&Store::new(&dir.join("blocked")), &Place::unowned(&saves)).is_err());
         assert_eq!(crate::test_support::files_in(&saves), before);
-        assert_eq!(repair_saves(&Store::new(&app), &saves), Ok(1));
+        assert_eq!(repair_saves(&Store::new(&app), &Place::unowned(&saves)), Ok(1));
         assert!(!content_dir(&saves).join("Headers/00000001/GearsCheckpoint.header").exists());
         assert!(content_dir(&saves).join("Headers/00000001/PlayerStorage.dat.header").exists());
-        assert_eq!(Store::new(&app).list().iter().map(|b| b.kind).collect::<Vec<_>>(), [Some(BackupKind::BeforeRepair)]);
+        assert_eq!(Store::new(&app).list(&Place::unowned(&saves)).iter().map(|b| b.kind).collect::<Vec<_>>(), [Some(BackupKind::BeforeRepair)]);
     }
 
     #[test]
@@ -991,5 +1263,62 @@ mod tests {
         let dir = TempFolder::new("content-dir");
         fs::create_dir_all(dir.join("4D5308AB/profile/Marcus")).unwrap();
         assert!(content_dir(&dir).ends_with("B13EBABEBABEBABE/4D5308AB"));
+    }
+
+    #[test]
+    fn a_move_that_fails_at_any_step_changes_neither_folder() {
+        use crate::save_files::disk::faults::{self, Fault};
+        for step in 0.. {
+            let dir = TempFolder::new("move-fails");
+            let (from, to) = (dir.join("from"), dir.join("to"));
+            for (folder, mark, owner) in [(&from, "leaves", 42), (&to, "stays", 77)] {
+                crate::test_support::example_save(folder, mark, true);
+                save_accounts::mark(folder, owner, true).unwrap();
+            }
+            let files = |folder: &Path| crate::test_support::files_in(folder);
+            let (left, right) = (files(&from), files(&to));
+            let (result, reached) = faults::with(step, Fault::Once, || move_saves(&from, &to, true));
+            if !reached {
+                result.unwrap();
+                assert_eq!(files(&to), left);
+                assert!(step > 4, "{step}");
+                break;
+            }
+            assert!(result.is_err());
+            assert_eq!((files(&from), files(&to)), (left, right), "step {step}");
+        }
+    }
+
+    #[test]
+    fn two_launchers_never_work_on_the_saves_at_once() {
+        let dir = TempFolder::new("two-launchers");
+        // The other launcher, which holds the same file.
+        let other = fs::File::create(dir.join(LAUNCHER_LOCK)).unwrap();
+        other.lock().unwrap();
+        let refused = with_game_closed(&dir, || false, |_| -> Result<(), SavesError> { panic!("the save was touched") });
+        assert!(matches!(refused, Err(SavesError::GameRunning(_))));
+        // It ends soon enough: this one waits for it.
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(other);
+        });
+        assert_eq!(with_game_closed(&dir, || false, |_| Ok(7)), Ok(7));
+        ends.join().unwrap();
+        // The file is no save, and a folder that is not there needs none.
+        assert!(!has_saves(&dir));
+        assert!(lock_for_launcher(&dir.join("gone")).unwrap().is_none());
+    }
+
+    #[test]
+    fn the_saves_are_free_during_a_request() {
+        let dir = TempFolder::new("free-meanwhile");
+        let playing = std::cell::Cell::new(false);
+        let worked = with_game_closed(&dir, || playing.get(), |held| {
+            assert_eq!(held.aside(|| lock_for_launcher(&dir).unwrap().is_some()), Ok(true));
+            assert!(fs::File::open(dir.join(LAUNCHER_LOCK)).unwrap().try_lock().is_err(), "held again");
+            // A game that was opened meanwhile keeps them.
+            held.aside(|| playing.set(true))
+        });
+        assert!(matches!(worked, Err(SavesError::GameRunning(_))));
     }
 }

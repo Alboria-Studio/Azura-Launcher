@@ -3,6 +3,7 @@
 //! The interface lives in `src/` as plain HTML, CSS and JavaScript. This crate opens the
 //! window that shows it and exposes the commands the interface calls through `invoke`.
 
+mod account_save;
 mod achievements;
 mod alboria;
 mod builder;
@@ -15,11 +16,14 @@ mod gamepad;
 mod gpus;
 mod host_env;
 mod install;
+mod legal_texts;
 mod level_images;
+mod progress;
 mod release_notes;
 #[cfg(test)]
 mod test_support;
 mod runtime;
+mod save_accounts;
 mod save_backups;
 mod save_files;
 mod saves;
@@ -38,8 +42,9 @@ use alboria::{Alboria, AlboriaError, CodeSent, Identity, Session};
 use game_folder::FolderCheck;
 use install::RuntimeStatus;
 use runtime::{GameProcess, LaunchError, LaunchFolders};
-use save_backups::BackupInfo;
-use saves::{SaveStatus, SavesError};
+use save_accounts::Standing;
+use save_backups::{BackupInfo, Place};
+use saves::{SaveStatus, SavesError, Whose};
 use settings::{Settings, SettingsPaths};
 use system::SystemInfo;
 use toolchain::CompilerStatus;
@@ -154,7 +159,8 @@ async fn get_achievements(
                 })
         })
         .collect();
-    let unlocks = achievements::read_unlocks(&achievements::unlocks_path(&saves, &export.title_id));
+    let played = active_save(&app, &saves)?.folder;
+    let unlocks = achievements::read_unlocks(&achievements::unlocks_path(&played, &export.title_id));
     let languages: Vec<&str> = game_language
         .as_deref()
         .and_then(achievements::text_language)
@@ -884,8 +890,11 @@ fn start_runtime(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -
     let saves = paths.saves_folder().map_err(LaunchError::SavesUnavailable)?;
     // Until the game runs, nothing in the launcher changes the saves; and it never starts on a save
     // that was left half replaced.
-    let _held = saves::hold();
-    save_files::recover(&saves).map_err(|e| LaunchError::SavesUnavailable(e.to_string()))?;
+    let _held = saves::hold(&saves).map_err(|error| match error {
+        SavesError::GameRunning(_) => LaunchError::AlreadyRunning,
+        error => LaunchError::SavesUnavailable(format!("{error:?}")),
+    })?;
+    save_accounts::recover_all(&saves).map_err(|e| LaunchError::SavesUnavailable(e.to_string()))?;
     saves::prepare(&saves, &cache).map_err(|e| LaunchError::SavesUnavailable(format!("{e:?}")))?;
     let folders = LaunchFolders { runtime: &runtime, game: game.as_deref(), saves: &saves, cache: &cache };
     // The chosen graphics card, checked against the cards present (on Linux; macOS has one).
@@ -899,7 +908,22 @@ fn start_runtime(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -
     if gpu.chosen_missing {
         let _ = app.emit(GPU_MISSING_EVENT, ());
     }
-    process.launch_with(app, &folders, &gpu, extra)
+    // Whose save the game opens. A runtime that does not know the option has only the first one.
+    let argument = if save_accounts::supported(&runtime) {
+        settle_without_progress(&app, &runtime, &saves).map_err(LaunchError::SavesUnavailable)?;
+        Some(active_save(&app, &saves).map_err(LaunchError::SavesUnavailable)?.argument())
+    } else {
+        None
+    };
+    let release = save_accounts::release_argument(&runtime, &progress_build(&runtime));
+    let extra: Vec<&str> = extra.iter().copied().chain(argument.as_deref()).chain(release.as_deref()).collect();
+    process.launch_with(app, &folders, &gpu, &extra)
+}
+
+/// The build that this launcher and the game started by it, with the runtime in `runtime`, say they are
+/// when they write the account's progress.
+fn progress_build(runtime: &std::path::Path) -> String {
+    save_accounts::game_version(runtime, env!("CARGO_PKG_VERSION"), cfg!(feature = "dev"))
 }
 
 /// The downloadable content installed in the saves folder, and whether RAAM's Shadow can be
@@ -959,6 +983,161 @@ fn save_backups(app: &tauri::AppHandle) -> Result<save_backups::Store, SavesErro
     Ok(save_backups::Store::new(&app_data))
 }
 
+/// What the service last said of an account's progress, with the account's id, until the launcher
+/// closes. Nothing while it has not answered.
+#[derive(Default)]
+struct KnownStanding(std::sync::Mutex<Option<(u64, Standing)>>);
+
+impl KnownStanding {
+    fn of(&self, account: Option<u64>) -> Option<Standing> {
+        let known = *self.0.lock().unwrap();
+        known.filter(|(id, _)| Some(*id) == account).map(|(_, standing)| standing)
+    }
+}
+
+/// The save the game opens now in the saves folder `saves` (`save_accounts.rs`): always the first one
+/// while the installed runtime has no others.
+fn active_save(app: &tauri::AppHandle, saves: &Path) -> Result<save_accounts::Active, String> {
+    let separate = runtime_dir(app).is_ok_and(|runtime| save_accounts::supported(&runtime));
+    if !separate {
+        let first = save_accounts::saves_in(saves).map_err(|e| e.to_string())?.swap_remove(0);
+        return Ok(save_accounts::Active { folder: first.folder, player: None, owner: first.owner });
+    }
+    let account = settings_paths(app)?.playing_account()?;
+    let standing = if keeps_progress(app) { app.state::<KnownStanding>().of(account) } else { Some(Standing::NotStarted) };
+    save_accounts::active(saves, account, standing).map_err(|e| e.to_string())
+}
+
+/// Whether the installed runtime keeps the save with the account's progress.
+fn keeps_progress(app: &tauri::AppHandle) -> bool {
+    runtime_dir(app).is_ok_and(|runtime| save_accounts::keeps_progress(&runtime))
+}
+
+/// Settles which save the account plays when the runtime has one for each account and does not keep its
+/// progress: then nothing is asked of the service, which settles it otherwise. The saves are held.
+fn settle_without_progress(app: &tauri::AppHandle, runtime: &Path, saves: &Path) -> Result<(), String> {
+    if !save_accounts::supported(runtime) || save_accounts::keeps_progress(runtime) {
+        return Ok(());
+    }
+    let Some(account) = settings_paths(app)?.playing_account()? else {
+        return Ok(());
+    };
+    // A game that runs on them has its save already.
+    if save_accounts::none_in_use(saves).is_ok() {
+        save_accounts::settle_here(saves, account).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// What the interface asks about the account's progress and the save here (`account_save.rs`).
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum ProgressStep {
+    Look,
+    /// The player closed the notice of what is sent.
+    Told,
+    Choose,
+    Join,
+    /// Keeps the save here when the account's progress went back to an older state.
+    Keep,
+    /// Leaves the save here for another account.
+    Leave,
+    Erase,
+    /// The player was told that the team corrected the account's progress.
+    SawCorrection,
+}
+
+/// What a step left, and whether another save is played since.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProgressAnswer {
+    #[serde(flatten)]
+    look: account_save::Look,
+    save_changed: bool,
+}
+
+/// Asks the service how the account's progress is, and does `step` with it and the save here. With no
+/// clear answer or while the game runs, it fails with nothing sent nor changed. With a runtime that does
+/// not keep the progress nothing is asked of the service either: at most it settles which save the
+/// account plays.
+#[tauri::command]
+async fn account_progress(
+    app: tauri::AppHandle,
+    alboria: tauri::State<'_, Alboria>,
+    step: ProgressStep,
+) -> Result<ProgressAnswer, AlboriaError> {
+    let failed = |detail: String| AlboriaError::local_error("saves", detail);
+    let paths = settings_paths(&app).map_err(failed)?;
+    let runtime = runtime_dir(&app).map_err(failed)?;
+    if !save_accounts::keeps_progress(&runtime) {
+        if save_accounts::supported(&runtime) {
+            let saves = paths.saves_folder().map_err(failed)?;
+            saves::with_game_closed(&saves, || game_running(&app, &app.state::<GameProcess>()), |_| {
+                settle_without_progress(&app, &runtime, &saves).map_err(SavesError::Io)
+            })?;
+        }
+        return Err(AlboriaError::local_error("progressUnsupported", "the runtime does not keep the account's progress"));
+    }
+    // Every request says for whom it is: the player may change accounts at any moment.
+    let Some(account) = paths.playing_account().map_err(failed)? else {
+        return Err(AlboriaError::local_error("progressChanged", "no account plays, or its id is not known"));
+    };
+    let (identity, gamertag) = (alboria_identity(&app)?, alboria_gamertag(&app)?);
+    let answer = alboria.request_of(account, &identity, &gamertag, progress::ROUTE, None).await?;
+    let Some(standing) = progress::standing_in(&answer) else {
+        return Err(AlboriaError::local_error("progress", "the service's answer does not say how the progress is"));
+    };
+    let work = move || {
+        // The player may have changed accounts while the service answered.
+        if paths.playing_account().map_err(failed)? != Some(account) {
+            return Err(AlboriaError::local_error("progressChanged", "another account plays now"));
+        }
+        let saves = paths.saves_folder().map_err(failed)?;
+        let before = active_save(&app, &saves).map_err(failed)?;
+        let know = |standing| *app.state::<KnownStanding>().0.lock().unwrap() = Some((account, standing));
+        know(standing);
+        let backups = save_backups(&app)?;
+        let alboria = app.state::<Alboria>();
+        let telling = matches!(step, ProgressStep::Told);
+        let game = progress_build(&runtime);
+        let look = account_save::with_told(&paths, account, telling, |told| saves::with_game_closed(&saves, || game_running(&app, &app.state::<GameProcess>()), |held| {
+            let save = account_save::AccountSave {
+                root: &saves,
+                account,
+                gamertag: &gamertag,
+                told,
+                game: &game,
+                backups: &backups,
+                read: &|save| progress::read_save(&runtime, save),
+                send: &|route, body| {
+                    let request = alboria.request_of(account, &identity, &gamertag, route, Some(body));
+                    held.aside(|| tauri::async_runtime::block_on(request))?
+                },
+            };
+            Ok(match step {
+                ProgressStep::Look | ProgressStep::Told => save.look(&answer),
+                ProgressStep::Choose => save.choose(&answer),
+                ProgressStep::Join => save.join(&answer),
+                ProgressStep::Keep => save.keep(&answer),
+                ProgressStep::Leave => save.leave(&answer),
+                ProgressStep::SawCorrection => save.saw_correction(&answer),
+                ProgressStep::Erase => save.erase(&answer, &mut app.state::<SentReset>().0.lock().unwrap()),
+            })
+        })?)?;
+        know(look.standing);
+        let save_changed = active_save(&app, &saves).map_err(failed)? != before;
+        Ok(ProgressAnswer { look, save_changed })
+    };
+    // It reads files, runs the runtime and waits for the service: off the threads of the others.
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| AlboriaError::local_error("saves", error.to_string()))?
+}
+
+/// The reset of the account's progress that has no answer yet.
+#[derive(Default)]
+struct SentReset(std::sync::Mutex<progress::PendingReset>);
+
 /// Whether the game runs, started by this launcher or by an earlier run of it.
 fn game_running(app: &tauri::AppHandle, process: &GameProcess) -> bool {
     process.is_running() || runtime_dir(app).is_ok_and(|dir| saves::runtime_running(&runtime::executable_path(&dir)))
@@ -969,23 +1148,70 @@ fn game_running(app: &tauri::AppHandle, process: &GameProcess) -> bool {
 async fn get_save_status(app: tauri::AppHandle, process: tauri::State<'_, GameProcess>) -> Result<SaveStatus, String> {
     let saves = settings_paths(&app)?.saves_folder()?;
     let backups = save_backups(&app).map_err(|e| format!("{e:?}"))?;
-    let _held = saves::hold();
-    // A replacement that was cut ends here, before its save is shown.
-    if !game_running(&app, &process) {
-        save_files::recover(&saves).map_err(|e| e.to_string())?;
+    // A replacement that was cut ends here, before its save is shown; not while a game or another
+    // launcher uses the saves.
+    let held = saves::hold(&saves).ok();
+    if held.is_some() && !game_running(&app, &process) {
+        save_accounts::recover_all(&saves).map_err(|e| e.to_string())?;
     }
-    Ok(saves::inspect_saves(&backups, &saves))
+    let active = active_save(&app, &saves)?;
+    let whose = if runtime_dir(&app).is_ok_and(|runtime| save_accounts::supported(&runtime)) {
+        Whose { keeps_progress: keeps_progress(&app), ..whose_saves(&saves, &active).map_err(|e| e.to_string())? }
+    } else {
+        Whose::default()
+    };
+    Ok(saves::inspect_saves(&backups, &Place::from(&active), whose))
 }
 
-/// Runs `work` on the player's save and the launcher's backups, with the game closed.
+/// Whose the saves of `root` are, seen from the one that is played.
+fn whose_saves(root: &Path, active: &save_accounts::Active) -> std::io::Result<Whose> {
+    use save_accounts::Owner;
+    let own = |owner: Owner| match owner {
+        Owner::Account { id, .. } => active.player == Some(id),
+        _ => false,
+    };
+    let saves = save_accounts::saves_in(root)?;
+    Ok(Whose {
+        per_account: true,
+        keeps_progress: false,
+        own_save: own(active.owner),
+        in_account: own(active.owner) && matches!(active.owner, Owner::Account { confirmed: true, .. }),
+        other_accounts: saves.iter().any(|save| matches!(save.owner, Owner::Account { .. }) && !own(save.owner)),
+        unknown_owner: account_save::some_unknown(root)?,
+    })
+}
+
+/// Whether files of the save that is about to be played are missing, as the runtime reads it: the player
+/// is told before the game opens. `false` when that cannot be known, or the runtime has one save for
+/// everybody. `async`: it runs the runtime, which takes a moment.
+#[tauri::command]
+async fn save_files_missing(app: tauri::AppHandle, process: tauri::State<'_, GameProcess>) -> Result<bool, SavesError> {
+    let runtime = runtime_dir(&app).map_err(SavesError::Io)?;
+    if !save_accounts::supported(&runtime) {
+        return Ok(false);
+    }
+    let saves = settings_paths(&app).and_then(|paths| paths.saves_folder()).map_err(SavesError::Io)?;
+    saves::with_game_closed(&saves, || game_running(&app, &process), |_| {
+        let folder = active_save(&app, &saves).map_err(SavesError::Io)?.folder;
+        let read = folder.is_dir().then(|| progress::read_save(&runtime, &folder)).transpose().map_err(SavesError::Io)?;
+        Ok(read.and_then(|read| read.trouble()) == Some(progress::Trouble::Lost))
+    })
+}
+
+/// Runs `work` on the save that is played and the launcher's backups, with the game closed.
 fn with_saves<T>(
     app: &tauri::AppHandle,
     process: &GameProcess,
-    work: impl FnOnce(&save_backups::Store, &Path) -> Result<T, SavesError>,
+    work: impl FnOnce(&save_backups::Store, &Place) -> Result<T, SavesError>,
 ) -> Result<T, SavesError> {
     let saves = settings_paths(app).and_then(|paths| paths.saves_folder()).map_err(SavesError::Io)?;
     let backups = save_backups(app)?;
-    saves::with_game_closed(&saves, || game_running(app, process), || work(&backups, &saves))
+    saves::with_game_closed(&saves, || game_running(app, process), |_| {
+        let active = active_save(app, &saves).map_err(SavesError::Io)?;
+        // A new save says whose it is before anything is put in it.
+        save_accounts::ensure(&active)?;
+        work(&backups, &Place::from(&active))
+    })
 }
 
 /// Removes orphaned checkpoint headers, after backing up the saves; returns how many it removed.
@@ -1025,9 +1251,13 @@ async fn restore_save_backup(
 /// Opens the save games folder in the system file manager.
 #[tauri::command]
 async fn open_saves_folder(app: tauri::AppHandle) -> Result<(), String> {
-    let paths = settings_paths(&app)?;
-    let saves = paths.saves_folder()?;
-    saves::open_saves_folder_internal(&saves)
+    let saves = settings_paths(&app)?.saves_folder()?;
+    let active = active_save(&app, &saves)?;
+    if !active.folder.exists() {
+        let _held = saves::hold(&saves).map_err(|e| format!("{e:?}"))?;
+        save_accounts::ensure(&active).map_err(|e| e.to_string())?;
+    }
+    saves::open_saves_folder_internal(&active.folder)
 }
 
 /// Shows the saves folder itself in Finder (selected in the folder that holds it), since the
@@ -1067,10 +1297,14 @@ async fn change_saves_folder(
     let current = paths.saves_folder().map_err(SavesError::Io)?;
     let backups = save_backups(&app)?;
     let target = std::path::PathBuf::from(&folder);
-    saves::with_game_closed(&current, || game_running(&app, &process), || {
+    saves::with_game_closed(&current, || game_running(&app, &process), |_| {
+        // The folder they go to may be another launcher's.
+        let _target = if saves::same_folder(&current, &target) { None } else { saves::lock_for_launcher(&target)? };
         // Saves still in the runtime's old folder count as the current ones.
         let source = if saves::has_saves(&current) { current.clone() } else { saves::legacy_folder() };
         // Backups first (the saves that leave, and those a replace overwrites): no backup, no move.
+        save_accounts::none_in_use(&source)?;
+        save_accounts::none_in_use(&target)?;
         saves::backups_before_move(&backups, &source, &target, replace)?;
         saves::move_saves(&source, &target, replace)?;
         std::fs::create_dir_all(&target).map_err(|e| SavesError::Io(e.to_string()))?;
@@ -1118,8 +1352,21 @@ async fn alboria_sign_in(
 ) -> Result<Session, AlboriaError> {
     let identity = alboria_identity(&app)?;
     let session = alboria.sign_in(&identity, gamertag.trim()).await?;
+    // The account is the one this installation was linked to: a service that does not name it changes
+    // nothing.
+    if session.account_id.is_some() {
+        remember_account(&app, session.account_id);
+    }
     remember_tester(&app, session.tester);
     Ok(session)
+}
+
+/// Keeps the account's id in `launcher.toml`, which says whose save is played, also offline. A failure
+/// leaves the one there was until the next sign-in.
+fn remember_account(app: &tauri::AppHandle, id: Option<u64>) {
+    if let Err(error) = settings_paths(app).and_then(|paths| paths.set_account_id(id)) {
+        log::warn!("Whose account this is could not be saved: {error}");
+    }
 }
 
 /// Keeps the account's tester flag in `launcher.toml`, where the update check reads it
@@ -1162,6 +1409,7 @@ async fn alboria_verify(
     let code = code.as_deref().map(str::trim);
     let gamertag = gamertag.as_deref().map(str::trim);
     let session = alboria.verify(&identity, &purpose, &email, code, gamertag, language.as_deref().unwrap_or("en")).await?;
+    remember_account(&app, session.account_id);
     remember_tester(&app, session.tester);
     Ok(session)
 }
@@ -1312,19 +1560,36 @@ async fn alboria_delete_code(
 }
 
 /// Deletes the account with the code (none while the service sends no codes: this device's key is
-/// the proof); every device, this one too, is signed out.
+/// the proof); every device, this one too, is signed out. Its save stays on this computer with no
+/// owner, and no other account takes it. That is written with the game closed.
 #[tauri::command]
 async fn alboria_delete(
     app: tauri::AppHandle,
     alboria: tauri::State<'_, Alboria>,
+    process: tauri::State<'_, GameProcess>,
     code: Option<String>,
 ) -> Result<(), AlboriaError> {
+    let failed = |detail: String| AlboriaError::local_error("saves", detail);
+    let paths = settings_paths(&app).map_err(failed)?;
+    let separate = runtime_dir(&app).is_ok_and(|runtime| save_accounts::supported(&runtime));
+    let account = paths.playing_account().map_err(failed)?.filter(|_| separate);
+    let saves = paths.saves_folder().map_err(failed)?;
+    if account.is_some() {
+        saves::with_game_closed(&saves, || game_running(&app, &process), |_| Ok(()))?;
+    }
     let body = match code {
         Some(code) => serde_json::json!({ "code": code.trim() }),
         None => serde_json::json!({}),
     };
     alboria_account_request(&app, &alboria, "/v1/account/delete", body).await?;
     alboria.forget_token();
+    if let Some(account) = account {
+        // The account is gone already: a save that still names it is played by nobody else either.
+        let left = saves::with_game_closed(&saves, || game_running(&app, &process), |_| Ok(save_accounts::leave(&saves, account)?));
+        if let Err(error) = left {
+            log::warn!("The save of the deleted account still names it: {error:?}");
+        }
+    }
     Ok(())
 }
 
@@ -1342,10 +1607,37 @@ fn open_alboria_site(app: tauri::AppHandle) -> Result<(), String> {
 /// The languages of Alboria's website, each with its own blog at alboria.org/<language>/blog/.
 const SITE_LANGUAGES: [&str; 13] = ["en", "es", "fr", "de", "it", "pt", "pl", "cs", "hu", "ru", "ja", "ko", "zh-Hant"];
 
-/// The address of Alboria's blog in `language`, or in English when the website has no such language.
-fn alboria_blog_url(language: &str) -> String {
+/// The address of `page` of Alboria's website in `language`, or in English when the website has no such
+/// language.
+fn alboria_page_url(language: &str, page: &str) -> String {
     let language = SITE_LANGUAGES.iter().find(|code| **code == language).copied().unwrap_or("en");
-    format!("{ALBORIA_SITE}/{language}/blog/")
+    format!("{ALBORIA_SITE}/{language}/{page}/")
+}
+
+/// Opens Alboria's terms or privacy notice in the system browser, in the launcher's language.
+#[tauri::command]
+fn open_alboria_text(app: tauri::AppHandle, document: legal_texts::Document, language: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(alboria_page_url(&language, document.name()), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// The terms and the privacy notice newer than the last ones this computer showed, with an account or
+/// without one. The request says nothing of who asks, and it is made only with a runtime that has a save
+/// for each account.
+#[tauri::command]
+async fn legal_changes(app: tauri::AppHandle, alboria: tauri::State<'_, Alboria>) -> Result<Vec<legal_texts::Text>, AlboriaError> {
+    let failed = |detail: String| AlboriaError::local_error("settings", detail);
+    if !runtime_dir(&app).is_ok_and(|runtime| save_accounts::supported(&runtime)) {
+        return Ok(Vec::new());
+    }
+    let texts = alboria.texts().await?;
+    settings_paths(&app).map_err(failed)?.changed_texts(texts).map_err(failed)
+}
+
+/// Records that the player saw `texts`.
+#[tauri::command]
+fn legal_seen(app: tauri::AppHandle, texts: Vec<legal_texts::Text>) -> Result<(), String> {
+    settings_paths(&app)?.set_texts_shown(&texts)
 }
 
 /// Opens Alboria's blog in the system browser, in the launcher's language. Like the site, the
@@ -1353,7 +1645,7 @@ fn alboria_blog_url(language: &str) -> String {
 #[tauri::command]
 fn open_alboria_blog(app: tauri::AppHandle, language: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    app.opener().open_url(alboria_blog_url(&language), None::<&str>).map_err(|e| e.to_string())
+    app.opener().open_url(alboria_page_url(&language, "blog"), None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Alboria's official Discord server. The website redirects this address to the server's current
@@ -1545,7 +1837,12 @@ fn update_done(state: tauri::State<'_, updater::UpdateDoneState>) -> Option<upda
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
-    // Before the window opens, so nothing reads the saves folder until its saves are in place.
+    // Before the window opens, so nothing reads the saves folder until its saves are in place. It writes
+    // the launcher's settings, so whether there were any is noted first; elsewhere, in `setup`.
+    #[cfg(target_os = "macos")]
+    if let Err(error) = settings::SettingsPaths::new(&saves::app_data_folder(&context.config().identifier)).note_first_start() {
+        eprintln!("Whether the launcher is new here could not be noted: {error}");
+    }
     #[cfg(target_os = "macos")]
     saves::move_out_of_documents_at_start(&context.config().identifier);
     tauri::Builder::default()
@@ -1555,6 +1852,8 @@ pub fn run() {
         .manage(GameProcess::default())
         .manage(LevelImageStep::default())
         .manage(Alboria::default())
+        .manage(KnownStanding::default())
+        .manage(SentReset::default())
         .manage(AlboriaEvents::default())
         .manage(LastDiagnostic::default())
         .manage(updater::UpdateState::default())
@@ -1588,6 +1887,8 @@ pub fn run() {
             start_check_outcome,
             update_done,
             get_save_status,
+            save_files_missing,
+            account_progress,
             repair_saves,
             reset_saves,
             create_save_backup,
@@ -1618,6 +1919,9 @@ pub fn run() {
             alboria_delete,
             open_alboria_site,
             open_alboria_blog,
+            open_alboria_text,
+            legal_changes,
+            legal_seen,
             open_alboria_discord,
             open_notice_link,
             join_room,
@@ -1640,6 +1944,10 @@ pub fn run() {
             } else {
                 tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir { file_name: Some("launcher".into()) })
             };
+            #[cfg(not(target_os = "macos"))]
+            if let Err(error) = settings_paths(app.handle()).and_then(|paths| paths.note_first_start()) {
+                eprintln!("Whether the launcher is new here could not be noted: {error}");
+            }
             app.handle().plugin(
                 tauri_plugin_log::Builder::new()
                     .clear_targets()
@@ -1673,7 +1981,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod notice_link_tests {
-    use super::{alboria_blog_url, launch_args, notice_link_allowed, ALBORIA_DISCORD, room_code_valid, FRIENDS_PATHS};
+    use super::{alboria_page_url, launch_args, notice_link_allowed, ALBORIA_DISCORD, room_code_valid, FRIENDS_PATHS};
 
     #[test]
     fn the_development_launcher_mutes_the_game_unless_sound_is_on() {
@@ -1733,9 +2041,10 @@ mod notice_link_tests {
 
     #[test]
     fn only_https_and_mailto_links_open() {
-        assert_eq!(alboria_blog_url("es"), "https://alboria.org/es/blog/");
-        assert_eq!(alboria_blog_url("zh-Hant"), "https://alboria.org/zh-Hant/blog/");
-        assert_eq!(alboria_blog_url("../evil"), "https://alboria.org/en/blog/");
+        assert_eq!(alboria_page_url("es", "blog"), "https://alboria.org/es/blog/");
+        assert_eq!(alboria_page_url("zh-Hant", "blog"), "https://alboria.org/zh-Hant/blog/");
+        assert_eq!(alboria_page_url("../evil", "blog"), "https://alboria.org/en/blog/");
+        assert_eq!(alboria_page_url("es", "privacy"), "https://alboria.org/es/privacy/");
         assert_eq!(ALBORIA_DISCORD, "https://alboria.org/discord");
         assert!(notice_link_allowed("https://alboria.org/estado"));
         assert!(notice_link_allowed("HTTPS://alboria.org"));
