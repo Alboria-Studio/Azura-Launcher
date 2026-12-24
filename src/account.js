@@ -83,6 +83,7 @@ export const setupAccount = ({ state, persist, renderPlay, toast, t, getLocale, 
       attempts: error?.attemptsLeft ?? 0,
       seconds: error?.retryIn ?? 60,
       code: error?.error ?? "?",
+      date: error?.until ? formatDate(error.until) : "",
     });
 
   /** The step's error line: `message`, or nothing. */

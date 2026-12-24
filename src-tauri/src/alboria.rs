@@ -293,6 +293,11 @@ pub struct AlboriaError {
     pub retry_in: Option<u64>,
     /// Guesses left for a code (`401 bad_code`).
     pub attempts_left: Option<u64>,
+    /// What a `403 banned` is about when it is another account's ban: "computer" or "address". `None`
+    /// when the ban is the player's own.
+    pub by: Option<String>,
+    /// When that ban ends, ISO 8601; `None` when it does not.
+    pub until: Option<String>,
     /// The account's progress as it is, in a refusal of its routes (`progress.rs`).
     #[serde(skip)]
     pub progress: Option<Box<Value>>,
@@ -307,6 +312,8 @@ impl AlboriaError {
             message: message.into(),
             retry_in: None,
             attempts_left: None,
+            by: None,
+            until: None,
             progress: None,
         }
     }
@@ -664,6 +671,8 @@ impl Alboria {
                         message: response.text().await.unwrap_or_default(),
                         retry_in: None,
                         attempts_left: None,
+                        by: None,
+                        until: None,
                         progress: None,
                     })
                 }
@@ -743,6 +752,8 @@ fn refusal_from(status: u16, json: &Value) -> AlboriaError {
         message: text("message"),
         retry_in: json.get("retry_in").and_then(Value::as_u64),
         attempts_left: json.get("attempts_left").and_then(Value::as_u64),
+        by: json.get("by").and_then(Value::as_str).map(str::to_string),
+        until: json.get("until").and_then(Value::as_str).map(str::to_string),
         progress: json.get("progress").cloned().map(Box::new),
     }
 }
@@ -832,13 +843,20 @@ mod tests {
             serde_json::to_value(&refused).unwrap(),
             json!({
                 "status": 400, "error": "bad_request", "reason": "gamertag_refused",
-                "message": "That gamertag cannot be used", "retryIn": null, "attemptsLeft": null
+                "message": "That gamertag cannot be used", "retryIn": null, "attemptsLeft": null,
+                "by": null, "until": null
             })
         );
         // Most refusals give no reason, and one of another type is none.
         let limited = refusal_from(429, &json!({ "error": "too_many_requests", "retry_in": 30 }));
         assert_eq!((limited.error.as_str(), limited.reason, limited.retry_in), ("too_many_requests", None, Some(30)));
         assert_eq!(refusal_from(400, &json!({ "error": "bad_request", "reason": 7 })).reason, None);
+        // Stopped by another account's ban, with an end and without one.
+        let shared = json!({ "error": "banned", "by": "computer", "until": "2027-01-23T09:00:00.000Z" });
+        let shared = serde_json::to_value(refusal_from(403, &shared)).unwrap();
+        assert_eq!((&shared["by"], &shared["until"]), (&json!("computer"), &json!("2027-01-23T09:00:00.000Z")));
+        let permanent = refusal_from(403, &json!({ "error": "banned", "by": "computer", "until": null }));
+        assert_eq!((permanent.by.as_deref(), permanent.until), (Some("computer"), None));
         // An answer that is not the service's own JSON (a proxy's page).
         let odd = refusal_from(502, &Value::Null);
         assert_eq!((odd.status, odd.error.as_str(), odd.reason), (502, "server", None));

@@ -29,8 +29,15 @@ const KNOWN_ERRORS = new Set([
  */
 export const isGamertagRefused = (error) => error?.error === "bad_request" && error?.reason === "gamertag_refused";
 
+/**
+ * Whether the service refused this computer because of another account's ban: the player's own account is
+ * fine. It is a `banned` that says `by: "computer"`; `until` is when that ban ends, null when it does not.
+ */
+const isComputerBanned = (error) => error?.error === "banned" && error?.by === "computer";
+
 /** The key of `error`'s message under accountErrors; "generic" for a code without one. */
 export const accountErrorKey = (error) => {
   if (isGamertagRefused(error)) return "gamertag_refused";
+  if (isComputerBanned(error)) return error.until ? "banned_computer_until" : "banned_computer";
   return KNOWN_ERRORS.has(error?.error) ? error.error : "generic";
 };

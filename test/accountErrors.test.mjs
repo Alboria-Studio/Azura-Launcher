@@ -47,3 +47,24 @@ test("the message is in every language, apart from the general one", () => {
     assert.notEqual(texts.gamertag_refused, texts.bad_request, code);
   }
 });
+
+test("a computer stopped by another account's ban has a message of its own, with its end or without", () => {
+  const until = "2027-01-23T09:00:00.000Z";
+  assert.equal(accountErrorKey({ status: 403, error: "banned", by: "computer", until }), "banned_computer_until");
+  assert.equal(accountErrorKey({ status: 403, error: "banned", by: "computer", until: null }), "banned_computer");
+  // The player's own ban, and one of the address, keep the general message.
+  assert.equal(accountErrorKey({ status: 403, error: "banned", by: null, until: null }), "banned");
+  assert.equal(accountErrorKey({ status: 403, error: "banned", by: "address", until }), "banned");
+  assert.equal(accountErrorKey({ error: "bad_code", by: "computer", until }), "bad_code");
+});
+
+test("that message is in every language, and only the one with an end has a date", () => {
+  for (const { code } of SUPPORTED_LOCALES) {
+    const texts = messages(code);
+    assert.equal(texts.banned_computer_until?.split("{date}").length, 2, code);
+    assert.ok(!texts.banned_computer?.includes("{"), code);
+    for (const text of [texts.banned_computer_until, texts.banned_computer]) {
+      assert.ok(text?.includes("privacy@alboria.org"), code);
+    }
+  }
+});

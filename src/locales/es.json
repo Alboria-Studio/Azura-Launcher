@@ -479,6 +479,8 @@
     "too_many_requests": "Demasiados intentos. Vuelve a probar dentro de {seconds} s.",
     "disposable_email": "Usa un correo que conserves, no uno de usar y tirar.",
     "banned": "Esta cuenta o este equipo tienen prohibido el acceso a Alboria.",
+    "banned_computer_until": "Este ordenador no puede jugar online hasta el {date} por el baneo de otra cuenta. Su cuenta está bien. Si cree que es un error, escriba a privacy@alboria.org y le contestaremos en 7 días como mucho.",
+    "banned_computer": "Este ordenador no puede jugar online por el baneo permanente de otra cuenta. Su cuenta está bien. Si cree que es un error, escriba a privacy@alboria.org y le contestaremos en 7 días como mucho.",
     "gamertag_taken": "Hay demasiados jugadores con ese gamertag. Elige otro.",
     "gamertag_refused": "Ese gamertag no se puede usar. Elige otro sin #, sin símbolos raros y que no imite el nombre de otra persona.",
     "mail_failed": "No se ha podido enviar el correo. Vuelve a probar dentro de unos minutos.",

@@ -479,6 +479,8 @@
     "too_many_requests": "Příliš mnoho pokusů. Zkuste to znovu za {seconds} s.",
     "disposable_email": "Použijte e-mail, který si ponecháte, ne jednorázový.",
     "banned": "Tento účet nebo toto zařízení má v Alborii zákaz.",
+    "banned_computer_until": "Na tomto počítači nelze hrát online do {date} kvůli banu jiného účtu. Váš účet je v pořádku. Pokud si myslíte, že jde o omyl, napište na privacy@alboria.org a odpovíme vám nejpozději do 7 dnů.",
+    "banned_computer": "Na tomto počítači nelze hrát online kvůli trvalému banu jiného účtu. Váš účet je v pořádku. Pokud si myslíte, že jde o omyl, napište na privacy@alboria.org a odpovíme vám nejpozději do 7 dnů.",
     "gamertag_taken": "Tento gamertag má příliš mnoho hráčů. Zvolte jiný.",
     "gamertag_refused": "Tento gamertag nelze použít. Zvolte jiný, bez # a neobvyklých symbolů, který nenapodobuje jméno někoho jiného.",
     "mail_failed": "E-mail se nepodařilo odeslat. Zkuste to znovu za pár minut.",
