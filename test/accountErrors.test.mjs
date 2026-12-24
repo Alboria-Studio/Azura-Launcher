@@ -52,19 +52,35 @@ test("a computer stopped by another account's ban has a message of its own, with
   const until = "2027-01-23T09:00:00.000Z";
   assert.equal(accountErrorKey({ status: 403, error: "banned", by: "computer", until }), "banned_computer_until");
   assert.equal(accountErrorKey({ status: 403, error: "banned", by: "computer", until: null }), "banned_computer");
-  // The player's own ban, and one of the address, keep the general message.
+  // Who is creating an account is not told that theirs is fine; who is adding a computer is.
+  const computer = { status: 403, error: "banned", by: "computer", until };
+  assert.equal(accountErrorKey(computer, "create"), "banned_computer_new_until");
+  assert.equal(accountErrorKey({ ...computer, until: null }, "create"), "banned_computer_new");
+  assert.equal(accountErrorKey(computer, "signin"), "banned_computer_until");
+  // The player's own ban keeps the general message.
+  assert.equal(accountErrorKey({ status: 403, error: "banned", by: null, until: null }, "create"), "banned");
   assert.equal(accountErrorKey({ status: 403, error: "banned", by: null, until: null }), "banned");
-  assert.equal(accountErrorKey({ status: 403, error: "banned", by: "address", until }), "banned");
   assert.equal(accountErrorKey({ error: "bad_code", by: "computer", until }), "bad_code");
 });
 
-test("that message is in every language, and only the one with an end has a date", () => {
+test("a connection stopped by another account's ban has a message only where accounts and computers are added", () => {
+  const address = { status: 403, error: "banned", by: "address", until: "2027-01-23T09:00:00.000Z" };
+  assert.equal(accountErrorKey(address, "create"), "banned_address");
+  assert.equal(accountErrorKey(address, "signin"), "banned_address");
+  assert.equal(accountErrorKey(address), "banned");
+  // Its message has a date, so an answer without one keeps the general message.
+  assert.equal(accountErrorKey({ ...address, until: null }, "create"), "banned");
+});
+
+test("those messages are in every language, and only the ones with an end have a date", () => {
   for (const { code } of SUPPORTED_LOCALES) {
     const texts = messages(code);
-    assert.equal(texts.banned_computer_until?.split("{date}").length, 2, code);
-    assert.ok(!texts.banned_computer?.includes("{"), code);
-    for (const text of [texts.banned_computer_until, texts.banned_computer]) {
-      assert.ok(text?.includes("privacy@alboria.org"), code);
-    }
+    const dated = [texts.banned_computer_until, texts.banned_computer_new_until, texts.banned_address];
+    const permanent = [texts.banned_computer, texts.banned_computer_new];
+    for (const text of dated) assert.equal(text?.split("{date}").length, 2, code);
+    for (const text of permanent) assert.ok(text && !text.includes("{"), code);
+    for (const text of [...dated, ...permanent]) assert.ok(text.includes("privacy@alboria.org"), code);
+    // Without an account the message is the same one, less the sentence about it.
+    assert.ok(texts.banned_computer_new.length < texts.banned_computer.length, code);
   }
 });

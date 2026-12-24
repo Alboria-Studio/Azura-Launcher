@@ -35,9 +35,24 @@ export const isGamertagRefused = (error) => error?.error === "bad_request" && er
  */
 const isComputerBanned = (error) => error?.error === "banned" && error?.by === "computer";
 
-/** The key of `error`'s message under accountErrors; "generic" for a code without one. */
-export const accountErrorKey = (error) => {
+/**
+ * Whether the service takes no new accounts or computers from this connection, because of another account's
+ * ban: a `banned` that says `by: "address"`. Such a ban always has an end.
+ */
+const isAddressBanned = (error) => error?.error === "banned" && error?.by === "address" && Boolean(error?.until);
+
+/**
+ * The key of `error`'s message under accountErrors; "generic" for a code without one. `joining` says what
+ * the player was doing when it came: "create" for a new account, "signin" for this computer joining one
+ * they have, null for anything else.
+ */
+export const accountErrorKey = (error, joining = null) => {
   if (isGamertagRefused(error)) return "gamertag_refused";
-  if (isComputerBanned(error)) return error.until ? "banned_computer_until" : "banned_computer";
+  if (isComputerBanned(error)) {
+    // Who has no account yet is not told that theirs is fine.
+    const key = joining === "create" ? "banned_computer_new" : "banned_computer";
+    return error.until ? `${key}_until` : key;
+  }
+  if (joining && isAddressBanned(error)) return "banned_address";
   return KNOWN_ERRORS.has(error?.error) ? error.error : "generic";
 };
