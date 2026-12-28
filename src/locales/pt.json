@@ -148,7 +148,7 @@
     "dlcOthersCount": "{count} pacotes",
     "dlcInstalled": "{name} instalado.",
     "dlcFailed": "Não foi possível instalar o pacote: {detail}",
-    "eyebrow": "A tua cópia, o teu computador",
+    "eyebrow": "A sua cópia, o seu computador",
     "dlcRemove": "Remover",
     "dlcRemoved": "{name} removido.",
     "dlcRemoveFailed": "Não foi possível remover o conteúdo: {detail}"
@@ -283,12 +283,12 @@
     "confirm": "O launcher baixa a versão {version} e reinicia. Seu jogo, seus saves e suas configurações continuam como estão.",
     "confirmYes": "Atualizar e reiniciar",
     "later": "Mais tarde",
-    "laterNote": "Mais tarde: podes continuar a jogar sozinho e em cooperativo local. O online precisa da atualização, que será instalada da próxima vez que abrires o launcher.",
+    "laterNote": "Mais tarde: você pode continuar a jogar sozinho e em cooperativo local. O online precisa da atualização, que será instalada da próxima vez que você abrir o launcher.",
     "closeGame": "Feche o jogo para atualizar o launcher",
     "waitingTitle": "Azura {version} está pronta.",
-    "waitingGame": "Vamos perguntar-te quando fechares o jogo. Até lá não podes jogar online.",
-    "offline": "Até atualizares, podes jogar sozinho e em cooperativo local, mas não online.",
-    "offlineShort": "Sem online até atualizares",
+    "waitingGame": "Vamos perguntar quando você fechar o jogo. Até lá você não pode jogar online.",
+    "offline": "Até atualizar, você pode jogar sozinho e em cooperativo local, mas não online.",
+    "offlineShort": "Sem online até atualizar",
     "installed": "Azura {version} instalada. O jogo está pronto."
   },
   "saves": {
@@ -392,11 +392,11 @@
     "codesOffSignIn": "No momento não estamos enviando códigos, então ainda não é possível entrar em uma conta de outro computador. Tente novamente mais tarde.",
     "createNow": "Criar conta",
     "createdUnverified": "Seu e-mail não está verificado: quando voltarmos a enviar códigos, verifique-o em Conta em até 48 horas, ou a conta será apagada.",
-    "title": "Prepara o teu {player}",
+    "title": "Prepare o seu {player}",
     "titlePlayer": "jogador",
-    "chooseTitle": "Como queres jogar?",
-    "bubbleGreet": "Olá! Vamos arranjar-te uma tag.",
-    "bubbleCode": "Vê o teu e-mail, acabei de o enviar!",
+    "chooseTitle": "Como você quer jogar?",
+    "bubbleGreet": "Olá! Vamos arranjar uma tag para você.",
+    "bubbleCode": "Veja o seu e-mail, acabei de o enviar!",
     "bubbleDone": "Boas-vindas à Alboria!"
   },
   "account": {
@@ -589,16 +589,16 @@
       "impersonation": "Falsidade ideológica",
       "other": "Outra coisa"
     },
-    "availability": "O teu estado",
+    "availability": "O seu estado",
     "availabilityOption": {
       "online": "Online",
       "busy": "Ocupado",
       "invisible": "Invisível"
     },
     "availabilityChanged": {
-      "online": "Os teus amigos veem-te online",
-      "busy": "Os teus amigos veem-te ocupado; não te aparecem avisos",
-      "invisible": "Os teus amigos veem-te offline; não te aparecem avisos"
+      "online": "Os seus amigos veem você online",
+      "busy": "Os seus amigos veem você ocupado; não aparecem avisos para você",
+      "invisible": "Os seus amigos veem você offline; não aparecem avisos para você"
     },
     "busy": "Ocupado",
     "playingBusy": "Ocupado · a jogar {game}",
@@ -624,12 +624,12 @@
   },
   "devVersion": {
     "title": "Build do jogo",
-    "help": "Apenas Azura (DEV): instala a versão de teste ou publicada mais recente, compilada aqui a partir do seu próprio commit do Azura com as ferramentas de desenvolvimento, ou volta à build do teu checkout. A primeira compilação de cada canal demora bastante; as seguintes só recompilam o que mudou.",
+    "help": "Apenas Azura (DEV): instala a versão de teste ou publicada mais recente, compilada aqui a partir do seu próprio commit do Azura com as ferramentas de desenvolvimento, ou volta à build do seu checkout. A primeira compilação de cada canal demora bastante; as seguintes só recompilam o que mudou.",
     "latestTest": "Última de teste",
     "latestRelease": "Última publicada",
     "checkout": "O meu checkout",
     "nowVersion": "Instalada: {version} ({revision}), com as ferramentas de desenvolvimento",
-    "nowCheckout": "Instalada: a build do teu checkout",
+    "nowCheckout": "Instalada: a build do seu checkout",
     "building": "A compilar: {step}",
     "failed": "A compilação falhou: {error}"
   },
