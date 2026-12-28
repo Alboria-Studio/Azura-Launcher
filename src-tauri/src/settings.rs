@@ -218,6 +218,9 @@ pub struct Settings {
     /// nothing to draw, and comes back when the game ends.
     #[serde(default = "default_true")]
     pub minimize_while_playing: bool,
+    /// Whether the launcher prepares the game's shaders while it is open (`prepare.rs`).
+    #[serde(default = "default_true")]
+    pub prepare_shaders: bool,
     /// The account the player chose on the welcome screen: [`ACCOUNT_ALBORIA`] or
     /// [`ACCOUNT_LOCAL`]; `None` until they choose, also after updating from a launcher without
     /// accounts. It sets the game's `network_mode`.
@@ -263,6 +266,8 @@ struct LauncherFile {
     /// (`saves::move_out_of_documents`), whatever its outcome, so it never runs again.
     saves_documents_move_done: bool,
     minimize_while_playing: bool,
+    /// Missing in a file of an older launcher, which means yes (the struct's default).
+    prepare_shaders: bool,
     account: Option<String>,
     /// The id of the Alboria account last signed in, which says whose save is played also offline
     /// (`save_accounts.rs`). `None` with a local account.
@@ -294,6 +299,7 @@ impl Default for LauncherFile {
             saves_folder: None,
             saves_documents_move_done: false,
             minimize_while_playing: true,
+            prepare_shaders: true,
             account: None,
             account_id: None,
             progress_told: Vec::new(),
@@ -551,6 +557,7 @@ impl SettingsPaths {
             saves_default_folder: default_folder.to_string_lossy().into_owned(),
             saves_in_documents,
             minimize_while_playing: launcher.minimize_while_playing,
+            prepare_shaders: launcher.prepare_shaders,
             account: launcher.account,
             testing_builds: launcher.testing_builds,
             tester: launcher.tester,
@@ -644,6 +651,7 @@ impl SettingsPaths {
             saves_folder: stored.saves_folder,
             saves_documents_move_done: stored.saves_documents_move_done,
             minimize_while_playing: settings.minimize_while_playing,
+            prepare_shaders: settings.prepare_shaders,
             account,
             account_id,
             progress_told: stored.progress_told,
@@ -685,6 +693,7 @@ mod tests {
             saves_default_folder: "/Saves".into(),
             saves_in_documents: false,
             minimize_while_playing: false,
+            prepare_shaders: false,
             account: Some(ACCOUNT_ALBORIA.into()),
             overlay_key: "F2".into(),
             testing_builds: true,
@@ -717,6 +726,7 @@ mod tests {
         assert_eq!(settings.ui_language, "auto");
         assert_eq!(settings.achievements_view, "list");
         assert_eq!(settings.gpu, None);
+        assert!(settings.prepare_shaders);
         // No account chosen yet: the welcome screen asks.
         assert_eq!(settings.account, None);
     }
@@ -894,6 +904,8 @@ mod tests {
         paths.migrate_render_resolution().unwrap();
         let text = fs::read_to_string(&config).unwrap();
         assert!(text.contains("render_resolution = \"3840x2160\""), "in:\n{text}");
+        // Its launcher.toml says nothing of preparing the shaders, which means yes.
+        assert!(paths.load().unwrap().prepare_shaders);
         assert!(!text.contains("draw_resolution_scale_x"));
 
         // Automatic (the scale it resolved to was written too) stays automatic.

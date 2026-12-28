@@ -64,6 +64,27 @@
     "playerOnline": "{name} · Connected to Alboria",
     "playerLocal": "{name} · Local account"
   },
+  "prepare": {
+    "working": "Preparing the graphics",
+    "workingText": "You can play whenever you like. This makes levels load sooner.",
+    "pause": "Pause",
+    "paused": "Preparation paused",
+    "pausedText": "You can play whenever you like.",
+    "resume": "Continue",
+    "battery": "Paused to save battery",
+    "batteryText": "You can play whenever you like. It will go on when you connect the charger.",
+    "lowPowerText": "You can play whenever you like. It will go on when low power mode ends.",
+    "resumeNow": "Continue now",
+    "heat": "Paused while the computer cools down",
+    "heatText": "You can play whenever you like. It will go on in a moment.",
+    "done": "Graphics ready",
+    "doneText": "Levels load sooner and with less stutter.",
+    "failed": "The graphics could not be prepared",
+    "failedText": "You can still play: the game prepares them as you go.",
+    "retry": "Try again",
+    "noSpace": "Not enough space to prepare the graphics",
+    "noSpaceText": "Free up {size} on the disk. You can still play."
+  },
   "releaseNotes": {
     "title": "What's new in {version}",
     "dismiss": "Got it",
@@ -173,6 +194,10 @@
     "modeHelp": "How the game's window opens.",
     "gpuHelp": "Which graphics card runs the game.",
     "whilePlayingHelp": "What the launcher does once the game starts.",
+    "prepare": "Prepare the graphics before playing",
+    "prepareHelp": "While the launcher is open, so that levels load sooner and with less stutter. It takes up disk space.",
+    "prepareOn": "Yes",
+    "prepareOff": "No",
     "renderResolutionHelp": "The size the game draws at. Higher is sharper and asks more of the graphics card."
   },
   "achievements": {

@@ -64,6 +64,27 @@
     "playerOnline": "{name} · Připojeno k Alborii",
     "playerLocal": "{name} · Místní účet"
   },
+  "prepare": {
+    "working": "Příprava grafiky",
+    "workingText": "Hrát můžete, kdykoli chcete. Úrovně se díky tomu načtou dříve.",
+    "pause": "Pozastavit",
+    "paused": "Příprava pozastavena",
+    "pausedText": "Hrát můžete, kdykoli chcete.",
+    "resume": "Pokračovat",
+    "battery": "Pozastaveno kvůli úspoře baterie",
+    "batteryText": "Hrát můžete, kdykoli chcete. Příprava bude pokračovat po připojení nabíječky.",
+    "lowPowerText": "Hrát můžete, kdykoli chcete. Příprava bude pokračovat po skončení režimu nízké spotřeby.",
+    "resumeNow": "Pokračovat hned",
+    "heat": "Pozastaveno, než počítač vychladne",
+    "heatText": "Hrát můžete, kdykoli chcete. Příprava bude za chvíli pokračovat.",
+    "done": "Grafika připravena",
+    "doneText": "Úrovně se načítají dříve a s menším trháním.",
+    "failed": "Grafiku se nepodařilo připravit",
+    "failedText": "Hrát můžete i tak: hra ji připraví za běhu.",
+    "retry": "Zkusit znovu",
+    "noSpace": "Nedostatek místa pro přípravu grafiky",
+    "noSpaceText": "Uvolněte na disku {size}. Hrát můžete i tak."
+  },
   "releaseNotes": {
     "title": "Novinky ve verzi {version}",
     "dismiss": "Rozumím",
@@ -173,6 +194,10 @@
     "modeHelp": "Jak se otevře okno hry.",
     "gpuHelp": "Která grafická karta hru pohání.",
     "whilePlayingHelp": "Co launcher udělá, když se hra spustí.",
+    "prepare": "Připravit grafiku před hraním",
+    "prepareHelp": "Když je launcher otevřený, aby se úrovně načítaly dříve a s menším trháním. Zabírá místo na disku.",
+    "prepareOn": "Ano",
+    "prepareOff": "Ne",
     "renderResolutionHelp": "Velikost, ve které hra vykresluje. Vyšší je ostřejší a víc zatíží grafickou kartu."
   },
   "achievements": {

@@ -64,6 +64,27 @@
     "playerOnline": "{name} · Mit Alboria verbunden",
     "playerLocal": "{name} · Lokales Konto"
   },
+  "prepare": {
+    "working": "Grafik wird vorbereitet",
+    "workingText": "Du kannst jederzeit spielen. So laden die Level schneller.",
+    "pause": "Pausieren",
+    "paused": "Vorbereitung pausiert",
+    "pausedText": "Du kannst jederzeit spielen.",
+    "resume": "Fortsetzen",
+    "battery": "Pausiert, um den Akku zu schonen",
+    "batteryText": "Du kannst jederzeit spielen. Es geht weiter, sobald du das Ladegerät anschließt.",
+    "lowPowerText": "Du kannst jederzeit spielen. Es geht weiter, sobald der Stromsparmodus endet.",
+    "resumeNow": "Jetzt fortsetzen",
+    "heat": "Pausiert, während der Computer abkühlt",
+    "heatText": "Du kannst jederzeit spielen. Es geht gleich weiter.",
+    "done": "Grafik vorbereitet",
+    "doneText": "Die Level laden schneller und ruckeln weniger.",
+    "failed": "Die Grafik konnte nicht vorbereitet werden",
+    "failedText": "Du kannst trotzdem spielen: Das Spiel bereitet sie unterwegs vor.",
+    "retry": "Erneut versuchen",
+    "noSpace": "Zu wenig Speicherplatz, um die Grafik vorzubereiten",
+    "noSpaceText": "Gib {size} auf der Festplatte frei. Du kannst trotzdem spielen."
+  },
   "releaseNotes": {
     "title": "Neu in Version {version}",
     "dismiss": "Verstanden",
@@ -173,6 +194,10 @@
     "modeHelp": "Wie sich das Spielfenster öffnet.",
     "gpuHelp": "Welche Grafikkarte das Spiel antreibt.",
     "whilePlayingHelp": "Was der Launcher tut, sobald das Spiel startet.",
+    "prepare": "Grafik vor dem Spielen vorbereiten",
+    "prepareHelp": "Während der Launcher geöffnet ist, damit die Level schneller laden und weniger ruckeln. Belegt Speicherplatz.",
+    "prepareOn": "Ja",
+    "prepareOff": "Nein",
     "renderResolutionHelp": "Die Größe, in der das Spiel zeichnet. Höher ist schärfer und fordert die Grafikkarte mehr."
   },
   "achievements": {

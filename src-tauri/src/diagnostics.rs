@@ -734,6 +734,17 @@ fn entries(sources: &Sources) -> Vec<Entry> {
             included: true,
         });
     }
+    // The last preparation of the shaders (`prepare.rs`), which keeps no other.
+    let preparation = sources.data_dir.join("runtime").join("logs").join("prepare_run.log");
+    if let Ok(size) = fs::metadata(&preparation).map(|metadata| metadata.len()) {
+        entries.push(Entry {
+            name: "logs/prepare_run.log".into(),
+            kind: "gameLog",
+            bytes: size.min(BUILD_LOG_CAP),
+            source: Source::Log(preparation, BUILD_LOG_CAP),
+            included: true,
+        });
+    }
     if let Some(build) = newest_build(&sources.data_dir) {
         let log = build.join("build.log");
         let size = fs::metadata(&log).map(|metadata| metadata.len()).unwrap_or(0);
@@ -1365,6 +1376,7 @@ mod tests {
         let build = data.join("build").join("spain");
         fs::create_dir_all(build.join("generated")).unwrap();
         fs::write(build.join("build.log"), format!("clang++ -I/Users/marisol.vega/x\n{LOG}")).unwrap();
+        fs::write(logs.join("prepare_run.log"), format!("/Users/marisol.vega/x\n{LOG}")).unwrap();
         fs::write(build.join("generated").join("azura_recomp.0.cpp"), "GENERATED CODE").unwrap();
         // What must never go in, whatever it holds.
         for folder in ["achievements", "cache/shaders", "backups", "save-backups/backup_1_manual_0/files", "Saves", "Saves/players/2"] {
@@ -1412,7 +1424,8 @@ mod tests {
             names,
             [
                 "summary.txt", "system.txt", "settings/azura.toml", "settings/launcher.toml", "logs/azura_5.log",
-                "logs/azura_4.log", "logs/azura_3.log", "logs/azura_2.log", "build/build.log", "launcher/game-output.txt"
+                "logs/azura_4.log", "logs/azura_3.log", "logs/azura_2.log", "logs/prepare_run.log",
+                "build/build.log", "launcher/game-output.txt"
             ],
         );
         assert_eq!(created.files, names);

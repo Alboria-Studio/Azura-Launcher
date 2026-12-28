@@ -64,6 +64,27 @@
     "playerOnline": "{name} · Conectado ao Alboria",
     "playerLocal": "{name} · Conta local"
   },
+  "prepare": {
+    "working": "Preparando os gráficos",
+    "workingText": "Você pode jogar quando quiser. Assim os níveis carregam mais rápido.",
+    "pause": "Pausar",
+    "paused": "Preparação pausada",
+    "pausedText": "Você pode jogar quando quiser.",
+    "resume": "Continuar",
+    "battery": "Em pausa para economizar bateria",
+    "batteryText": "Você pode jogar quando quiser. A preparação continua quando você conectar o carregador.",
+    "lowPowerText": "Você pode jogar quando quiser. A preparação continua quando o modo de pouca energia terminar.",
+    "resumeNow": "Continuar agora",
+    "heat": "Em pausa enquanto o computador esfria",
+    "heatText": "Você pode jogar quando quiser. A preparação continua em instantes.",
+    "done": "Gráficos prontos",
+    "doneText": "Os níveis carregam mais rápido e com menos engasgos.",
+    "failed": "Não foi possível preparar os gráficos",
+    "failedText": "Você pode jogar mesmo assim: o jogo os prepara durante a partida.",
+    "retry": "Tentar de novo",
+    "noSpace": "Falta espaço para preparar os gráficos",
+    "noSpaceText": "Libere {size} no disco. Você pode jogar mesmo assim."
+  },
   "releaseNotes": {
     "title": "Novidades da versão {version}",
     "dismiss": "Entendi",
@@ -173,6 +194,10 @@
     "modeHelp": "Como abre a janela do jogo.",
     "gpuHelp": "Que placa gráfica corre o jogo.",
     "whilePlayingHelp": "O que o launcher faz quando o jogo começa.",
+    "prepare": "Preparar os gráficos antes de jogar",
+    "prepareHelp": "Enquanto o launcher está aberto, para que os níveis carreguem mais rápido e com menos engasgos. Ocupa espaço no disco.",
+    "prepareOn": "Sim",
+    "prepareOff": "Não",
     "renderResolutionHelp": "O tamanho a que o jogo desenha. Mais alto é mais nítido e exige mais da placa gráfica."
   },
   "achievements": {

@@ -18,6 +18,7 @@ mod host_env;
 mod install;
 mod legal_texts;
 mod level_images;
+mod prepare;
 mod progress;
 mod release_notes;
 #[cfg(test)]
@@ -290,6 +291,7 @@ async fn install_runtime(
 
 /// Copies or builds the runtime from where it comes from (`install_runtime`).
 async fn build_runtime(app: &tauri::AppHandle) -> Result<(), builder::BuildError> {
+    let _apart = without_preparation(app);
     let dir = runtime_dir(app).map_err(builder::BuildError::Io)?;
     match runtime_source(app) {
         RuntimeSource::Build(build) => {
@@ -599,6 +601,7 @@ async fn dev_install_version(
     if BUILDING.swap(true, Ordering::SeqCst) {
         return Err("a runtime build is already running".into());
     }
+    let _apart = without_preparation(&app);
     let result = dev_install_version_now(&app, channel).await;
     BUILDING.store(false, Ordering::SeqCst);
     if let Err(error) = &result {
@@ -827,6 +830,7 @@ async fn upscale_level_images(
     if step.running.swap(true, Ordering::SeqCst) {
         return Err("the level images are already being upscaled".into());
     }
+    let _apart = without_preparation(&app);
     let _running = StepRunning(&step.running);
     step.cancel.store(false, Ordering::SeqCst);
     let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
@@ -881,6 +885,9 @@ fn start_runtime(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -
     if app.state::<LevelImageStep>().running.load(Ordering::SeqCst) {
         return Err(LaunchError::StartFailed("the level images are still being upscaled".into()));
     }
+    // The worker is gone before the game starts (prepare.rs). From then on the game itself keeps it
+    // away, and its end lets the launcher look again (GameEvents::exit).
+    let _apart = without_preparation(&app);
     let runtime = runtime_dir(&app).map_err(LaunchError::StartFailed)?;
     let cache = cache_dir(&app).map_err(LaunchError::StartFailed)?;
     let paths = settings_paths(&app).map_err(LaunchError::StartFailed)?;
@@ -956,6 +963,7 @@ async fn install_dlc(app: tauri::AppHandle, package: String) -> Result<String, S
     if !runtime_current(&app) {
         return Err("the runtime needs its update first (Play installs it)".into());
     }
+    let _apart = without_preparation(&app);
     dlc::install(&runtime, &game, &saves, std::path::Path::new(&package))
 }
 
@@ -963,6 +971,7 @@ async fn install_dlc(app: tauri::AppHandle, package: String) -> Result<String, S
 #[tauri::command]
 async fn remove_dlc(app: tauri::AppHandle, id: String) -> Result<(), String> {
     let saves = settings_paths(&app)?.saves_folder()?;
+    let _apart = without_preparation(&app);
     dlc::remove(&saves, &id)
 }
 
@@ -1140,7 +1149,85 @@ struct SentReset(std::sync::Mutex<progress::PendingReset>);
 
 /// Whether the game runs, started by this launcher or by an earlier run of it.
 fn game_running(app: &tauri::AppHandle, process: &GameProcess) -> bool {
-    process.is_running() || runtime_dir(app).is_ok_and(|dir| saves::runtime_running(&runtime::executable_path(&dir)))
+    process.is_running()
+        || matches!((runtime_dir(app), cache_dir(app)), (Ok(runtime), Ok(cache)) if prepare::game_running(&runtime, &cache))
+}
+
+// --- The preparation of the shaders (prepare.rs) ------------------------------------------------
+
+impl prepare::Host for tauri::AppHandle {
+    fn show(&self, view: &prepare::View) {
+        let _ = self.emit(prepare::EVENT, view);
+    }
+
+    fn job(&self) -> Option<prepare::Job> {
+        let runtime = runtime_dir(self).ok()?;
+        if !prepare::supported(&runtime) || BUILDING.load(Ordering::SeqCst) || !runtime_current(self) {
+            return None;
+        }
+        let paths = settings_paths(self).ok()?;
+        let settings = paths.load().ok()?;
+        if !settings.prepare_shaders || game_running(self, &self.state::<GameProcess>()) {
+            return None;
+        }
+        let game = std::path::PathBuf::from(settings.game_folder?);
+        let (saves, cache) = (paths.saves_folder().ok()?, cache_dir(self).ok()?);
+        let folders = LaunchFolders { runtime: &runtime, game: Some(&game), saves: &saves, cache: &cache };
+        // What Play passes of where things are and what is drawn with; nothing of the account, the
+        // network or the sound. macOS has one graphics card.
+        let gpu = gpus::LaunchChoice { device_uuid: None, prime_offload: false, chosen_missing: false };
+        let arguments = match runtime::launch_arguments(&folders, &gpu) {
+            Ok(arguments) => arguments,
+            Err(error) => {
+                log::warn!("shaders: not prepared, the game could not start either: {error:?}");
+                return None;
+            }
+        };
+        let failures = self.path().app_data_dir().ok()?.join("prepare-failures.json");
+        Some(prepare::Job { runtime, cache, failures, arguments })
+    }
+}
+
+/// Keeps the preparation of the shaders away while something changes what it reads, or needs the
+/// graphics card or the runtime for itself; it looks again when the last of these ends.
+fn without_preparation(app: &tauri::AppHandle) -> prepare::Hold<tauri::AppHandle> {
+    app.state::<prepare::Preparation>().hold(app)
+}
+
+/// Looks again at whether there is something to prepare.
+pub(crate) fn look_at_preparation(app: &tauri::AppHandle) {
+    app.state::<prepare::Preparation>().look(app);
+}
+
+/// The interface is there to show it: looks at whether there is something to prepare, and returns
+/// what is shown until then.
+#[tauri::command]
+async fn prepare_open(app: tauri::AppHandle, preparation: tauri::State<'_, prepare::Preparation>) -> Result<prepare::View, String> {
+    preparation.look(&app);
+    Ok(preparation.view())
+}
+
+/// Whether the installed runtime can prepare the shaders, which is when the setting is offered.
+#[tauri::command]
+fn prepare_supported(app: tauri::AppHandle) -> bool {
+    runtime_dir(&app).is_ok_and(|runtime| prepare::supported(&runtime))
+}
+
+#[tauri::command]
+fn prepare_pause(app: tauri::AppHandle, preparation: tauri::State<'_, prepare::Preparation>) {
+    preparation.pause(&app);
+}
+
+#[tauri::command]
+fn prepare_resume(preparation: tauri::State<'_, prepare::Preparation>) {
+    preparation.resume();
+}
+
+/// `async`: it may make the content's patch first.
+#[tauri::command]
+async fn prepare_retry(app: tauri::AppHandle, preparation: tauri::State<'_, prepare::Preparation>) -> Result<(), String> {
+    preparation.retry(&app);
+    Ok(())
 }
 
 /// Returns the current state of saved games.
@@ -1297,6 +1384,8 @@ async fn change_saves_folder(
     let current = paths.saves_folder().map_err(SavesError::Io)?;
     let backups = save_backups(&app)?;
     let target = std::path::PathBuf::from(&folder);
+    // The installed packs, which it reads, move with the saves.
+    let _apart = without_preparation(&app);
     saves::with_game_closed(&current, || game_running(&app, &process), |_| {
         // The folder they go to may be another launcher's.
         let _target = if saves::same_folder(&current, &target) { None } else { saves::lock_for_launcher(&target)? };
@@ -1322,7 +1411,16 @@ async fn load_settings(app: tauri::AppHandle) -> Result<Settings, String> {
 /// Saves the launcher and runtime settings, keeping whatever else `azura.toml` holds.
 #[tauri::command]
 async fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
-    settings_paths(&app)?.save(&settings)
+    let paths = settings_paths(&app)?;
+    let before = paths.load().ok();
+    // Asked of what is saved, since the interface leaves some of it out. Most changes (a name, a
+    // language) are none of the worker's.
+    let matters = |s: &Settings| (s.prepare_shaders, s.game_folder.clone(), s.graphics.clone());
+    paths.save(&settings)?;
+    if before.as_ref().map(matters) != paths.load().ok().as_ref().map(matters) {
+        look_at_preparation(&app);
+    }
+    Ok(())
 }
 
 /// The installation's identity in the saves folder (see `alboria.rs`), made when the game has not
@@ -1809,7 +1907,8 @@ async fn install_update(app: tauri::AppHandle, process: tauri::State<'_, GamePro
     if process.is_running() {
         return Err("the game is running: close it to update the launcher".into());
     }
-    updater::install(app).await
+    let _apart = without_preparation(&app);
+    updater::install(app.clone()).await
 }
 
 /// The update under way, for the update window (see `updater.rs`). `None` when there is none.
@@ -1851,6 +1950,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(GameProcess::default())
         .manage(LevelImageStep::default())
+        .manage(prepare::Preparation::default())
         .manage(Alboria::default())
         .manage(KnownStanding::default())
         .manage(SentReset::default())
@@ -1861,6 +1961,11 @@ pub fn run() {
         .manage(updater::StartCheck::default())
         .manage(updater::UpdateDoneState::default())
         .invoke_handler(tauri::generate_handler![
+            prepare_open,
+            prepare_supported,
+            prepare_pause,
+            prepare_resume,
+            prepare_retry,
             level_images_state,
             upscale_level_images,
             cancel_level_images,

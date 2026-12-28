@@ -64,6 +64,27 @@
     "playerOnline": "{name} · Połączono z Alborią",
     "playerLocal": "{name} · Konto lokalne"
   },
+  "prepare": {
+    "working": "Przygotowywanie grafiki",
+    "workingText": "Możesz grać, kiedy chcesz. Dzięki temu poziomy wczytują się szybciej.",
+    "pause": "Wstrzymaj",
+    "paused": "Przygotowywanie wstrzymane",
+    "pausedText": "Możesz grać, kiedy chcesz.",
+    "resume": "Kontynuuj",
+    "battery": "Wstrzymano, aby oszczędzać baterię",
+    "batteryText": "Możesz grać, kiedy chcesz. Przygotowywanie ruszy dalej po podłączeniu ładowarki.",
+    "lowPowerText": "Możesz grać, kiedy chcesz. Przygotowywanie ruszy dalej po wyłączeniu trybu niskiego zużycia energii.",
+    "resumeNow": "Kontynuuj teraz",
+    "heat": "Wstrzymano, aż komputer ostygnie",
+    "heatText": "Możesz grać, kiedy chcesz. Przygotowywanie ruszy dalej za chwilę.",
+    "done": "Grafika gotowa",
+    "doneText": "Poziomy wczytują się szybciej i z mniejszą liczbą przycięć.",
+    "failed": "Nie udało się przygotować grafiki",
+    "failedText": "Mimo to możesz grać: gra przygotuje ją w trakcie.",
+    "retry": "Spróbuj ponownie",
+    "noSpace": "Za mało miejsca, aby przygotować grafikę",
+    "noSpaceText": "Zwolnij {size} na dysku. Mimo to możesz grać."
+  },
   "releaseNotes": {
     "title": "Nowości w wersji {version}",
     "dismiss": "Rozumiem",
@@ -173,6 +194,10 @@
     "modeHelp": "Jak otwiera się okno gry.",
     "gpuHelp": "Która karta graficzna napędza grę.",
     "whilePlayingHelp": "Co robi launcher, gdy gra się uruchomi.",
+    "prepare": "Przygotowuj grafikę przed grą",
+    "prepareHelp": "Gdy launcher jest otwarty, aby poziomy wczytywały się szybciej i z mniejszą liczbą przycięć. Zajmuje miejsce na dysku.",
+    "prepareOn": "Tak",
+    "prepareOff": "Nie",
     "renderResolutionHelp": "Rozmiar, w jakim gra rysuje. Wyższy jest ostrzejszy i bardziej obciąża kartę graficzną."
   },
   "achievements": {

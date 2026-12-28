@@ -159,6 +159,8 @@ impl GameEvents for AppHandle {
 
     fn exit(&self, exit: ExitInfo) {
         let _ = self.emit(EXIT_EVENT, exit);
+        // What the game changed (its graphics settings, say) may leave something to prepare.
+        crate::look_at_preparation(self);
         // The launcher minimized itself for the game (launch_game in lib.rs): it comes back in front.
         use tauri::Manager;
         if let Some(window) = self.get_webview_window("main") {

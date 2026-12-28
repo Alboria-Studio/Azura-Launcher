@@ -64,6 +64,27 @@
     "playerOnline": "{name} · Alboria에 연결됨",
     "playerLocal": "{name} · 로컬 계정"
   },
+  "prepare": {
+    "working": "그래픽 준비 중",
+    "workingText": "언제든지 플레이할 수 있습니다. 준비해 두면 레벨을 더 빨리 불러옵니다.",
+    "pause": "일시 정지",
+    "paused": "준비 일시 정지됨",
+    "pausedText": "언제든지 플레이할 수 있습니다.",
+    "resume": "계속",
+    "battery": "배터리를 아끼기 위해 일시 정지됨",
+    "batteryText": "언제든지 플레이할 수 있습니다. 충전기를 연결하면 계속됩니다.",
+    "lowPowerText": "언제든지 플레이할 수 있습니다. 저전력 모드가 끝나면 계속됩니다.",
+    "resumeNow": "지금 계속",
+    "heat": "컴퓨터가 식는 동안 일시 정지됨",
+    "heatText": "언제든지 플레이할 수 있습니다. 잠시 후 계속됩니다.",
+    "done": "그래픽 준비 완료",
+    "doneText": "레벨을 더 빨리 불러오고 끊김이 줄어듭니다.",
+    "failed": "그래픽을 준비하지 못했습니다",
+    "failedText": "그래도 플레이할 수 있습니다. 게임이 플레이 중에 준비합니다.",
+    "retry": "다시 시도",
+    "noSpace": "그래픽을 준비할 공간이 부족합니다",
+    "noSpaceText": "디스크에서 {size}를 비우세요. 그래도 플레이할 수 있습니다."
+  },
   "releaseNotes": {
     "title": "버전 {version}의 새로운 기능",
     "dismiss": "확인",
@@ -173,6 +194,10 @@
     "modeHelp": "게임 창이 열리는 방식.",
     "gpuHelp": "게임을 실행할 그래픽 카드.",
     "whilePlayingHelp": "게임이 시작되면 런처가 할 일.",
+    "prepare": "플레이 전에 그래픽 준비",
+    "prepareHelp": "런처가 열려 있는 동안 준비하여 레벨을 더 빨리 불러오고 끊김을 줄입니다. 디스크 공간을 사용합니다.",
+    "prepareOn": "예",
+    "prepareOff": "아니요",
     "renderResolutionHelp": "게임이 그리는 크기. 높을수록 선명하지만 그래픽 카드에 더 많은 부담을 줍니다."
   },
   "achievements": {

@@ -64,6 +64,27 @@
     "playerOnline": "{name} · Connesso ad Alboria",
     "playerLocal": "{name} · Account locale"
   },
+  "prepare": {
+    "working": "Preparazione della grafica",
+    "workingText": "Puoi giocare quando vuoi. Così i livelli si caricano prima.",
+    "pause": "Metti in pausa",
+    "paused": "Preparazione in pausa",
+    "pausedText": "Puoi giocare quando vuoi.",
+    "resume": "Continua",
+    "battery": "In pausa per risparmiare batteria",
+    "batteryText": "Puoi giocare quando vuoi. Riprenderà quando collegherai il caricabatterie.",
+    "lowPowerText": "Puoi giocare quando vuoi. Riprenderà al termine della modalità di risparmio energetico.",
+    "resumeNow": "Continua ora",
+    "heat": "In pausa mentre il computer si raffredda",
+    "heatText": "Puoi giocare quando vuoi. Riprenderà tra un momento.",
+    "done": "Grafica pronta",
+    "doneText": "I livelli si caricano prima e con meno scatti.",
+    "failed": "Non è stato possibile preparare la grafica",
+    "failedText": "Puoi giocare lo stesso: il gioco la prepara man mano.",
+    "retry": "Riprova",
+    "noSpace": "Spazio insufficiente per preparare la grafica",
+    "noSpaceText": "Libera {size} sul disco. Puoi giocare lo stesso."
+  },
   "releaseNotes": {
     "title": "Novità della versione {version}",
     "dismiss": "Ho capito",
@@ -173,6 +194,10 @@
     "modeHelp": "Come si apre la finestra del gioco.",
     "gpuHelp": "Quale scheda grafica fa girare il gioco.",
     "whilePlayingHelp": "Cosa fa il launcher quando parte il gioco.",
+    "prepare": "Preparare la grafica prima di giocare",
+    "prepareHelp": "Mentre il launcher è aperto, perché i livelli si carichino prima e con meno scatti. Occupa spazio sul disco.",
+    "prepareOn": "Sì",
+    "prepareOff": "No",
     "renderResolutionHelp": "La dimensione a cui disegna il gioco. Più alta è più nitida e chiede di più alla scheda grafica."
   },
   "achievements": {

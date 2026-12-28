@@ -64,6 +64,27 @@
     "playerOnline": "{name} · 已連線至 Alboria",
     "playerLocal": "{name} · 本機帳號"
   },
+  "prepare": {
+    "working": "正在準備圖形",
+    "workingText": "您隨時可以開始遊玩。這能讓關卡更快載入。",
+    "pause": "暫停",
+    "paused": "準備已暫停",
+    "pausedText": "您隨時可以開始遊玩。",
+    "resume": "繼續",
+    "battery": "為節省電池電力而暫停",
+    "batteryText": "您隨時可以開始遊玩。接上充電器後會繼續。",
+    "lowPowerText": "您隨時可以開始遊玩。結束低耗電模式後會繼續。",
+    "resumeNow": "立即繼續",
+    "heat": "等待電腦降溫，已暫停",
+    "heatText": "您隨時可以開始遊玩。稍後會繼續。",
+    "done": "圖形已準備完成",
+    "doneText": "關卡載入更快，也更少卡頓。",
+    "failed": "無法準備圖形",
+    "failedText": "您仍然可以遊玩：遊戲會在過程中準備。",
+    "retry": "重試",
+    "noSpace": "空間不足，無法準備圖形",
+    "noSpaceText": "請在磁碟上釋出 {size}。您仍然可以遊玩。"
+  },
   "releaseNotes": {
     "title": "版本 {version} 新功能",
     "dismiss": "知道了",
@@ -173,6 +194,10 @@
     "modeHelp": "遊戲視窗開啟的方式。",
     "gpuHelp": "由哪張顯示卡執行遊戲。",
     "whilePlayingHelp": "遊戲開始後啟動器要做什麼。",
+    "prepare": "遊玩前先準備圖形",
+    "prepareHelp": "在啟動器開啟期間進行，讓關卡更快載入、更少卡頓。會佔用磁碟空間。",
+    "prepareOn": "是",
+    "prepareOff": "否",
     "renderResolutionHelp": "遊戲繪製的尺寸。越高越清晰，對顯示卡的負擔也越大。"
   },
   "achievements": {

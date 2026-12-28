@@ -311,7 +311,12 @@ fn run_tool(runtime: &Path, arguments: &[String], timeout: Duration) -> Result<T
 /// Makes the script patch the packages installed in `saves` need, for `game`, in the runtime
 /// folder, unless the one there is already for these game files, this runtime and these packages,
 /// and says which it is. The runtime decides it from the packages in `saves`.
+///
+/// One at a time: Play, the content's page and the preparation of the shaders may all ask for it, and
+/// making it begins by emptying its folder. Whoever waited finds it made.
 pub fn prepare_patch(runtime: &Path, game: &Path, saves: &Path) -> Result<PatchKind, String> {
+    static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _making = MAKING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut expected = expected_manifest(runtime, game, saves).ok_or("the game files or the runtime cannot be read")?;
     if let Some(kind) = ready_patch(runtime, &expected) {
         return Ok(kind);
@@ -643,6 +648,32 @@ mod tests {
         assert!(identity.starts_with("disc image 20:"), "{identity}");
         // A folder is identified by its GearGame.xxx, and has none here.
         assert!(game_files_identity(&root).is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn asked_for_twice_at_once_the_patch_is_made_once() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp("twice");
+        let (runtime, game, saves) = (root.join("runtime"), root.join("game"), root.join("saves"));
+        fs::create_dir_all(content_dir(&saves).join("P")).unwrap();
+        fs::create_dir_all(game.join("GearGame/CookedXbox360")).unwrap();
+        fs::write(game.join("GearGame/CookedXbox360/GearGame.xxx"), b"disc").unwrap();
+        fs::create_dir_all(&runtime).unwrap();
+        let executable = crate::runtime::executable_path(&runtime);
+        let script = format!(
+            "#!/bin/sh\necho made >> times\nsleep 0.3\nmkdir -p {SCRIPT_PATCH}/GearGame/Patches\n\
+             echo patch > {SCRIPT_PATCH}/{PATCH_FILE}\necho '{{\"ok\":true,\"kind\":\"characters\"}}'\n"
+        );
+        fs::write(&executable, script).unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| assert_eq!(prepare_patch(&runtime, &game, &saves), Ok(PatchKind::Characters)));
+            }
+        });
+        assert_eq!(fs::read_to_string(runtime.join("times")).unwrap().lines().count(), 1);
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -415,13 +415,12 @@ pub fn app_data_folder(identifier: &str) -> PathBuf {
 pub fn move_out_of_documents_at_start(identifier: &str) {
     let app_data = app_data_folder(identifier);
     let settings = crate::settings::SettingsPaths::new(&app_data);
-    let executable = crate::runtime::executable_path(&app_data.join("runtime"));
     let outcome = move_out_of_documents(
         &settings,
         &documents_folder(),
         &settings.default_saves_folder(),
         &Store::new(&app_data),
-        || runtime_running(&executable),
+        || crate::prepare::game_running(&app_data.join("runtime"), &app_data.join("cache")),
     );
     match outcome {
         DocumentsMove::NotNeeded => {}
