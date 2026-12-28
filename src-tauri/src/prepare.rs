@@ -251,7 +251,8 @@ struct Inner {
     look: u64,
     holds: usize,
     running: Option<Running>,
-    /// Processes no longer in `running` that somebody is waiting for the end of.
+    /// What a hold still waits for: processes no longer in `running` that somebody is ending, and
+    /// questions of what there is to do ([`Preparation::job`]).
     ending: usize,
     view: View,
     /// The player paused it, until they go on or the launcher closes.
@@ -305,7 +306,8 @@ impl Preparation {
         self.lock().holds += 1;
         let (_, running) = self.let_go(host);
         self.end(running, self.times.stop);
-        // One that a look let go just before is somebody else's to end, and no less in the way.
+        // One that a look let go just before is somebody else's to end, and no less in the way; so is
+        // the content's patch that a look may be making.
         while self.lock().ending > 0 {
             thread::sleep(Duration::from_millis(5));
         }
@@ -348,11 +350,31 @@ impl Preparation {
 
     /// Tries again after a failure, at the player's word.
     pub fn retry<H: Host>(&self, host: &H) {
-        if let Some(job) = host.job() {
+        if let Some(job) = self.job(host) {
             Failures::default().write(&job.failures);
         }
         self.lock().failed = false;
         self.look(host);
+    }
+
+    /// What there is to do, unless something holds the work. The answer may make the content's patch
+    /// in the runtime folder, so a hold waits for it.
+    fn job<H: Host>(&self, host: &H) -> Option<Job> {
+        struct Asking<'a>(&'a Preparation);
+        impl Drop for Asking<'_> {
+            fn drop(&mut self) {
+                self.0.lock().ending -= 1;
+            }
+        }
+        let _asking = {
+            let mut inner = self.lock();
+            if inner.holds > 0 {
+                return None;
+            }
+            inner.ending += 1;
+            Asking(self)
+        };
+        host.job()
     }
 
     /// Takes the work from whoever does it and hides it: the number of the look that may follow, and
@@ -380,7 +402,7 @@ impl Preparation {
         }
         // Each time round is after something that kept the worker away has ended.
         loop {
-            let Some(job) = host.job() else {
+            let Some(job) = self.job(host) else {
                 return;
             };
             let mark = runtime_mark(&job.runtime);
@@ -647,6 +669,9 @@ mod tests {
         folder: Arc<TempFolder>,
         shown: Arc<Mutex<Vec<View>>>,
         wanted: Arc<std::sync::atomic::AtomicBool>,
+        /// How long the answer of what there is to do takes, and whether it is being worked out.
+        slow: Arc<Mutex<Duration>>,
+        asking: Arc<std::sync::atomic::AtomicBool>,
         preparation: Preparation,
     }
 
@@ -656,6 +681,10 @@ mod tests {
         }
 
         fn job(&self) -> Option<Job> {
+            self.asking.store(true, std::sync::atomic::Ordering::SeqCst);
+            let slow = *self.slow.lock().unwrap();
+            thread::sleep(slow);
+            self.asking.store(false, std::sync::atomic::Ordering::SeqCst);
             self.wanted.load(std::sync::atomic::Ordering::SeqCst).then(|| Job {
                 runtime: self.folder.to_path_buf(),
                 cache: self.folder.to_path_buf(),
@@ -692,6 +721,8 @@ mod tests {
                 folder: Arc::new(folder),
                 shown: Arc::default(),
                 wanted: Arc::new(true.into()),
+                slow: Arc::default(),
+                asking: Arc::default(),
                 preparation: Preparation { inner: Arc::default(), times },
             }
         }
@@ -722,6 +753,22 @@ mod tests {
     }
 
     const WORKING: &str = "say '\"preparing\",\"done\":3,\"total\":9'; listen";
+
+    #[test]
+    fn a_hold_waits_for_the_question_of_what_there_is_to_do() {
+        let bench = Bench::new("prepare-asking", "needed", WORKING);
+        *bench.slow.lock().unwrap() = Duration::from_millis(400);
+        bench.look();
+        bench.until("asking", |b| b.asking.load(std::sync::atomic::Ordering::SeqCst));
+        let hold = bench.preparation.hold(&bench);
+        // It may be making the content's patch, which Play would make as well.
+        assert!(!bench.asking.load(std::sync::atomic::Ordering::SeqCst));
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(bench.starts(), 0, "nothing starts under a hold");
+        drop(hold);
+        bench.until("work after the hold", |b| b.state() == Shown::Preparing);
+        drop(bench.preparation.hold(&bench));
+    }
 
     #[test]
     fn a_whole_preparation_is_shown_and_stays_said() {

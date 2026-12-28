@@ -1384,6 +1384,8 @@ async fn change_saves_folder(
     let current = paths.saves_folder().map_err(SavesError::Io)?;
     let backups = save_backups(&app)?;
     let target = std::path::PathBuf::from(&folder);
+    // The installed packs, which it reads, move with the saves.
+    let _apart = without_preparation(&app);
     saves::with_game_closed(&current, || game_running(&app, &process), |_| {
         // The folder they go to may be another launcher's.
         let _target = if saves::same_folder(&current, &target) { None } else { saves::lock_for_launcher(&target)? };
