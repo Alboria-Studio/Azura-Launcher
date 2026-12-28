@@ -64,6 +64,27 @@
     "playerOnline": "{name} · Csatlakozva az Alboriához",
     "playerLocal": "{name} · Helyi fiók"
   },
+  "prepare": {
+    "working": "Grafika előkészítése",
+    "workingText": "Bármikor játszhat. Így a pályák hamarabb betöltődnek.",
+    "pause": "Szüneteltetés",
+    "paused": "Az előkészítés szünetel",
+    "pausedText": "Bármikor játszhat.",
+    "resume": "Folytatás",
+    "battery": "Szünetel az akkumulátor kímélése érdekében",
+    "batteryText": "Bármikor játszhat. A töltő csatlakoztatásakor folytatódik.",
+    "lowPowerText": "Bármikor játszhat. Az alacsony energiafelhasználású mód végén folytatódik.",
+    "resumeNow": "Folytatás most",
+    "heat": "Szünetel, amíg a számítógép lehűl",
+    "heatText": "Bármikor játszhat. Hamarosan folytatódik.",
+    "done": "A grafika elkészült",
+    "doneText": "A pályák hamarabb és kevesebb akadással töltődnek be.",
+    "failed": "A grafikát nem sikerült előkészíteni",
+    "failedText": "Így is játszhat: a játék menet közben készíti elő.",
+    "retry": "Újra",
+    "noSpace": "Nincs elég hely a grafika előkészítéséhez",
+    "noSpaceText": "Szabadítson fel {size} helyet a lemezen. Így is játszhat."
+  },
   "releaseNotes": {
     "title": "A(z) {version} verzió újdonságai",
     "dismiss": "Értem",
@@ -173,6 +194,10 @@
     "modeHelp": "Hogyan nyílik meg a játék ablaka.",
     "gpuHelp": "Melyik videokártya futtatja a játékot.",
     "whilePlayingHelp": "Mit csinál a launcher, amikor a játék elindul.",
+    "prepare": "Grafika előkészítése játék előtt",
+    "prepareHelp": "Amíg a launcher nyitva van, hogy a pályák hamarabb és kevesebb akadással töltődjenek be. Helyet foglal a lemezen.",
+    "prepareOn": "Igen",
+    "prepareOff": "Nem",
     "renderResolutionHelp": "A méret, amelyben a játék rajzol. A nagyobb élesebb, és jobban terheli a videokártyát."
   },
   "achievements": {

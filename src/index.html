@@ -191,6 +191,21 @@
               </div>
             </div>
 
+            <!-- The preparation of the shaders before playing (prepare.rs); renderPrepare() fills it.
+                 Play is never held back by it. -->
+            <div class="prep-line" id="prepare-line" hidden>
+              <span class="dot"></span>
+              <div role="status">
+                <strong id="prepare-title"></strong>
+                <small id="prepare-text"></small>
+              </div>
+              <button class="btn btn-small" id="prepare-button" hidden></button>
+              <div class="prep-progress" id="prepare-progress" hidden>
+                <div class="build-bar" role="progressbar" aria-labelledby="prepare-title" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+                <span class="prep-percent" id="prepare-percent" aria-hidden="true"></span>
+              </div>
+            </div>
+
             <!-- A runtime build from the kit: its step, a bar and the time left, or why it failed;
                  renderBuildCard() fills it. -->
             <div class="panel build-card" id="build-card" hidden>
@@ -396,6 +411,17 @@
                 <select id="while-playing" class="is-mirrored" data-mirror="segmented" data-i18n-attr="aria-label:graphics.whilePlaying">
                   <option value="minimize" data-i18n="graphics.whilePlayingMinimize"></option>
                   <option value="keepOpen" data-i18n="graphics.whilePlayingKeepOpen"></option>
+                </select>
+              </div>
+              <!-- Only with a game that can prepare its shaders apart (renderPrepare). -->
+              <div class="setting-row" id="prepare-field" hidden>
+                <div class="setting-text">
+                  <strong data-i18n="graphics.prepare"></strong>
+                  <small data-i18n="graphics.prepareHelp"></small>
+                </div>
+                <select id="prepare-shaders" class="is-mirrored" data-mirror="segmented" data-i18n-attr="aria-label:graphics.prepare">
+                  <option value="yes" data-i18n="graphics.prepareOn"></option>
+                  <option value="no" data-i18n="graphics.prepareOff"></option>
                 </select>
               </div>
             </div>

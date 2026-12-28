@@ -276,6 +276,49 @@ export const onLevelImagesProgress = (listener) => {
   simulated.levelImages.add(listener);
 };
 
+/** What the browser simulation says of the shaders' preparation (prepareOpen). */
+const simulatedPrepare = { listener: null, timer: null, done: 0 };
+
+const simulatePrepare = () => {
+  simulatedPrepare.done += 5;
+  const { done, listener } = simulatedPrepare;
+  listener?.({ state: done < 200 ? "preparing" : "done", reason: null, done, total: 200, missingBytes: null });
+  if (done >= 200) clearInterval(simulatedPrepare.timer);
+};
+
+/**
+ * The preparation of the game's shaders before playing (prepare.rs): looks at whether there is
+ * something to prepare, starts it, and calls `listener` with what the interface shows each time it
+ * changes: { state, reason, done, total, missingBytes }.
+ */
+export const openPrepare = async (listener) => {
+  if (!isNativeApp) {
+    Object.assign(simulatedPrepare, { listener, timer: setInterval(simulatePrepare, 400) });
+    return;
+  }
+  await tauri.event.listen("prepare-state", (event) => listener(event.payload));
+  listener(await tauri.core.invoke("prepare_open"));
+};
+
+/** Whether the installed game can prepare its shaders apart: on macOS, from the version that does. */
+export const canPrepare = async () => (isNativeApp ? tauri.core.invoke("prepare_supported") : true);
+
+/** Pauses the preparation until resumePrepare, or until the launcher closes. */
+export const pausePrepare = async () => {
+  if (isNativeApp) return tauri.core.invoke("prepare_pause");
+  clearInterval(simulatedPrepare.timer);
+  simulatedPrepare.listener?.({ state: "paused", reason: "asked", done: simulatedPrepare.done, total: 200, missingBytes: null });
+};
+
+/** Goes on, also without mains power when that is what paused it. */
+export const resumePrepare = async () => {
+  if (isNativeApp) return tauri.core.invoke("prepare_resume");
+  simulatedPrepare.timer = setInterval(simulatePrepare, 400);
+};
+
+/** Tries again after a failure. */
+export const retryPrepare = async () => (isNativeApp ? tauri.core.invoke("prepare_retry") : undefined);
+
 /** Calls `listener` with { stream, line } for every line the game prints. */
 export const onGameOutput = (listener) => {
   if (isNativeApp) return tauri.event.listen("game-output", (event) => listener(event.payload));

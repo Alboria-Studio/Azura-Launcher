@@ -846,6 +846,26 @@ code, kbd {
 .status-tiles .status[data-state="progress"] .status-detail { color: var(--imulsion); }
 .status-tiles .status[data-state="progress"] .status-detail { animation: status-progress 2.4s ease-in-out infinite; }
 
+/* The preparation of the shaders: a plate of its own under the tiles (renderPrepare in main.js). */
+.prep-line {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 14px; align-items: center;
+  padding: 14px 16px; background: rgba(15, 17, 19, 0.88); border: 1px solid #2b2f34; border-radius: 12px;
+}
+.prep-line[hidden] { display: none; }
+.prep-line .dot { margin: 0 2px; }
+.prep-line strong { display: block; font-family: var(--font-ui); font-weight: 600; font-size: 19px; line-height: 1.25; letter-spacing: 0.02em; }
+.prep-line small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.4; color: var(--text-dim); text-wrap: balance; }
+.prep-progress { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+.prep-progress[hidden] { display: none; }
+.prep-progress .build-bar { flex: 1; height: 6px; margin: 0; }
+.prep-percent {
+  min-width: 44px; font-family: var(--font-ui); font-weight: 600; font-size: 16px; line-height: 1; text-align: right; color: var(--text-soft);
+}
+.prep-line[data-look="work"] .dot { background: var(--imulsion); box-shadow: 0 0 8px var(--imulsion-glow); }
+.prep-line[data-look="still"] .dot { background: var(--text-faint); box-shadow: none; }
+.prep-line[data-look="still"] .build-bar span { background: var(--steel-hi); box-shadow: none; }
+.prep-line[data-look="failed"] .dot { background: var(--imulsion); box-shadow: none; }
+
 /* Status lines with a light (the downloadable content list). */
 .status-list { display: grid; gap: 10px; }
 /* Report a problem: the files a diagnostic file would hold, each with a box (diagnostics.js). */

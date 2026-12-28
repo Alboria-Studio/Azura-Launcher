@@ -62,6 +62,11 @@ import {
   getUpdateUnderWay,
   cancelLevelImages,
   onLevelImagesProgress,
+  openPrepare,
+  canPrepare,
+  pausePrepare,
+  resumePrepare,
+  retryPrepare,
   listGpus,
   loadSettings,
   onGameExit,
@@ -108,6 +113,7 @@ import { TEXT_RULES } from "./textRules.js";
 import { achievementView } from "./achievements.js";
 import { createBuildTracker } from "./buildProgress.js";
 import { levelImagesDue, levelImagesHold } from "./levelImages.js";
+import { prepareLine, prepareShown, spaceToFree, wholePercent } from "./prepareLine.js";
 import { LOCK_ICON, completedBanner, renderAchievementsPage } from "./achievementsPage.js";
 import { setupAccount } from "./account.js";
 import { setupAccountProgress } from "./accountProgress.js";
@@ -220,6 +226,11 @@ const state = {
   gpu: null,
   // Whether the launcher minimizes itself while the game runs (minimize_while_playing).
   minimizeWhilePlaying: true,
+  // Whether the launcher prepares the game's shaders while it is open (prepare_shaders).
+  prepareShaders: true,
+  // That preparation: whether the installed game can, what prepare.rs last said, and how far its
+  // bar has come.
+  prepare: { supported: false, view: null, place: 0 },
   // The key that opens the Alboria overlay in the game (bind_alboria_overlay).
   overlayKey: "F1",
   // Testing builds (testing_builds): whether the player wants the next release's test builds. It
@@ -246,6 +257,7 @@ const currentSettings = () => ({
   gpu: state.gpu,
   savesFolder: state.savesFolder,
   minimizeWhilePlaying: state.minimizeWhilePlaying,
+  prepareShaders: state.prepareShaders,
   account: state.account,
   overlayKey: state.overlayKey,
   testingBuilds: state.testingBuilds,
@@ -358,6 +370,7 @@ const refreshRuntime = async () => {
   } catch (error) {
     console.error("Checking the runtime failed:", error);
   }
+  state.prepare.supported = await canPrepare().catch(() => false);
 };
 
 /**
@@ -447,6 +460,7 @@ const renderPlay = () => {
   renderUpdate();
   renderSavesFolder();
   renderSavesActions();
+  renderPrepare();
   // Alboria's state and the friends list follow the account, which account.js changes and then
   // draws Play again.
   renderService();
@@ -1346,6 +1360,7 @@ const applyStoredGraphics = (settings) => {
   state.fullscreen = Boolean(settings.fullscreen);
   state.gpu = settings.gpu ?? null;
   state.minimizeWhilePlaying = settings.minimizeWhilePlaying ?? true;
+  state.prepareShaders = settings.prepareShaders ?? true;
   state.overlayKey = settings.overlayKey ?? "F1";
 };
 
@@ -1373,9 +1388,61 @@ const renderGraphics = () => {
   select.value = offered ? state.renderResolution : "auto";
   document.getElementById("display-mode").value = state.fullscreen ? "fullscreen" : "windowed";
   document.getElementById("while-playing").value = state.minimizeWhilePlaying ? "minimize" : "keepOpen";
+  document.getElementById("prepare-shaders").value = state.prepareShaders ? "yes" : "no";
   document.getElementById("overlay-key").value = state.overlayKey;
   renderGpuChoice();
   syncMirrors();
+};
+
+/** The preparation of the shaders: its line on the Play page, and its setting where it can be done. */
+const renderPrepare = () => {
+  const { view } = state.prepare;
+  // The setting is asked here too: it reaches prepare.rs when it is saved, a moment after the choice.
+  const { setting, line } = prepareShown({ ...state.prepare, on: state.prepareShaders, game: state.game });
+  document.getElementById("prepare-field").hidden = !setting;
+  const box = document.getElementById("prepare-line");
+  box.hidden = !line;
+  if (!line) return;
+  box.dataset.look = line.look;
+  // Written only when they change: a screen reader reads them out each time.
+  const write = (id, text) => {
+    const element = document.getElementById(id);
+    if (element.textContent !== text) element.textContent = text;
+  };
+  write("prepare-title", t(line.title));
+  write("prepare-text", t(line.text, { size: spaceToFree(view.missingBytes ?? 0, getLocale()) }));
+  const button = document.getElementById("prepare-button");
+  button.hidden = !line.button;
+  button.dataset.action = line.button ?? "";
+  if (line.button) write("prepare-button", t(`prepare.${line.button}`));
+  const progress = document.getElementById("prepare-progress");
+  progress.hidden = line.bar === null;
+  if (line.bar === null) return;
+  const percent = wholePercent(line.bar);
+  const bar = progress.querySelector(".build-bar");
+  bar.setAttribute("aria-valuenow", String(Math.round(percent * 100)));
+  bar.firstElementChild.style.width = `${line.bar * 100}%`;
+  write("prepare-percent", new Intl.NumberFormat(getLocale(), { style: "percent" }).format(percent));
+};
+
+/** Starts the preparation of the shaders and follows it (prepare.rs decides whether there is any). */
+const setupPrepare = async () => {
+  const button = document.getElementById("prepare-button");
+  button.addEventListener("click", () => {
+    const act = { pause: pausePrepare, resume: resumePrepare, resumeNow: resumePrepare, retry: retryPrepare }[button.dataset.action];
+    act?.().catch((error) => console.error("The preparation of the shaders did not take it:", error));
+  });
+  try {
+    await openPrepare((view) => {
+      const line = prepareLine(view, state.prepare.place);
+      // Each piece of work has its own bar: one that ended, or was let go, starts from nothing.
+      state.prepare.place = line?.bar ?? 0;
+      state.prepare.view = view;
+      renderPrepare();
+    });
+  } catch (error) {
+    console.error("The preparation of the shaders cannot be followed:", error);
+  }
 };
 
 /** The graphics card choice, shown only when the computer has two or more cards. */
@@ -1437,6 +1504,12 @@ const setupGraphics = () => {
   const whilePlaying = document.getElementById("while-playing");
   whilePlaying.addEventListener("change", () => {
     state.minimizeWhilePlaying = whilePlaying.value === "minimize";
+    persist();
+  });
+
+  const prepareShaders = document.getElementById("prepare-shaders");
+  prepareShaders.addEventListener("change", () => {
+    state.prepareShaders = prepareShaders.value === "yes";
     persist();
   });
 
@@ -2632,6 +2705,7 @@ await restoreGameFolder(settings.gameFolder);
 // update's Game step it is only marked, and followUpdateDone starts it once the game is prepared.
 if (isInstalled()) resumeLevelImages();
 document.getElementById("level-images-cancel").addEventListener("click", () => cancelLevelImages());
+setupPrepare();
 // Without a valid folder restoreGameFolder reads nothing; the section still needs its locked page.
 if (!state.achievements) refreshAchievements();
 await refreshAndRenderSaves();

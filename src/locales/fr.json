@@ -64,6 +64,27 @@
     "playerOnline": "{name} · Connecté à Alboria",
     "playerLocal": "{name} · Compte local"
   },
+  "prepare": {
+    "working": "Préparation des graphismes",
+    "workingText": "Vous pouvez jouer quand vous voulez. Les niveaux se chargeront plus vite.",
+    "pause": "Mettre en pause",
+    "paused": "Préparation en pause",
+    "pausedText": "Vous pouvez jouer quand vous voulez.",
+    "resume": "Continuer",
+    "battery": "En pause pour économiser la batterie",
+    "batteryText": "Vous pouvez jouer quand vous voulez. La préparation reprendra quand vous brancherez le chargeur.",
+    "lowPowerText": "Vous pouvez jouer quand vous voulez. La préparation reprendra à la fin du mode économie d'énergie.",
+    "resumeNow": "Continuer maintenant",
+    "heat": "En pause pendant que l'ordinateur refroidit",
+    "heatText": "Vous pouvez jouer quand vous voulez. La préparation reprendra dans un instant.",
+    "done": "Graphismes prêts",
+    "doneText": "Les niveaux se chargent plus vite et avec moins de saccades.",
+    "failed": "Les graphismes n'ont pas pu être préparés",
+    "failedText": "Vous pouvez jouer quand même : le jeu les prépare au fur et à mesure.",
+    "retry": "Réessayer",
+    "noSpace": "Espace insuffisant pour préparer les graphismes",
+    "noSpaceText": "Libérez {size} sur le disque. Vous pouvez jouer quand même."
+  },
   "releaseNotes": {
     "title": "Nouveautés de la version {version}",
     "dismiss": "Compris",
@@ -173,6 +194,10 @@
     "modeHelp": "Comment s'ouvre la fenêtre du jeu.",
     "gpuHelp": "Quelle carte graphique fait tourner le jeu.",
     "whilePlayingHelp": "Ce que fait le launcher quand le jeu démarre.",
+    "prepare": "Préparer les graphismes avant de jouer",
+    "prepareHelp": "Pendant que le launcher est ouvert, pour que les niveaux se chargent plus vite et avec moins de saccades. Occupe de l'espace sur le disque.",
+    "prepareOn": "Oui",
+    "prepareOff": "Non",
     "renderResolutionHelp": "La taille à laquelle le jeu dessine. Plus haut, c'est plus net et plus exigeant pour la carte graphique."
   },
   "achievements": {
