@@ -96,7 +96,7 @@
     "chooseFolderFirst": "먼저 게임을 선택하세요",
     "defaultUserName": "User",
     "runtimeTitle": "게임 런타임",
-    "runtimeHelp": "이 컴퓨터용으로 다시 컴파일한 게임입니다. 처음에는 런처가 사용자의 게임 사본으로 빌드하고(몇 분), 프로젝트가 업데이트되면 다시 빌드합니다.",
+    "runtimeHelp": "이 컴퓨터용으로 다시 컴파일한 게임입니다. 처음에는 런처가 내 게임 사본으로 빌드하고(몇 분), 프로젝트가 업데이트되면 다시 빌드합니다.",
     "runtimeInstalled": "설치됨, 최신 상태입니다.",
     "runtimeUpdate": "설치할 수 있는 새 빌드가 있습니다.",
     "runtimeNotInstalled": "아직 설치되지 않았습니다.",
@@ -108,7 +108,7 @@
     "savesReplace": "바꾸기",
     "savesCancel": "취소",
     "compilerTitle": "컴파일러",
-    "compilerHelp": "게임은 사용자의 사본으로 이 컴퓨터에서 빌드한 네이티브 코드로 실행되므로 런처에 C++ 컴파일러가 필요합니다. 없으면 런처가 설치합니다.",
+    "compilerHelp": "게임은 내 사본으로 이 컴퓨터에서 빌드한 네이티브 코드로 실행되므로 런처에 C++ 컴파일러가 필요합니다. 없으면 런처가 설치합니다.",
     "compilerChecking": "컴파일러 확인 중…",
     "compilerReady": "준비됨: {version}",
     "compilerUnusable": "{found}을(를) 사용할 수 없습니다: {problem}",
@@ -148,7 +148,7 @@
     "dlcOthersCount": "패키지 {count}개",
     "dlcInstalled": "{name} 설치됨.",
     "dlcFailed": "패키지를 설치하지 못했습니다: {detail}",
-    "eyebrow": "당신의 사본, 당신의 컴퓨터",
+    "eyebrow": "내 사본, 내 컴퓨터",
     "dlcRemove": "제거",
     "dlcRemoved": "{name}을(를) 제거했습니다.",
     "dlcRemoveFailed": "콘텐츠를 제거하지 못했습니다: {detail}"
@@ -286,7 +286,7 @@
     "laterNote": "나중에: 솔로와 로컬 협동은 계속할 수 있습니다. 온라인에는 업데이트가 필요하며, 다음에 런처를 시작할 때 설치됩니다.",
     "closeGame": "런처를 업데이트하려면 게임을 종료하세요",
     "waitingTitle": "Azura {version} 준비 완료.",
-    "waitingGame": "게임을 닫으면 다시 물어볼게요. 그때까지는 온라인으로 플레이할 수 없습니다.",
+    "waitingGame": "게임을 닫으면 다시 묻겠습니다. 그때까지는 온라인으로 플레이할 수 없습니다.",
     "offline": "업데이트하기 전까지 솔로와 로컬 협동은 할 수 있지만 온라인은 할 수 없습니다.",
     "offlineShort": "업데이트 전까지 온라인 불가",
     "installed": "Azura {version} 설치 완료. 게임이 준비되었습니다."
@@ -321,8 +321,8 @@
     "kindBeforeRepair": "복구 전",
     "kindBeforeReset": "초기화 전",
     "kindOther": "백업",
-    "confirmReset": "저장 데이터를 백업한 뒤 삭제하고 캠페인을 처음부터 시작합니다. 계속할까요?",
-    "confirmRestore": "현재 저장 데이터가 {date}의 백업으로 바뀝니다. 계속할까요?",
+    "confirmReset": "저장 데이터를 백업한 뒤 삭제하고 캠페인을 처음부터 시작합니다. 계속하시겠습니까?",
+    "confirmRestore": "현재 저장 데이터가 {date}의 백업으로 바뀝니다. 계속하시겠습니까?",
     "repairedToast": "제거한 손상된 체크포인트: {count}",
     "repairedNone": "복구할 것이 없습니다. 모든 체크포인트가 완전합니다",
     "resetToast": "저장 데이터를 삭제했습니다. 먼저 백업을 만들었습니다.",
@@ -394,7 +394,7 @@
     "createdUnverified": "이메일이 인증되지 않았습니다. 코드를 다시 보내기 시작하면 48시간 안에 계정에서 인증하세요. 그렇지 않으면 계정이 삭제됩니다.",
     "title": "{player} 준비하기",
     "titlePlayer": "플레이어",
-    "chooseTitle": "어떻게 플레이할까요?",
+    "chooseTitle": "어떻게 플레이하시겠습니까?",
     "bubbleGreet": "안녕하세요! 태그를 만들어 봐요.",
     "bubbleCode": "메일함을 확인하세요, 방금 보냈어요!",
     "bubbleDone": "Alboria에 오신 걸 환영해요!"
@@ -435,7 +435,7 @@
     "create": "계정 만들기",
     "signIn": "로그인",
     "emailTitle": "이메일 변경",
-    "emailText": "새 이메일을 입력하세요. 본인의 이메일인지 확인하는 코드를 보내 드립니다.",
+    "emailText": "새 이메일을 입력하세요. 내 이메일인지 확인하는 코드를 보내 드립니다.",
     "newEmail": "새 이메일",
     "deleteTitle": "계정 삭제",
     "approveBrowser": "브라우저 승인",
@@ -530,8 +530,8 @@
     "thenRestart": "새 방은 돌아올 때까지 멈춥니다. 열린 방은 최대 30분 안에 끝내야 합니다.",
     "thenGameOff": "그때 방이 닫힙니다.",
     "thenCloseRooms": "그 전에 경기를 마치세요.",
-    "downTitle": "Alboria가 낮잠 중이에요",
-    "downText": "지금은 Alboria에 연결할 수 없어 온라인 방이 일시 중지되었습니다. 밤부엉이가 지키고 있어요."
+    "downTitle": "Alboria가 낮잠 중입니다",
+    "downText": "지금은 Alboria에 연결할 수 없어 온라인 방이 일시 중지되었습니다. 밤부엉이가 지키고 있습니다."
   },
   "friends": {
     "title": "친구",
@@ -766,7 +766,7 @@
     "erase": {
       "name": "모든 진행 상황 지우기",
       "help": "모든 컴퓨터에서 레벨, 캠페인, 도전 과제가 처음으로 돌아갑니다.",
-      "title": "모든 진행 상황을 지울까요?",
+      "title": "모든 진행 상황을 지우시겠습니까?",
       "what": "레벨, 캠페인, 도전 과제가 지워집니다. 처음부터 시작합니다.",
       "where": "이 컴퓨터, 계정, 모든 컴퓨터에서 지워집니다. 다른 컴퓨터에서는 다음에 게임을 열 때 지워집니다.",
       "copy": "먼저 사본을 보관합니다. Alboria가 30일 동안 보관합니다. 마음이 바뀌면 그 전에 연락해 주세요.",
@@ -806,7 +806,7 @@
       "closed": "Azura가 저장 데이터를 열지 못해 게임이 실행되지 않았습니다. 저장 폴더를 사용할 수 있고 쓰기가 가능한지 확인하세요."
     },
     "back": {
-      "title": "어느 진행 상황을 유지할까요?",
+      "title": "어느 진행 상황을 유지하시겠습니까?",
       "text": "Alboria가 이전 사본으로 돌아가서 계정의 진행 상황이 이 컴퓨터의 진행 상황보다 오래되었습니다."
     }
   },
