@@ -34,6 +34,7 @@ mod toolchain;
 mod update_channel;
 mod updater;
 mod versions;
+mod wave_records;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -388,7 +389,44 @@ async fn launch_game(
     let mut args = launch_args(join_code.as_deref(), offline.unwrap_or(false))?;
     args.extend(client_arg(env!("CARGO_PKG_VERSION")));
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    play(app, &process, &args)
+    let answer = answer_for_play(&app).await;
+    play(app, &process, &args, answer.as_ref())
+}
+
+/// How the progress of the account that plays is now, for the game to go on from it: asked only when the
+/// installed runtime keeps it and the save here goes with it. The start waits for it at most
+/// `progress::PLAY_WAIT`.
+async fn answer_for_play(app: &tauri::AppHandle) -> Option<save_accounts::Answer> {
+    let paths = settings_paths(app).ok()?;
+    let account = paths.playing_account().ok()??;
+    let active = active_save(app, &paths.saves_folder().ok()?).ok()?;
+    ask_for_play(keeps_progress(app), account, &active, |route: String| async move {
+        let (identity, gamertag) = (alboria_identity(app).ok()?, alboria_gamertag(app).ok()?);
+        let alboria = app.state::<Alboria>();
+        let request = alboria.request_of(account, &identity, &gamertag, &route, None);
+        progress::answer_for_play(progress::PLAY_WAIT, request).await
+    })
+    .await
+}
+
+/// What `ask` says to the route of the progress of `account`, for the save `active`. Nothing is asked with a
+/// runtime that does not keep the progress (`keeps`), nor for a save that does not go with it.
+async fn ask_for_play<Asked: Future<Output = Option<save_accounts::Said>>>(
+    keeps: bool,
+    account: u64,
+    active: &save_accounts::Active,
+    ask: impl FnOnce(String) -> Asked,
+) -> Option<save_accounts::Answer> {
+    if !keeps || !active.goes_with(account) {
+        return None;
+    }
+    // Before anything is asked, so that no older one stays whatever happens from here on.
+    if let Err(error) = save_accounts::put_answer(active, None) {
+        log::warn!("The last answer about the account's progress is still in the save: {}", error.kind());
+    }
+    let stream = save_accounts::stream_of(&active.folder);
+    let said = ask(progress::state_route(stream.as_deref())).await?;
+    Some(save_accounts::Answer { account, stream, said })
 }
 
 /// The `client` string the game sends to Alboria (`alboria_client`), from this launcher's own
@@ -422,10 +460,15 @@ fn launch_args(join_code: Option<&str>, offline: bool) -> Result<Vec<String>, La
     Ok(args)
 }
 
-/// Starts the game with `extra` arguments, then minimizes the launcher when the player asked for
-/// that: minimized, its window is not drawn while the game runs, and it comes back when the game
-/// ends (GameEvents::exit in runtime.rs).
-fn play(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -> Result<(), LaunchError> {
+/// Starts the game with `extra` arguments and the service's `answer` in its save, then minimizes the
+/// launcher when the player asked for that: minimized, its window is not drawn while the game runs, and it
+/// comes back when the game ends (GameEvents::exit in runtime.rs).
+fn play(
+    app: tauri::AppHandle,
+    process: &GameProcess,
+    extra: &[&str],
+    answer: Option<&save_accounts::Answer>,
+) -> Result<(), LaunchError> {
     // The development launcher sends the game to the Alboria it chose (dev_server); the published
     // one leaves the game on production, its default.
     let mut args: Vec<String> = extra.iter().map(|arg| arg.to_string()).collect();
@@ -433,7 +476,7 @@ fn play(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -> Result<
         args.extend(dev_launch_args(&app.state::<Alboria>().base(), DEV_GAME_SOUND.load(Ordering::Relaxed)));
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    start_runtime(app.clone(), process, &args)?;
+    start_runtime(app.clone(), process, &args, answer)?;
     let minimize = settings_paths(&app).and_then(|paths| paths.load()).is_ok_and(|settings| settings.minimize_while_playing);
     if minimize {
         if let Some(window) = app.get_webview_window("main") {
@@ -879,8 +922,14 @@ fn cancel_level_images(step: tauri::State<'_, LevelImageStep>) {
     step.cancel.store(true, Ordering::SeqCst);
 }
 
-/// Starts the runtime as the game, with `extra` arguments.
-fn start_runtime(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -> Result<(), LaunchError> {
+/// Starts the runtime as the game, with `extra` arguments, on the save of who plays, which holds `answer`
+/// (`save_accounts::put_answer`) and none of an earlier start.
+fn start_runtime(
+    app: tauri::AppHandle,
+    process: &GameProcess,
+    extra: &[&str],
+    answer: Option<&save_accounts::Answer>,
+) -> Result<(), LaunchError> {
     // The level images' upscale is an installation step: the game waits for it.
     if app.state::<LevelImageStep>().running.load(Ordering::SeqCst) {
         return Err(LaunchError::StartFailed("the level images are still being upscaled".into()));
@@ -918,12 +967,18 @@ fn start_runtime(app: tauri::AppHandle, process: &GameProcess, extra: &[&str]) -
     // Whose save the game opens. A runtime that does not know the option has only the first one.
     let argument = if save_accounts::supported(&runtime) {
         settle_without_progress(&app, &runtime, &saves).map_err(LaunchError::SavesUnavailable)?;
-        Some(active_save(&app, &saves).map_err(LaunchError::SavesUnavailable)?.argument())
+        // Looked at again: the player may have changed accounts while the service answered.
+        let active = active_save(&app, &saves).map_err(LaunchError::SavesUnavailable)?;
+        if let Err(error) = save_accounts::put_answer(&active, answer) {
+            log::warn!("The answer about the account's progress is not in the save: {}", error.kind());
+        }
+        Some(active.argument())
     } else {
         None
     };
     let release = save_accounts::release_argument(&runtime, &progress_build(&runtime));
-    let extra: Vec<&str> = extra.iter().copied().chain(argument.as_deref()).chain(release.as_deref()).collect();
+    let progress = save_accounts::progress_argument(&runtime);
+    let extra: Vec<&str> = extra.iter().copied().chain(argument.as_deref()).chain(progress).chain(release.as_deref()).collect();
     process.launch_with(app, &folders, &gpu, &extra)
 }
 
@@ -2082,6 +2137,66 @@ pub fn run() {
         })
         .run(context)
         .expect("error while running the Azura launcher");
+}
+
+#[cfg(test)]
+mod play_answer_tests {
+    use std::cell::RefCell;
+    use std::fs;
+
+    use serde_json::json;
+    use tauri::async_runtime::block_on;
+
+    use super::ask_for_play;
+    use crate::save_accounts::{self, ANSWER_FILE, Active, Answer, Moment, Owner, Said, Standing};
+    use crate::save_files;
+    use crate::test_support::TempFolder;
+
+    const ANYA: u64 = 42;
+
+    fn saves(name: &str, confirmed: bool) -> (TempFolder, Active) {
+        let root = TempFolder::new(name);
+        save_accounts::mark(&root, ANYA, confirmed).unwrap();
+        if confirmed {
+            save_accounts::confirm(&root, ANYA, Moment { started_at: 2000, revision: 1, generation: 2 }).unwrap();
+        }
+        save_files::write_kept(&root.join("azura-save/sends/2000/state.json"), &json!({ "format": 1, "stream": "a b" }));
+        fs::write(root.join(ANSWER_FILE), "of an earlier start").unwrap();
+        let active = save_accounts::active(&root, Some(ANYA), Some(Standing::Started { empty_start: false })).unwrap();
+        (root, active)
+    }
+
+    #[test]
+    fn play_asks_with_the_saves_stream_once_the_old_answer_is_gone() {
+        for said in [Some(Said::Answer(json!({ "state": "started" }))), Some(Said::NotFound), None] {
+            let (root, active) = saves("play-asks", true);
+            let asked = RefCell::new(Vec::new());
+            let answer = block_on(ask_for_play(true, ANYA, &active, |route: String| {
+                asked.borrow_mut().push((route, root.join(ANSWER_FILE).exists()));
+                std::future::ready(said.clone())
+            }));
+            assert_eq!(asked.into_inner(), [("/v1/azura/progress?stream=a%20b".to_owned(), false)]);
+            assert_eq!(answer, said.map(|said| Answer { account: ANYA, stream: Some("a b".into()), said }));
+            assert!(!root.join(ANSWER_FILE).exists());
+        }
+    }
+
+    #[test]
+    fn play_asks_nothing_without_a_progress_to_go_on_from() {
+        let nobodys = |active: Active| Active { player: None, owner: Owner::Nobody, ..active };
+        let (_first, confirmed) = saves("play-gates", true);
+        let (_second, provisional) = saves("play-gates-provisional", false);
+        for (what, keeps, account, active) in [
+            ("a runtime without the setting", false, ANYA, confirmed.clone()),
+            ("another account", true, ANYA + 1, confirmed.clone()),
+            ("nobody's save", true, ANYA, nobodys(confirmed)),
+            ("a save not in the account yet", true, ANYA, provisional),
+        ] {
+            let ask = |_: String| -> std::future::Ready<Option<Said>> { panic!("{what}: it was asked") };
+            let answer = block_on(ask_for_play(keeps, account, &active, ask));
+            assert_eq!(answer, None, "{what}");
+        }
+    }
 }
 
 #[cfg(test)]

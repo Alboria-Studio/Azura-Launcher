@@ -14,6 +14,7 @@
 //! seen_started_at = 1700000000000
 //! seen_revision = 57
 //! undone_told = ["a1…/3"]      # sends the team took off that the player was told of
+//! given_up = ["b2…"]          # streams of the starts with no answer, or given up
 //! ```
 //!
 //! A generation is known by its `started_at`: once the service was put back from a copy of its own, two
@@ -26,7 +27,9 @@
 //!
 //! Two more files go with an account's save while its progress starts from it: `start.json`, what is
 //! sent and has no answer yet (`Start`), and `started.json`, the values it sent, which the runtime
-//! takes for those that the save and the account share.
+//! takes for those that the save and the account share. And `answered.json` is what the service said of
+//! that progress right before the game started (`put_answer`), so that the game goes on from what other
+//! computers sent, and a new one does not start from nothing.
 //!
 //! The runtime opens the save (`--save_account=<id>` or `none`): the one of that account, or a new
 //! one when it has none. It cannot know whether an account has progress on the server, so it never
@@ -52,6 +55,12 @@ const START_FILE: &str = "azura-save/start.json";
 /// place remove it (`save_files.rs`).
 pub const BASE_FILE: &str = "azura-save/started.json";
 const START_FORMAT: u32 = 1;
+/// What the service answered about the account's progress as the game was started. The runtime only reads
+/// it, and takes it when it is later than what it knows.
+pub const ANSWER_FILE: &str = "azura-save/answered.json";
+const ANSWER_FORMAT: u32 = 1;
+/// The format of the runtime's files of what is sent.
+const SENDS_FORMAT: u32 = 1;
 /// The number of the first folder in PLAYERS: the save in the saves folder itself is the first.
 const FIRST_NUMBER: u32 = 2;
 
@@ -183,6 +192,11 @@ pub struct Active {
 }
 
 impl Active {
+    /// Whether it is `account`'s save and goes with that account's progress.
+    pub fn goes_with(&self, account: u64) -> bool {
+        self.player == Some(account) && self.owner == Owner::Account { id: account, confirmed: true }
+    }
+
     /// The runtime's option that opens this save.
     pub fn argument(&self) -> String {
         match self.player {
@@ -322,10 +336,16 @@ fn check_owner(folder: &Path, account: u64) -> io::Result<()> {
 pub fn write_start(folder: &Path, start: &Start) -> io::Result<()> {
     check_owner(folder, start.account)?;
     if let Some(body) = &start.body {
+        // Known before any file has it: cut after the next one, the runtime may mark the records with it.
+        let mut given_up = unanswered_streams(folder, start.account)?;
+        given_up.extend(body["stream"].as_str().filter(|stream| !given_up.iter().any(|known| known == stream)).map(str::to_owned));
+        write_record(folder, start.account, &Record { given_up, ..record_of(folder) })?;
         let part = |key: &str| body.get(key).cloned().unwrap_or(json!({}));
         let base = json!({
             "format": START_FORMAT, "account": start.account, "stream": body["stream"], "table": body["table"],
             "values": part("values"), "achievements": part("achievements"),
+            // Said also when the start has none.
+            "records": body.get("records").cloned().unwrap_or(json!([])),
         });
         save_files::write_whole(&save_files::within(folder, BASE_FILE), base.to_string().as_bytes())?;
     }
@@ -345,10 +365,85 @@ pub fn end_start(folder: &Path) -> io::Result<()> {
     remove(folder, START_FILE)
 }
 
-/// Forgets a start that the service does not have, with its values.
-pub fn drop_start(folder: &Path) -> io::Result<()> {
+/// The streams of the starts from the save `folder` of `account` that have no answer, the one that is still
+/// kept included.
+pub fn unanswered_streams(folder: &Path, account: u64) -> io::Result<Vec<String>> {
+    let mut streams = record_of(folder).given_up;
+    let kept = start_of(folder, account)?.and_then(|start| Some(start.body?["stream"].as_str()?.to_owned()));
+    if let Some(stream) = kept.filter(|stream| !streams.contains(stream)) {
+        streams.push(stream);
+    }
+    Ok(streams)
+}
+
+/// Gives up the start of the save `folder` of `account`, which the service does not have, with its values.
+pub fn drop_start(folder: &Path, account: u64) -> io::Result<()> {
+    let given_up = unanswered_streams(folder, account)?;
+    write_record(folder, account, &Record { given_up, ..record_of(folder) })?;
+    remove_start(folder)
+}
+
+fn remove_start(folder: &Path) -> io::Result<()> {
     remove(folder, START_FILE)?;
     remove(folder, BASE_FILE)
+}
+
+/// What the service said when it was asked how an account's progress is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Said {
+    /// Its whole answer.
+    Answer(Value),
+    /// It has no such thing (404).
+    NotFound,
+}
+
+/// What the service said of the progress of `account`, asked with the name of the `stream` that the save's
+/// sends go in, when the save has one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    pub account: u64,
+    pub stream: Option<String>,
+    pub said: Said,
+}
+
+/// The name of the stream that the sends of the save `folder` go in, for the progress that it goes with. The
+/// runtime keeps it in `azura-save/sends/<started_at>/state.json`, which is only read. `None` when there is
+/// none, or the file is not whole.
+pub fn stream_of(folder: &Path) -> Option<String> {
+    let started_at = record_of(folder).started_at?;
+    let bytes = fs::read(save_files::within(folder, &format!("azura-save/sends/{started_at}/state.json"))).ok()?;
+    let state = save_files::kept_json(&bytes).filter(|state| state["format"] == SENDS_FORMAT)?;
+    state["stream"].as_str().filter(|stream| !stream.is_empty()).map(str::to_owned)
+}
+
+/// Removes the service's answer from the save `folder`, and what a write of it that was cut left.
+fn remove_answer(folder: &Path) -> io::Result<()> {
+    remove(folder, ANSWER_FILE)?;
+    remove(folder, &format!("{ANSWER_FILE}.tmp"))
+}
+
+/// Leaves in the save `active`, which the game is about to open, `answer` for the runtime, or no answer at
+/// all: with none, or with one of an account whose progress this save does not go with, the file of an
+/// earlier start goes. Returns whether the answer is there. Nothing changes when a game runs on the save.
+pub fn put_answer(active: &Active, answer: Option<&Answer>) -> io::Result<bool> {
+    let _lock = save_files::lock(&active.folder)?;
+    // First of all, so that no older one stays when the new one cannot be written.
+    remove_answer(&active.folder)?;
+    let Some(Answer { account, stream, said }) = answer.filter(|answer| active.goes_with(answer.account)) else {
+        return Ok(false);
+    };
+    let mut file = json!({ "format": ANSWER_FORMAT, "account": account });
+    match said {
+        Said::Answer(answer) => {
+            file["answer"] = answer.clone();
+            if let Some(stream) = stream {
+                file["stream"] = json!(stream);
+            }
+        }
+        Said::NotFound => file["status"] = json!(404),
+    }
+    save_files::write_whole(&save_files::within(&active.folder, ANSWER_FILE), file.to_string().as_bytes())?;
+    Ok(true)
 }
 
 /// Whether the save still holds the files that its start was read from, played on or not: a restore or
@@ -378,6 +473,10 @@ pub struct Record {
     pub seen: Option<Moment>,
     /// The sends taken off that the player was told of, as `<stream>/<sequence>`.
     pub undone_told: Vec<String>,
+    /// The streams of the starts made from this save, the one that waits for its answer and those given up,
+    /// until the save goes with a progress: the runtime may have marked the records of Horde and Beast with
+    /// one of them, and they are this save's.
+    pub given_up: Vec<String>,
 }
 
 /// The record of the save `folder`, empty when there is none.
@@ -390,12 +489,16 @@ pub fn record_of(folder: &Path) -> Record {
     let seen = || {
         Some(Moment { started_at: number("seen_started_at")?, revision: number("seen_revision")?, generation: number("seen_generation")? })
     };
-    let told = document.get("undone_told").and_then(|told| told.as_array());
+    let texts = |key: &str| -> Vec<String> {
+        let list = document.get(key).and_then(|list| list.as_array());
+        list.into_iter().flatten().filter_map(|text| Some(text.as_str()?.to_owned())).collect()
+    };
     Record {
         generation: number("generation"),
         started_at: number("started_at"),
         seen: seen(),
-        undone_told: told.into_iter().flatten().filter_map(|send| Some(send.as_str()?.to_owned())).collect(),
+        undone_told: texts("undone_told"),
+        given_up: texts("given_up"),
     }
 }
 
@@ -411,10 +514,12 @@ fn put_record(document: &mut DocumentMut, record: &Record) {
     put("seen_generation", record.seen.map(|seen| seen.generation));
     put("seen_started_at", record.seen.map(|seen| seen.started_at));
     put("seen_revision", record.seen.map(|seen| seen.revision));
-    if record.undone_told.is_empty() {
-        document.remove("undone_told");
-    } else {
-        document["undone_told"] = value(record.undone_told.iter().collect::<Array>());
+    for (key, list) in [("undone_told", &record.undone_told), ("given_up", &record.given_up)] {
+        if list.is_empty() {
+            document.remove(key);
+        } else {
+            document[key] = value(list.iter().collect::<Array>());
+        }
     }
 }
 
@@ -430,7 +535,8 @@ pub fn write_record(folder: &Path, account: u64, record: &Record) -> io::Result<
 /// Writes in one step that the save `folder` goes with the account's progress as it is at `now`.
 pub fn confirm(folder: &Path, account: u64, now: Moment) -> io::Result<()> {
     check_owner(folder, account)?;
-    let record = Record { generation: Some(now.generation), started_at: Some(now.started_at), seen: Some(now), ..record_of(folder) };
+    let (generation, started_at) = (Some(now.generation), Some(now.started_at));
+    let record = Record { generation, started_at, seen: Some(now), given_up: Vec::new(), ..record_of(folder) };
     edit(folder, |document| {
         document["ownership"] = value("confirmed");
         put_record(document, &record);
@@ -470,10 +576,13 @@ pub fn hand_over(root: &Path, account: u64) -> io::Result<()> {
         None => new_folder(root)?,
     };
     mark(&next, account, false)?;
+    // The records of Horde and Beast go with the save, as all it holds does, and so do the marks that say
+    // which are its own.
+    let record = Record { given_up: record_of(&own.folder).given_up, ..Record::default() };
     edit(&own.folder, |document| {
         document.remove("account");
         document.remove("ownership");
-        put_record(document, &Record::default());
+        put_record(document, &record);
     })
 }
 
@@ -484,13 +593,15 @@ fn set_left(document: &mut DocumentMut) {
     put_record(document, &Record::default());
 }
 
-/// Keeps the saves of `account`, which was deleted, apart: nobody's, and played by nobody. Its id does
-/// not stay in them.
+/// Keeps the saves of `account`, which was deleted, apart: nobody's, and played by nobody. Its id goes from
+/// the launcher's files in them. The runtime's own of what was sent (`azura-save/sends`) stay as they are,
+/// with the id, on this computer: they may be all there is of what was not sent.
 pub fn leave(root: &Path, account: u64) -> io::Result<()> {
     for save in saves_in(root)? {
         if matches!(save.owner, Owner::Account { id, .. } if id == account) {
             edit(&save.folder, set_left)?;
-            drop_start(&save.folder)?;
+            remove_start(&save.folder)?;
+            remove_answer(&save.folder)?;
         }
     }
     Ok(())
@@ -558,6 +669,12 @@ pub fn supported(runtime: &Path) -> bool {
 /// names it is not enough.
 pub fn keeps_progress(runtime: &Path) -> bool {
     supported(runtime) && has_setting(runtime, "account_progress")
+}
+
+/// The argument that has the game keep the account's progress. `None` for a runtime that does not know the
+/// setting.
+pub fn progress_argument(runtime: &Path) -> Option<&'static str> {
+    keeps_progress(runtime).then_some("--account_progress=true")
 }
 
 /// Whether the runtime's list of settings has a line for `name`, commented out or not.
@@ -826,6 +943,7 @@ mod tests {
         confirm(&root, ANYA, NOW).unwrap();
         let record = Record {
             undone_told: (0..40).map(|sequence| format!("stream/{sequence}")).collect(),
+            given_up: vec!["a stream".into()],
             ..record_of(&root)
         };
         assert_eq!((record.generation, record.started_at, record.seen), (Some(2), Some(1_700_000_000_123), Some(NOW)));
@@ -839,6 +957,33 @@ mod tests {
         assert!(write_record(&root, BAIRD, &Record::default()).is_err());
         assert!(confirm(&root, BAIRD, NOW).is_err());
         assert_eq!(fs::read_to_string(root.join(OWNER_FILE)).unwrap(), text);
+    }
+
+    #[test]
+    fn a_start_cut_at_any_step_leaves_its_stream_known_before_the_runtime_can_see_it() {
+        let start = |stream: &str| Start::new(ANYA, json!({ "request": "r", "stream": stream, "table": 2, "empty": false }), None, None);
+        for step in 0.. {
+            let root = TempFolder::new("start-cut");
+            mark(&root, ANYA, false).unwrap();
+            write_start(&root, &start("first")).unwrap();
+            let (result, reached) = faults::with(step, Fault::Cut, || write_start(&root, &start("second")));
+            let base: Value = serde_json::from_slice(&fs::read(root.join(BASE_FILE)).unwrap()).unwrap();
+            let known = unanswered_streams(&root, ANYA).unwrap();
+            assert!(known.iter().any(|stream| base["stream"] == stream.as_str()) && known.contains(&"first".to_owned()), "step {step}: {known:?}");
+            if !reached {
+                result.unwrap();
+                assert_eq!(known, ["first", "second"]);
+                assert!(step > 3, "{step}");
+                break;
+            }
+        }
+        // Once the save goes with a progress there is none.
+        let root = TempFolder::new("start-over");
+        mark(&root, ANYA, false).unwrap();
+        write_start(&root, &start("first")).unwrap();
+        confirm(&root, ANYA, NOW).unwrap();
+        end_start(&root).unwrap();
+        assert!(unanswered_streams(&root, ANYA).unwrap().is_empty());
     }
 
     #[test]
@@ -990,5 +1135,131 @@ mod tests {
                 assert_eq!(given(game), Some(format!("--azura_release={game}")));
             }
         }
+    }
+
+    #[test]
+    fn a_test_build_a_release_and_a_game_of_another_version_say_the_launchers_version() {
+        let runtime = TempFolder::new("runtime-versions");
+        let given = |settings: &str, launcher: &str, dev: bool| {
+            fs::write(runtime.join("azura.default.toml"), settings).unwrap();
+            release_argument(&runtime, &game_version(&runtime, launcher, dev))
+        };
+        // A kit names the release it was made for, a test build's too (0.8.2-test.1 is stamped as 0.8.2).
+        let kit = |version: &str| format!("alboria_client = \"azura/{version}\"\n# save_account = \"\"\n# account_progress = false\n# azura_release = \"\"\n");
+        let says = |version: &str| Some(format!("--azura_release={version}"));
+        assert_eq!(given(&kit("0.8.2"), "0.8.2-test.1", false), says("0.8.2-test.1"));
+        assert_eq!(given(&kit("0.8.2"), "0.8.2", false), says("0.8.2"));
+        // A game installed by another launcher: the one that starts it counts.
+        assert_eq!(given(&kit("0.8.2"), "0.8.3", false), says("0.8.3"));
+        assert_eq!(given(&kit("0.8.3"), "0.8.2", false), says("0.8.2"));
+        // One from before the setting is told nothing, whatever the launcher.
+        for launcher in ["0.8.2-test.1", "0.8.2"] {
+            assert_eq!(given("alboria_client = \"azura/0.8.1\"\n", launcher, false), None);
+        }
+        // Only a game built from a checkout, and the development launcher, say a build that is refused.
+        assert_eq!(given(&kit("0.0.0"), "0.8.2", false), says("0.8.2-dev"));
+        assert_eq!(given(&kit("0.8.2"), "0.8.2", true), says("0.8.2-dev"));
+    }
+
+    #[test]
+    fn only_a_runtime_that_knows_the_setting_is_told_to_keep_the_progress() {
+        let runtime = TempFolder::new("runtime-progress");
+        assert_eq!(progress_argument(&runtime), None);
+        for text in ["# save_account = \"\"\n", "account_progress = false\n", "# save_account = \"\"\n# account_progress is new\n"] {
+            fs::write(runtime.join("azura.default.toml"), text).unwrap();
+            assert_eq!(progress_argument(&runtime), None, "{text}");
+        }
+        fs::write(runtime.join("azura.default.toml"), "# save_account = \"\"\n# account_progress = false\n").unwrap();
+        assert_eq!(progress_argument(&runtime), Some("--account_progress=true"));
+    }
+
+    /// The save of `account` in `root`, and an answer about its progress.
+    fn answered(root: &Path, account: u64, revision: u64) -> (Active, Answer) {
+        let active = active(root, Some(account), Some(Standing::Started { empty_start: false })).unwrap();
+        let said = json!({ "state": "started", "revision": revision, "of a later service": [1.5, null] });
+        (active, Answer { account, stream: Some("a-stream".into()), said: Said::Answer(said) })
+    }
+
+    #[test]
+    fn the_whole_answer_is_in_the_save_as_the_game_starts_and_no_older_one() {
+        let root = TempFolder::new("answer");
+        old_save(&root);
+        mark(&root, ANYA, true).unwrap();
+        let path = root.join(ANSWER_FILE);
+        let there = || -> Value { serde_json::from_slice(&fs::read(&path).unwrap()).unwrap() };
+        for revision in [1, 2] {
+            let (active, answer) = answered(&root, ANYA, revision);
+            assert!(put_answer(&active, Some(&answer)).unwrap());
+            let expected = json!({ "state": "started", "revision": revision, "of a later service": [1.5, null] });
+            assert_eq!(there(), json!({ "format": 1, "account": ANYA, "stream": "a-stream", "answer": expected }));
+            // Without a stream none is named.
+            put_answer(&active, Some(&Answer { stream: None, ..answer })).unwrap();
+            assert_eq!(there(), json!({ "format": 1, "account": ANYA, "answer": expected }));
+        }
+        let (active, answer) = answered(&root, ANYA, 2);
+        assert!(put_answer(&active, Some(&Answer { said: Said::NotFound, ..answer })).unwrap());
+        assert_eq!(there(), json!({ "format": 1, "account": ANYA, "status": 404 }));
+        assert!(!root.join("azura-save/answered.json.tmp").exists());
+        let (active, answer) = answered(&root, ANYA, 3);
+        assert!(!put_answer(&active, None).unwrap() && !path.exists());
+        assert!(!put_answer(&active, None).unwrap(), "with none there it is the same");
+        // Nor when the new one cannot be written.
+        for step in 0..2 {
+            put_answer(&active, Some(&answer)).unwrap();
+            let (put, reached) = faults::with(step, Fault::Once, || put_answer(&active, Some(&answer)));
+            assert!(put.is_err() && reached && !path.exists(), "step {step}");
+        }
+    }
+
+    #[test]
+    fn the_stream_is_the_one_of_the_progress_that_the_save_goes_with() {
+        let root = TempFolder::new("stream");
+        old_save(&root);
+        assert_eq!(stream_of(&root), None);
+        mark(&root, ANYA, false).unwrap();
+        confirm(&root, ANYA, Moment { started_at: 2000, revision: 1, generation: 2 }).unwrap();
+        assert_eq!(stream_of(&root), None);
+        let file = |started_at: u64| root.join(format!("azura-save/sends/{started_at}/state.json"));
+        let state = |stream: Value| json!({ "format": 1, "stream": stream, "streams": {} });
+        save_files::write_kept(&file(1000), &state(json!("of an earlier one")));
+        assert_eq!(stream_of(&root), None);
+        save_files::write_kept(&file(2000), &state(json!("this one")));
+        let bytes = fs::read(file(2000)).unwrap();
+        assert_eq!(stream_of(&root).as_deref(), Some("this one"));
+        assert_eq!(fs::read(file(2000)).unwrap(), bytes, "it is only read");
+        // Nothing of a file that is not whole is trusted.
+        fs::write(file(2000), String::from_utf8(bytes.clone()).unwrap().replace("this one", "that one")).unwrap();
+        assert_eq!(stream_of(&root), None);
+        fs::write(file(2000), &bytes[65..]).unwrap();
+        assert_eq!(stream_of(&root), None, "without its first line");
+        for other in [state(json!("")), state(json!(5)), json!({ "format": 1 }), json!({ "format": 2, "stream": "newer" }), json!([])] {
+            save_files::write_kept(&file(2000), &other);
+            assert_eq!(stream_of(&root), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn an_answer_is_only_put_in_the_save_that_goes_with_its_progress() {
+        let root = TempFolder::new("answer-whose");
+        old_save(&root);
+        mark(&root, ANYA, false).unwrap();
+        let path = root.join(ANSWER_FILE);
+        let (provisional, answer) = answered(&root, ANYA, 1);
+        assert!(!provisional.goes_with(ANYA) && !put_answer(&provisional, Some(&answer)).unwrap());
+        mark(&root, ANYA, true).unwrap();
+        let (active, answer) = answered(&root, ANYA, 1);
+        // The player changed accounts while the service answered.
+        assert!(!put_answer(&active, Some(&Answer { account: BAIRD, ..answer.clone() })).unwrap() && !path.exists());
+        // While a game runs on the save nothing changes.
+        assert!(put_answer(&active, Some(&answer)).unwrap());
+        fs::write(root.join("azura-save/in-use.lock"), "").unwrap();
+        let game = fs::File::open(root.join("azura-save/in-use.lock")).unwrap();
+        game.lock().unwrap();
+        assert!(save_files::is_in_use(&put_answer(&active, None).unwrap_err()) && path.exists());
+        drop(game);
+        // An account that was deleted leaves none in its save, nor part of one, since it names it.
+        fs::write(root.join("azura-save/answered.json.tmp"), "{\"account\":42").unwrap();
+        leave(&root, ANYA).unwrap();
+        assert!(!path.exists() && !root.join("azura-save/answered.json.tmp").exists());
     }
 }

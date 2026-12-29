@@ -11,6 +11,11 @@
 //!
 //! Nothing is replaced before a copy of it is complete: a restore, a reset or a repair that cannot
 //! make it does not go on. Those copies are not among the 10 kept of the player's own.
+//!
+//! What was played in the save and may be nowhere else (`save_files::list_played`) is in `played/` of the
+//! backups made before it goes too: all of it before a reset and before a move puts another save there, and
+//! the records of Horde and Beast before a restore that replaces them. Restoring one puts back what does not
+//! take the place of anything still to be sent (`save_files::played_to_put_back`).
 
 use std::collections::HashSet;
 use std::fs;
@@ -36,6 +41,8 @@ const FOLDER: &str = "save-backups";
 const OLD_FOLDER: &str = "backups";
 const DESCRIPTION: &str = "backup.json";
 const FILES: &str = "files";
+/// What was played in the save, beside its files.
+const PLAYED: &str = "played";
 const FORMAT: u32 = 1;
 /// How the name of a backup being made starts.
 const UNFINISHED: &str = ".unfinished-";
@@ -117,6 +124,9 @@ struct Description {
     #[serde(default)]
     save: String,
     files: Vec<StoredFile>,
+    /// What was played in the save, in `played/`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    played: Vec<StoredFile>,
 }
 
 fn known_kind<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<BackupKind>, D::Error> {
@@ -241,13 +251,15 @@ impl Store {
 
     /// The backups of the save `place`, newest first; those of other accounts are left out. The first
     /// save's include those whose description cannot be read, without a kind, and those of launchers
-    /// up to 0.8.1, which had no other save.
+    /// up to 0.8.1, which had no other save. One of a save with no files, only with what was played in
+    /// it, is left out: there is nothing in it to put back.
     pub fn list(&self, place: &Place) -> Vec<BackupInfo> {
         let first = place.name().is_empty();
         let mut all: Vec<BackupInfo> = folders_in(&self.folder)
             .into_iter()
             .map(|(id, path)| (read_description(&path).ok(), id, path))
             .filter(|(described, ..)| described.as_ref().map_or(first, |d| place.has(d.owner, &d.save)))
+            .filter(|(described, ..)| described.as_ref().is_none_or(|d| !d.files.is_empty() || d.played.is_empty()))
             .map(|(described, id, path)| BackupInfo {
                 created_ms: described.as_ref().map(|d| d.created_ms),
                 kind: described.as_ref().and_then(|d| d.kind),
@@ -263,19 +275,29 @@ impl Store {
         all
     }
 
-    /// Copies every file of the save `place` into a new backup; `None` when the save has none. An
-    /// error leaves no backup, and whatever it was made for must not go on.
+    /// Copies every file of the save `place` into a new backup; `None` when the save has none to put
+    /// back. An error leaves no backup, and whatever it was made for must not go on. Before a reset, and before
+    /// a move puts another save there, what was played in it is copied too.
     pub fn create(&self, place: &Place, kind: BackupKind) -> Result<Option<BackupInfo>, SavesError> {
         save_files::recover(&place.folder).map_err(|error| SavesError::BackupFailed(error.to_string()))?;
-        self.copy(place, kind)
+        self.copy(place, kind, self.all_played(place, kind)?)
     }
 
-    /// `create` for a save known to be whole, with a replacement staged in it or not.
-    fn copy(&self, place: &Place, kind: BackupKind) -> Result<Option<BackupInfo>, SavesError> {
+    /// What was played in the save `place`, for a backup of the kind `kind`: nothing when it stays there.
+    fn all_played(&self, place: &Place, kind: BackupKind) -> Result<Vec<String>, SavesError> {
+        if !matches!(kind, BackupKind::BeforeReset | BackupKind::BeforeReplace) {
+            return Ok(Vec::new());
+        }
+        save_files::list_played(&place.folder).map_err(|error| SavesError::BackupFailed(error.to_string()))
+    }
+
+    /// `create` for a save known to be whole, with a replacement staged in it or not, with these files of what
+    /// was `played` in it.
+    fn copy(&self, place: &Place, kind: BackupKind, played: Vec<String>) -> Result<Option<BackupInfo>, SavesError> {
         let save = place.folder.as_path();
         let failed = |error: io::Error| SavesError::BackupFailed(error.to_string());
         let paths = save_files::list(save).map_err(failed)?;
-        if paths.is_empty() {
+        if paths.is_empty() && played.is_empty() {
             return Ok(None);
         }
         let mut random = [0u8; 4];
@@ -285,10 +307,11 @@ impl Store {
         self.remove_unfinished();
         let unfinished = self.folder.join(format!("{UNFINISHED}{id}"));
         let made = save_files::copy_out(save, &paths, &unfinished.join(FILES)).and_then(|files| {
+            let played = save_files::copy_out(save, &played, &unfinished.join(PLAYED))?;
             let size_bytes = files.iter().map(|file| file.size).sum();
             let version = env!("CARGO_PKG_VERSION").to_owned();
             let (owner, save) = (place.owner, place.name());
-            let description = Description { format: FORMAT, created_ms, kind: Some(kind), version, owner, save, files };
+            let description = Description { format: FORMAT, created_ms, kind: Some(kind), version, owner, save, files, played };
             let text = serde_json::to_vec_pretty(&description).map_err(io::Error::other)?;
             save_files::write_whole(&unfinished.join(DESCRIPTION), &text)?;
             save_files::rename(&unfinished, &self.folder.join(&id))?;
@@ -300,6 +323,9 @@ impl Store {
             failed(error)
         })?;
         self.prune(place, created_ms);
+        if paths.is_empty() {
+            return Ok(None);
+        }
         Ok(Some(BackupInfo { id, created_ms: Some(created_ms), kind: Some(kind), size_bytes, complete: true }))
     }
 
@@ -330,8 +356,8 @@ impl Store {
         }
     }
 
-    /// The files of the backup `id` and what they replace in a save.
-    fn contents(&self, id: &str) -> Result<(Vec<Source>, Scope), SavesError> {
+    /// The files of the backup `id` to put in `save`, and what they replace in it.
+    fn contents(&self, id: &str, save: &Path) -> Result<(Vec<Source>, Scope), SavesError> {
         // Only a backup of the two folders: an id with a path in it names none.
         let named = !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\', ':']);
         let (new, old) = (self.folder.join(id), self.old.join(id));
@@ -345,12 +371,14 @@ impl Store {
                 return Err(damaged(format!("{DESCRIPTION}: no files")));
             }
             let files = new.join(FILES);
-            let source = |file: StoredFile| Source {
-                file: save_files::within(&files, &file.path),
+            let source = |folder: &Path, file: StoredFile| Source {
+                file: save_files::within(folder, &file.path),
                 path: file.path.clone(),
                 expected: Some(file),
             };
-            return Ok((description.files.into_iter().map(source).collect(), Scope::Whole));
+            let played = save_files::played_to_put_back(save, description.played)?;
+            let sources = description.files.into_iter().map(|file| source(&files, file));
+            return Ok((sources.chain(played.into_iter().map(|file| source(&new.join(PLAYED), file))).collect(), Scope::Whole));
         }
         if named && old.is_dir() {
             // With no level or checkpoints in the save, those launchers copied its profiles instead.
@@ -372,32 +400,33 @@ impl Store {
         if !self.list(place).iter().any(|backup| backup.id == id) {
             return Err(SavesError::BackupMissing(id.to_owned()));
         }
-        let (sources, scope) = self.contents(id)?;
+        let (sources, scope) = self.contents(id, &place.folder)?;
         let staged = save_files::stage(&place.folder, &sources, scope).map_err(|error| match error {
             StageError::Damaged(detail) => SavesError::BackupDamaged(detail),
             StageError::Io(error) => error.into(),
         })?;
-        self.replace(place, staged, BackupKind::BeforeReplace)
+        // Only the records are replaced: the rest of what was played stays where it is.
+        let replaces = staged.brings(save_files::RECORDS) && save_files::within(&place.folder, save_files::RECORDS).exists();
+        let played = replaces.then(|| save_files::RECORDS.to_owned()).into_iter().collect();
+        self.copy(place, BackupKind::BeforeReplace, played)?;
+        Ok(staged.commit()?)
     }
 
-    /// Erases every file of the save `place`, after backing it up.
+    /// Erases every file of the save `place` and what was played in it, after backing it all up.
     pub fn reset(&self, place: &Place) -> Result<(), SavesError> {
-        self.empty_after(place, BackupKind::BeforeReset, Scope::Whole)
+        self.empty_after(place, BackupKind::BeforeReset, Scope::Reset)
     }
 
     /// Empties the `scope` of the save `place`, after a whole backup of the kind `kind`.
     pub fn empty_after(&self, place: &Place, kind: BackupKind, scope: Scope) -> Result<(), SavesError> {
-        self.replace(place, nothing_for(place, scope)?, kind)
+        let staged = nothing_for(place, scope)?;
+        self.copy(place, kind, self.all_played(place, kind)?)?;
+        Ok(staged.commit()?)
     }
 
     /// Empties the `scope` of the save `place`, whose backup was made already.
     pub fn empty(&self, place: &Place, scope: Scope) -> Result<(), SavesError> {
         Ok(nothing_for(place, scope)?.commit()?)
-    }
-
-    fn replace(&self, place: &Place, staged: save_files::Staged, kind: BackupKind) -> Result<(), SavesError> {
-        self.copy(place, kind)?;
-        Ok(staged.commit()?)
     }
 }
 
@@ -414,6 +443,21 @@ mod tests {
     use super::*;
     use crate::save_files::disk::faults::{self, Fault};
     use crate::test_support::{EXAMPLE_KEY, TempFolder, example_files, example_save, files_in};
+
+    /// What goes whenever the files are replaced.
+    const ABOUT_THE_FILES: [&str; 3] = ["azura-save/started.json", "azura-save/agreed.json", "azura-save/answered.json"];
+    /// What only a reset removes.
+    const PLAYED_FILES: [&str; 5] = [
+        "azura-save/kept-progress/1700000000000-1/store",
+        "azura-save/kept-progress/whole/1700000000000/azura-save/records.json",
+        "azura-save/records.json",
+        "azura-save/sends/1000/1.json",
+        "azura-save/sends/payments.json",
+    ];
+
+    fn played_files(mark: &str) -> Vec<(String, String)> {
+        PLAYED_FILES.iter().map(|path| ((*path).to_owned(), format!("{mark} {path}"))).collect()
+    }
 
     struct Case {
         root: TempFolder,
@@ -450,6 +494,33 @@ mod tests {
 
         fn files_of(&self, backup: &BackupInfo) -> Vec<(String, String)> {
             files_in(&self.store.folder.join(&backup.id).join(FILES))
+        }
+
+        /// Puts beside the save what the runtime keeps of the account's progress, marked `mark`.
+        fn add_played(&self, mark: &str) {
+            for path in ABOUT_THE_FILES.into_iter().chain(PLAYED_FILES) {
+                let file = self.save.join(path);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, format!("{mark} {path}")).unwrap();
+            }
+        }
+
+        /// Which of `paths` are in the save.
+        fn there<'a>(&self, paths: &[&'a str]) -> Vec<&'a str> {
+            paths.iter().copied().filter(|path| self.save.join(path).exists()).collect()
+        }
+
+        /// What was played in the save, as it is now.
+        fn played_files(&self) -> Vec<(String, String)> {
+            let mut files = files_in(&self.save);
+            files.retain(|(path, _)| ["sends/", "kept-progress/", "records.json"].iter().any(|unit| path.starts_with(&format!("azura-save/{unit}"))));
+            files
+        }
+
+        /// What the backups made hold of what was played, one after another, those out of the list too.
+        fn played_copies(&self) -> Vec<Vec<(String, String)>> {
+            let copies = folders_in(&self.store.folder).into_iter().map(|(_, path)| files_in(&path.join(PLAYED)));
+            copies.filter(|files| !files.is_empty()).collect()
         }
 
         fn kinds(&self) -> Vec<Option<BackupKind>> {
@@ -560,7 +631,7 @@ mod tests {
     /// Puts beside the save the lock file of the game and the values that its start sent.
     fn add_game_files(case: &Case) {
         fs::write(case.save.join("azura-save/in-use.lock"), "").unwrap();
-        fs::write(case.save.join("azura-save/started.json"), "{}").unwrap();
+        case.add_played("old");
     }
 
     /// After a fault: the save is wholly the one before or the one after, once what was cut is over;
@@ -577,7 +648,10 @@ mod tests {
         assert!(case.save.join("identity.toml").is_file() && case.save.join("azura-save/save.toml").is_file(), "{at}");
         // The lock file never leaves its place, and the values that were sent go with their files.
         assert!(case.save.join("azura-save/in-use.lock").is_file(), "{at}");
-        assert_eq!(case.save.join("azura-save/started.json").exists(), now == before, "{at}");
+        assert_eq!(case.there(&ABOUT_THE_FILES), if now == before { ABOUT_THE_FILES.to_vec() } else { Vec::new() }, "{at}");
+        // What was played is in the save, or in a whole copy.
+        let there = case.there(&PLAYED_FILES);
+        assert!(there == PLAYED_FILES || (there.is_empty() && case.played_copies().contains(&played_files("old"))), "{at}: {there:?}");
         // Whatever left its place has a whole copy.
         if now == after {
             let copies: Vec<_> = case.store.list(&case.place()).iter().map(|backup| case.files_of(backup)).collect();
@@ -866,5 +940,201 @@ mod tests {
         for (path, text) in files_in(&case.root.join("app")) {
             assert!(!text.contains("another"), "{path}");
         }
+    }
+
+    #[test]
+    fn a_restore_forgets_what_is_about_the_old_files_and_keeps_what_was_played() {
+        let case = Case::new("restore-played", true);
+        let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
+        assert!(case.played_copies().is_empty());
+        case.play(true);
+        case.add_played("old");
+        case.store.restore(&case.place(), &made.id).unwrap();
+        assert_eq!((case.there(&ABOUT_THE_FILES), case.there(&PLAYED_FILES)), (Vec::new(), PLAYED_FILES.to_vec()));
+        // As does the account's progress taking the save's place.
+        case.add_played("old");
+        case.store.empty_after(&case.place(), BackupKind::BeforeAccount, Scope::Progress).unwrap();
+        assert_eq!((case.there(&ABOUT_THE_FILES), case.there(&PLAYED_FILES)), (Vec::new(), PLAYED_FILES.to_vec()));
+    }
+
+    #[test]
+    fn a_reset_removes_what_was_played_once_it_has_a_copy() {
+        let case = Case::new("reset-played", true);
+        case.add_played("old");
+        case.store.reset(&case.place()).unwrap();
+        assert_eq!((case.there(&ABOUT_THE_FILES), case.there(&PLAYED_FILES)), (Vec::new(), Vec::new()));
+        assert_eq!(case.played_copies(), [played_files("old")]);
+        // Restoring that backup puts back the save and what was played in it.
+        let kept = case.store.list(&case.place());
+        assert_eq!((kept.len(), case.files_of(&kept[0])), (1, example_files("old", true)));
+        case.store.restore(&case.place(), &kept[0].id).unwrap();
+        assert_eq!((case.player_files(), case.played_files()), (example_files("old", true), played_files("old")));
+        assert!(case.there(&ABOUT_THE_FILES).is_empty());
+    }
+
+    #[test]
+    fn a_restore_brings_its_records_and_no_older_sends_over_those_there_are() {
+        let case = Case::new("restore-played-since", true);
+        case.add_played("old");
+        case.store.reset(&case.place()).unwrap();
+        let reset = case.store.list(&case.place()).remove(0);
+        // Played since: a send of another generation, other records and a kept copy of the same name.
+        let since = [PLAYED_FILES[0], "azura-save/records.json", "azura-save/sends/2000/1.json"];
+        for path in since {
+            fs::create_dir_all(case.save.join(path).parent().unwrap()).unwrap();
+            fs::write(case.save.join(path), "since").unwrap();
+        }
+        case.store.restore(&case.place(), &reset.id).unwrap();
+        let mut expected = played_files("old");
+        expected[0].1 = "since".into();
+        expected.insert(4, ("azura-save/sends/2000/1.json".into(), "since".into()));
+        assert_eq!((case.player_files(), case.played_files()), (example_files("old", true), expected));
+        // The records there were are in the copy made before, and nothing that stayed is.
+        assert!(case.played_copies().contains(&vec![("azura-save/records.json".to_owned(), "since".to_owned())]));
+
+        // Of a generation that the save has sends of, nothing goes back, nor payments that may be in them.
+        case.store.reset(&case.place()).unwrap();
+        let state = "azura-save/sends/1000/state.json";
+        fs::create_dir_all(case.save.join(state).parent().unwrap()).unwrap();
+        fs::write(case.save.join(state), "since").unwrap();
+        case.store.restore(&case.place(), &reset.id).unwrap();
+        let mut expected = played_files("old")[..3].to_vec();
+        expected.push((state.into(), "since".into()));
+        assert_eq!(case.played_files(), expected);
+    }
+
+    #[test]
+    fn a_restore_leaves_the_records_that_have_matches_to_send() {
+        let entry = serde_json::json!({ "id": "i", "mode": "horde", "map": "m", "difficulty": "d", "wave": 3, "score": 9 });
+        let none = serde_json::Value::Null;
+        let empty = serde_json::json!([]);
+        for (waiting, playing, stays) in [(serde_json::json!([entry]), &none, true), (empty.clone(), &entry, true), (empty, &none, false)] {
+            let case = Case::new("restore-records", true);
+            case.add_played("old");
+            case.store.reset(&case.place()).unwrap();
+            let reset = case.store.list(&case.place()).remove(0);
+            let records = case.save.join("azura-save/records.json");
+            let now = serde_json::json!({ "format": 1, "for": "2000", "best": { "horde": {}, "beast": {} }, "waiting": waiting, "match": playing });
+            save_files::write_kept(&records, &now);
+            let present = fs::read_to_string(&records).unwrap();
+            case.store.restore(&case.place(), &reset.id).unwrap();
+            let expected = if stays { present.clone() } else { "old azura-save/records.json".to_owned() };
+            assert_eq!((fs::read_to_string(&records).unwrap(), case.player_files()), (expected, example_files("old", true)));
+            // What was replaced has a copy.
+            let copied = case.played_copies().contains(&vec![("azura-save/records.json".to_owned(), present)]);
+            assert_eq!(copied, !stays);
+        }
+    }
+
+    #[test]
+    fn a_restore_does_not_need_to_read_what_it_leaves_there() {
+        let case = Case::new("restore-unread", true);
+        let made = case.store.create(&case.place(), BackupKind::Manual).unwrap().unwrap();
+        case.add_played("now");
+        // It cannot be read, so a reset, which would remove it, does not go on.
+        fs::write(case.save.join("azura-save/kept-progress/.store.icloud"), "").unwrap();
+        assert!(matches!(case.store.reset(&case.place()), Err(SavesError::BackupFailed(_))));
+        let before = case.played_files();
+        case.play(true);
+        case.store.restore(&case.place(), &made.id).unwrap();
+        assert_eq!((case.player_files(), case.played_files()), (example_files("old", true), before));
+        assert!(case.played_copies().is_empty());
+    }
+
+    #[test]
+    fn a_restore_of_what_was_played_that_fails_or_is_cut_leaves_all_or_none() {
+        at_every_step(
+            "restore-played-faults",
+            |case| {
+                fs::write(case.save.join("azura-save/in-use.lock"), "").unwrap();
+                case.add_played("old");
+                case.store.reset(&case.place()).unwrap();
+                case.store.list(&case.place()).remove(0).id
+            },
+            |case, id| case.store.restore(&case.place(), id),
+            |case, result, at| {
+                save_files::recover(&case.save).unwrap();
+                let now = (case.player_files(), case.played_files());
+                let whole = (example_files("old", true), played_files("old"));
+                assert!(now == whole || (now == (Vec::new(), Vec::new()) && result.is_err()), "{at}: {result:?} {now:?}");
+                assert!(case.played_copies().contains(&played_files("old")), "{at}");
+            },
+        );
+    }
+
+    #[test]
+    fn a_damaged_or_foreign_file_of_what_was_played_stops_the_restore() {
+        for (path, text) in [("azura-save/records.json", Some("other")), ("azura-save/records.json", None), ("", None)] {
+            let case = Case::new("restore-played-damaged", true);
+            case.add_played("old");
+            case.store.reset(&case.place()).unwrap();
+            let id = case.store.list(&case.place()).remove(0).id;
+            let folder = case.store.folder.join(&id);
+            match (path, text) {
+                ("", _) => {
+                    let description = fs::read_to_string(folder.join(DESCRIPTION)).unwrap();
+                    let (own, foreign) = ("\"azura-save/records.json\"", "\"azura-save/save.toml\"");
+                    assert_eq!(description.matches(own).count(), 1);
+                    // Whole, so that only its place is wrong.
+                    let foreign = description.replace(own, foreign);
+                    fs::write(folder.join(DESCRIPTION), foreign).unwrap();
+                    let played = folder.join(PLAYED).join("azura-save");
+                    fs::rename(played.join("records.json"), played.join("save.toml")).unwrap();
+                    fs::remove_file(case.save.join("azura-save/save.toml")).unwrap();
+                }
+                (path, Some(text)) => fs::write(folder.join(PLAYED).join(path), text).unwrap(),
+                (path, None) => fs::remove_file(folder.join(PLAYED).join(path)).unwrap(),
+            }
+            let Err(SavesError::BackupDamaged(why)) = case.store.restore(&case.place(), &id) else { panic!("{path} {text:?}") };
+            assert_eq!(why.contains("azura-save/save.toml is not a file of a save"), path.is_empty(), "{why}");
+            assert!(!case.save.join("azura-save/save.toml").exists() || !path.is_empty());
+            assert!(case.player_files().is_empty() && case.played_files().is_empty());
+        }
+    }
+
+    #[test]
+    fn no_backup_has_the_installations_private_key() {
+        let case = Case::new("played-key", true);
+        case.add_played("old");
+        // Even were a copy of the identity among what was played, at any depth.
+        let key = fs::read(case.save.join("identity.toml")).unwrap();
+        for path in ["sends/identity.toml", "sends/1000/identity.toml.tmp", "kept-progress/whole/1700000000000/Identity.TOML.bad"] {
+            fs::write(case.save.join("azura-save").join(path), &key).unwrap();
+        }
+        case.store.reset(&case.place()).unwrap();
+        example_save(&case.save, "new", true);
+        case.add_played("new");
+        case.store.create(&case.place(), BackupKind::BeforeReplace).unwrap().unwrap();
+        let copied = files_in(&case.store.folder);
+        assert_eq!(case.played_copies().len(), 2);
+        for (path, text) in &copied {
+            assert!(!path.to_lowercase().contains("identity") && !text.contains(EXAMPLE_KEY) && !text.contains("key_seed"), "{path}");
+        }
+        // The installation keeps its own.
+        assert_eq!(fs::read(case.save.join("identity.toml")).unwrap(), key);
+    }
+
+    #[test]
+    fn what_was_played_is_copied_also_when_the_save_has_no_files() {
+        let case = Case::new("reset-only-played", true);
+        case.store.reset(&case.place()).unwrap();
+        case.add_played("later");
+        case.store.reset(&case.place()).unwrap();
+        assert!(case.there(&PLAYED_FILES).is_empty());
+        assert_eq!(case.played_copies(), [played_files("later")]);
+        // There is nothing in it to put back, so it is not offered.
+        assert_eq!(case.kinds(), [Some(BackupKind::BeforeReset)]);
+        assert!(case.store.create(&case.place(), BackupKind::BeforeReset).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_reset_that_cannot_copy_what_was_played_removes_nothing() {
+        let case = Case::new("reset-played-blocked", true);
+        case.add_played("old");
+        // Something that cannot be read as the file it should be.
+        fs::write(case.save.join("azura-save/sends/.1.json.icloud"), "").unwrap();
+        let before = files_in(&case.save);
+        assert!(matches!(case.store.reset(&case.place()), Err(SavesError::BackupFailed(_))));
+        assert_eq!(files_in(&case.save), before);
     }
 }

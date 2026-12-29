@@ -12,6 +12,10 @@
 //!   the downloadable packs keep;
 //! - `finds/4D5308AB.toml`: what the player has found.
 //!
+//! Beside them, `azura-save` holds what the runtime and the launcher keep about the save: about its
+//! files as they are now (ABOUT_THE_OLD_FILES), which goes whenever they are replaced, and about what
+//! was played in it (OF_WHAT_WAS_PLAYED), which goes only with a reset.
+//!
 //! Replacing swaps those files for others (a backup's, or none for a reset). The new ones are first
 //! copied whole into `azura-save/swap/new` (`stage`); then `swap.json` is written, and only then does
 //! each folder or file change places, the old one going to `azura-save/swap/old` (`Staged::commit`).
@@ -21,6 +25,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -38,12 +43,34 @@ pub const OWN_FOLDER: &str = "azura-save";
 /// The runtime's record of the files as it last closed them, and its good copies of them. They are
 /// about the replaced files: with them, the runtime could take the new ones for damaged and put the
 /// old ones back, so they go too. The runtime makes them again. The values that the start of the
-/// account's progress sent (`save_accounts::BASE_FILE`) are about them as well: beside other files,
-/// what those hold would look like newly earned progress.
-const ABOUT_THE_OLD_FILES: [&str; 3] = ["azura-save/checks.toml", "azura-save/good", "azura-save/started.json"];
+/// account's progress sent (`save_accounts::BASE_FILE`) are about them as well, and so are the values
+/// up to which the runtime has counted what was earned (`agreed.json`): beside other files, what those
+/// hold would look like newly earned progress. The service's answer (`save_accounts::ANSWER_FILE`) is
+/// asked for again at each start.
+const ABOUT_THE_OLD_FILES: [&str; 5] = [
+    "azura-save/checks.toml",
+    "azura-save/good",
+    "azura-save/started.json",
+    "azura-save/agreed.json",
+    "azura-save/answered.json",
+];
+/// What was played in the save and may be nowhere else: what was earned and waits to be sent, the
+/// copies the runtime made of files that lost progress, and the records of Horde and Beast. They stay
+/// when the files are replaced; the runtime tells by itself those of another progress. Only a reset
+/// (`Scope::Reset`) removes them, and the backup made before it holds them.
+const OF_WHAT_WAS_PLAYED: [&str; 3] = [SENDS, "azura-save/kept-progress", RECORDS];
+/// The records of Horde and Beast.
+pub const RECORDS: &str = "azura-save/records.json";
+/// What was sent and what waits to be, in a folder for each generation of the account's progress. The files of
+/// one number each other, so they are only ever put back all together.
+const SENDS: &str = "azura-save/sends";
 /// The empty file a game holds a lock on while it runs on the save. It never leaves its place: a file
 /// put there instead would not have the lock.
 const LOCK_FILE: &str = "azura-save/in-use.lock";
+/// How long that lock has to stay taken to say that a game runs. On Linux a program that the launcher starts
+/// has, for an instant, a copy of every file open in it, and a lock lasts until its last copy is closed: one
+/// that the launcher let go in that instant still looks taken.
+const LOCK_WAIT: Duration = Duration::from_millis(300);
 /// The folder of the player's finds, which go to the account on their own.
 const FINDS: &str = "finds";
 const SWAP: &str = "azura-save/swap";
@@ -67,12 +94,67 @@ fn is_identity(name: &str) -> bool {
 /// on the disk, so nothing in it may lead out of the save or to anything that is not listed.
 pub fn is_save_file(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
-    let plain = |part: &&str| !part.is_empty() && *part != "." && *part != ".." && !part.contains(['\\', ':', '\0']);
-    if !parts.iter().all(plain) || parts.iter().any(|part| is_identity(part)) {
+    if !is_plain(path) {
         return false;
     }
     FOLDERS.iter().any(|folder| is_inside(folder, path))
         || matches!(parts.as_slice(), [folder, name] if FILE_FOLDERS.contains(folder) && is_listed_file(folder, name))
+}
+
+/// Whether `path` (relative, with `/`) is a file that `list_played` may give.
+fn is_played_file(path: &str) -> bool {
+    is_plain(path) && OF_WHAT_WAS_PLAYED.iter().any(|unit| path == *unit || is_inside(unit, path))
+}
+
+/// Whether `path` stays in the folder it is relative to, with nothing in it named as an identity, which
+/// has the installation's private key.
+fn is_plain(path: &str) -> bool {
+    let plain = |part: &str| !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0']);
+    path.split('/').all(|part| plain(part) && !is_identity(part))
+}
+
+/// Which of `played` (files that `list_played` gave) go back to `save` with the files of the save they were
+/// copied with:
+/// - the records take the place of those there are, unless those have matches that the account may not have;
+/// - what was sent or waits to be, by the folder of its generation, when `save` has none of that name;
+/// - the payments that are in no send yet, when `save` has no file of them and every generation goes back;
+/// - of the kept copies, the files that `save` does not have.
+pub fn played_to_put_back(save: &Path, played: Vec<StoredFile>) -> io::Result<Vec<StoredFile>> {
+    let mut taken = Vec::new();
+    for generation in played.iter().filter_map(|file| generation_folder(&file.path)) {
+        if !taken.contains(&generation) && exists(&within(save, generation))? {
+            taken.push(generation);
+        }
+    }
+    let mut stay = Vec::new();
+    for file in &played {
+        let path = file.path.as_str();
+        stay.push(if path == RECORDS {
+            has_unsent_matches(&within(save, RECORDS))
+        } else if let Some(generation) = generation_folder(path) {
+            taken.contains(&generation)
+        } else {
+            exists(&within(save, path))? || (is_inside(SENDS, path) && !taken.is_empty())
+        });
+    }
+    Ok(played.into_iter().zip(stay).filter(|(_, stays)| !stays).map(|(file, _)| file).collect())
+}
+
+/// The folder in SENDS that the file `path` is under: that of one generation of the account's progress.
+fn generation_folder(path: &str) -> Option<&str> {
+    let name = path.strip_prefix(SENDS)?.strip_prefix('/')?;
+    Some(&path[..path.len() - name.len() + name.find('/')?])
+}
+
+/// Whether the records in `path` have matches that the account may not have yet, or one that was cut. So it
+/// is taken to be with a file that is there and cannot be read.
+fn has_unsent_matches(path: &Path) -> bool {
+    match fs::read(path) {
+        Ok(bytes) => kept_json(&bytes).is_some_and(|records| {
+            records["waiting"].as_array().is_some_and(|waiting| !waiting.is_empty()) || !records["match"].is_null()
+        }),
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
+    }
 }
 
 fn is_inside(folder: &str, path: &str) -> bool {
@@ -149,6 +231,21 @@ pub fn list(save: &Path) -> io::Result<Vec<String>> {
     for folder in FILE_FOLDERS {
         let names = entries(&save.join(folder))?.into_iter().map(|(name, _)| name);
         files.extend(names.filter(|name| is_listed_file(folder, name)).map(|name| format!("{folder}/{name}")));
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// The files of OF_WHAT_WAS_PLAYED in `save`, relative to it.
+pub fn list_played(save: &Path) -> io::Result<Vec<String>> {
+    let mut files = Vec::new();
+    for unit in OF_WHAT_WAS_PLAYED {
+        let path = within(save, unit);
+        if path.is_dir() {
+            add_files(&path, unit, 0, &mut files)?;
+        } else if exists(&path)? {
+            files.push(unit.to_owned());
+        }
     }
     files.sort();
     Ok(files)
@@ -234,6 +331,7 @@ struct Journal {
 fn is_unit(unit: &str) -> bool {
     FOLDERS.contains(&unit)
         || ABOUT_THE_OLD_FILES.contains(&unit)
+        || is_played_file(unit)
         || (is_save_file(unit) && FILE_FOLDERS.iter().any(|folder| is_inside(folder, unit)))
 }
 
@@ -270,11 +368,12 @@ pub fn top_names(root: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// Each file of a save with its size and when it was written: another list means that the save changed.
+/// Each file of a save, and of what was played in it, with its size and when it was written: another list
+/// means that the save changed.
 pub type Print = Vec<(String, u64, Option<std::time::SystemTime>)>;
 
 pub fn print_of(save: &Path) -> io::Result<Print> {
-    let files = list(save)?.into_iter().map(|path| {
+    let files = list(save)?.into_iter().chain(list_played(save)?).map(|path| {
         let about = fs::metadata(within(save, &path))?;
         Ok((path, about.len(), about.modified().ok()))
     });
@@ -286,6 +385,8 @@ pub fn print_of(save: &Path) -> io::Result<Print> {
 pub enum Scope {
     /// Every file of the save.
     Whole,
+    /// Every file of the save and what was played in it.
+    Reset,
     /// Every file but the finds: the account's progress takes their place, and a find that was not
     /// sent yet is nowhere else.
     Progress,
@@ -326,8 +427,9 @@ pub struct Staged {
     recorded: bool,
 }
 
-/// Copies `sources` (none: the save is to be emptied) to take the place of the `scope` of `save`,
-/// checking each against what it has to be. The save itself is not touched yet.
+/// Copies `sources` (none: the save is to be emptied) to take the place of the `scope` of `save`, files of
+/// what was played (`played_to_put_back`) each to its own place, checking each against what it has to be. The
+/// save itself is not touched yet.
 pub fn stage(save: &Path, sources: &[Source], scope: Scope) -> Result<Staged, StageError> {
     recover(save)?;
     let mut staged = Staged { save: save.to_path_buf(), incoming: Vec::new(), files: Vec::new(), scope, recorded: false };
@@ -336,7 +438,7 @@ pub fn stage(save: &Path, sources: &[Source], scope: Scope) -> Result<Staged, St
     fs::create_dir_all(&new).map_err(|e| at(&new, e))?;
     for Source { file, path, expected } in sources {
         let unit = unit_of(path);
-        if !is_save_file(path) || matches!(scope, Scope::Folder(folder) if unit != folder) {
+        if !(is_save_file(path) || is_played_file(path)) || matches!(scope, Scope::Folder(folder) if unit != folder) {
             return Err(StageError::Damaged(format!("{path} is not a file of a save")));
         }
         if !file.is_file() {
@@ -363,6 +465,11 @@ impl Drop for Staged {
 }
 
 impl Staged {
+    /// Whether the file `path` is one of those to put in the save.
+    pub fn brings(&self, path: &str) -> bool {
+        self.files.iter().any(|file| file == path)
+    }
+
     /// Puts the new files in the place of the old ones, which are gone when this returns `Ok`. After
     /// an error the old ones are back; when not even that could be done, `swap.json` stays and
     /// `recover` ends it, so `recover` has to run before anything uses the save again.
@@ -375,7 +482,7 @@ impl Staged {
             return Err(io::Error::other(format!("{gone} is no longer among the files to put in the save")));
         }
         let mut units: Vec<String> = match self.scope {
-            Scope::Whole => units(&self.save)?,
+            Scope::Whole | Scope::Reset => units(&self.save)?,
             Scope::Progress => units(&self.save)?.into_iter().filter(|unit| !is_inside(FINDS, unit)).collect(),
             Scope::Folder(folder) => vec![folder.to_owned()],
         };
@@ -384,7 +491,8 @@ impl Staged {
                 units.push(unit.clone());
             }
         }
-        for unit in ABOUT_THE_OLD_FILES {
+        let played = OF_WHAT_WAS_PLAYED.into_iter().filter(|_| self.scope == Scope::Reset);
+        for unit in ABOUT_THE_OLD_FILES.into_iter().chain(played) {
             if exists(&within(&self.save, unit))? {
                 units.push(unit.to_owned());
             }
@@ -429,6 +537,29 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = folder.sync_all();
     }
     Ok(())
+}
+
+/// What one of the files that the runtime keeps in `azura-save` holds: the SHA-256 of the rest is on its
+/// first line, and the rest is JSON. `None` when it is not whole.
+pub fn kept_json(bytes: &[u8]) -> Option<serde_json::Value> {
+    let line = bytes.iter().position(|byte| *byte == b'\n')?;
+    let (sum, text) = (&bytes[..line], &bytes[line + 1..]);
+    if sum != sha256(text).as_bytes() {
+        return None;
+    }
+    serde_json::from_slice(text).ok()
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Writes `json` in `path` as the runtime does.
+#[cfg(test)]
+pub fn write_kept(path: &Path, json: &serde_json::Value) {
+    let text = json.to_string();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("{}\n{text}", sha256(text.as_bytes()))).unwrap();
 }
 
 /// Renames `from` to `to`, whose folder is made when it is missing.
@@ -559,21 +690,31 @@ pub fn is_in_use(error: &io::Error) -> bool {
 }
 
 /// Takes the lock that a game holds while it runs on `save`, until what this returns is dropped; an
-/// error (`is_in_use`) when a game has it. `None` when no game has ever run on the save with a lock, or
-/// the disk has none, as some network folders: the runtime goes on without it there too.
+/// error (`is_in_use`) when a game has it, which is known after LOCK_WAIT. `None` when no game
+/// has ever run on the save with a lock, or the disk has none, as some network folders: the runtime goes on
+/// without it there too.
 pub fn lock(save: &Path) -> io::Result<Option<File>> {
+    lock_within(save, LOCK_WAIT)
+}
+
+/// `lock`, trying for as long as `wait` while it is taken.
+fn lock_within(save: &Path, wait: Duration) -> io::Result<Option<File>> {
     let path = within(save, LOCK_FILE);
     let file = match File::open(&path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(at(&path, error)),
     };
-    match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(fs::TryLockError::WouldBlock) => Err(io::Error::other(InUse(save.to_path_buf()))),
-        Err(fs::TryLockError::Error(error)) => {
-            log::warn!("{} cannot be locked: {error}", path.display());
-            Ok(None)
+    let until = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < until => std::thread::sleep(Duration::from_millis(15)),
+            Err(fs::TryLockError::WouldBlock) => return Err(io::Error::other(InUse(save.to_path_buf()))),
+            Err(fs::TryLockError::Error(error)) => {
+                log::warn!("{} cannot be locked: {error}", path.display());
+                return Ok(None);
+            }
         }
     }
 }
@@ -686,6 +827,35 @@ mod tests {
     }
 
     #[test]
+    fn only_what_was_played_goes_back_to_where_it_was() {
+        for path in ["azura-save/records.json", "azura-save/sends/payments.json", "azura-save/sends/1000/1.json", "azura-save/kept-progress/whole/1/azura-save/records.json"] {
+            assert!(is_played_file(path) && is_unit(path) && !is_save_file(path), "{path}");
+        }
+        for path in [
+            "",
+            "azura-save/save.toml",
+            "azura-save/records.json/x/../../save.toml",
+            "azura-save/recordsx.json",
+            "azura-save/sends/../save.toml",
+            "azura-save/sends/..\\..\\x",
+            "azura-save/sends/C:x",
+            "azura-save/sends//1",
+            "azura-save/sends/",
+            "/azura-save/sends/1",
+            "azura-save/sends/1000/identity.toml",
+            "azura-save/kept-progress/IDENTITY.toml.tmp",
+            "identity.toml",
+            "sends/1",
+        ] {
+            assert!(!is_played_file(path) && !is_unit(path), "{path}");
+        }
+        assert_eq!(generation_folder("azura-save/sends/1000/1.json"), Some("azura-save/sends/1000"));
+        for path in ["azura-save/sends/payments.json", "azura-save/sendsx/1/2", RECORDS] {
+            assert_eq!(generation_folder(path), None, "{path}");
+        }
+    }
+
+    #[test]
     fn a_save_that_is_not_there_has_no_files_and_one_that_cannot_be_read_is_an_error() {
         let root = TempFolder::new("list-save");
         assert_eq!(list(&root.join("none")).unwrap(), Vec::<String>::new());
@@ -768,6 +938,31 @@ mod tests {
         drop(stage(&root, &[], Scope::Whole).unwrap());
         assert_eq!(files_in(&root), before);
         assert!(example_files("old", false).iter().all(|file| before.contains(file)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_that_a_started_program_has_a_copy_of_is_waited_for() {
+        use std::process::{Command, Stdio};
+
+        let save = TempFolder::new("lock-copy");
+        fs::create_dir_all(within(&save, OWN_FOLDER)).unwrap();
+        fs::write(within(&save, LOCK_FILE), "").unwrap();
+        let ours = lock(&save).unwrap().unwrap();
+        // It has the only copy of the locked file, as its output, until its input ends.
+        let mut program = Command::new("/bin/sh").args(["-c", "read end"]).stdin(Stdio::piped()).stdout(ours).spawn().unwrap();
+        let asked = Instant::now();
+        assert!(is_in_use(&lock(&save).unwrap_err()));
+        assert!(asked.elapsed() >= LOCK_WAIT);
+        let input = program.stdin.take();
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(input);
+        });
+        // Much longer than it takes, for a machine that is busy.
+        assert!(lock_within(&save, Duration::from_secs(30)).unwrap().is_some());
+        ends.join().unwrap();
+        program.wait().unwrap();
     }
 
     #[test]

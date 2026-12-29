@@ -22,6 +22,7 @@ use crate::save_backups::{BackupKind, Place, Store};
 use crate::save_files::{self, Scope};
 use crate::saves::{self, SavesError};
 use crate::settings::SettingsPaths;
+use crate::wave_records;
 
 impl From<SavesError> for AlboriaError {
     fn from(error: SavesError) -> Self {
@@ -211,7 +212,8 @@ impl AccountSave<'_> {
         let start = match known.filter(same) {
             Some(start) => start,
             None => {
-                let mut body = read.start_body(empty).map_err(local)?.ok_or_else(changed)?;
+                let records = self.records(&active.folder, replaces.is_some())?;
+                let mut body = read.start_body(empty, &records).map_err(local)?.ok_or_else(changed)?;
                 body["game"] = self.game.into();
                 if let Some(Moment { generation, revision, .. }) = replaces {
                     body["restored"] = Value::Bool(true);
@@ -224,6 +226,17 @@ impl AccountSave<'_> {
             }
         };
         self.send_start(&active.folder, start)
+    }
+
+    /// The records of Horde and Beast for a start from the save `folder`: those made with no account, or while
+    /// an earlier start had no answer. One that `replaces` the account's progress, which begins with nothing of
+    /// it, also has those of the progress that the save goes with.
+    fn records(&self, folder: &Path, replaces: bool) -> Result<Vec<Value>, AlboriaError> {
+        let mut own = save_accounts::unanswered_streams(folder, self.account)?;
+        if replaces {
+            own.extend(save_accounts::record_of(folder).started_at.map(|started_at| started_at.to_string()));
+        }
+        Ok(wave_records::for_start(folder, &own))
     }
 
     fn check_told(&self) -> Result<(), AlboriaError> {
@@ -249,7 +262,7 @@ impl AccountSave<'_> {
                         let game = body["game"].as_str().unwrap_or_default().to_owned();
                         save_accounts::write_start(folder, &start.clone().refused_for(game))?;
                     } else {
-                        save_accounts::drop_start(folder)?;
+                        save_accounts::drop_start(folder, self.account)?;
                     }
                 }
                 return Err(error);
@@ -331,7 +344,7 @@ impl AccountSave<'_> {
             // The service never took it, and it names the build that was refused: a new one is made for
             // this build, by the same rules as the first.
             if start.body.is_some() {
-                save_accounts::drop_start(folder)?;
+                save_accounts::drop_start(folder, self.account)?;
                 return Ok(None);
             }
         }
@@ -344,17 +357,23 @@ impl AccountSave<'_> {
         match progress::standing_in(answer).ok_or_else(unclear)? {
             // It never arrived, and the save is another one since: the player is asked about that one.
             Standing::NotStarted if (start.is_empty() && holds_progress) || replaced => {
-                save_accounts::drop_start(folder)?;
+                save_accounts::drop_start(folder, self.account)?;
                 return Ok(None);
             }
             // The same: this start would have ended the empty one, or the older progress it replaces.
             Standing::Started { empty_start } if replaced && not_there_yet(&start, empty_start, answer) => {
-                save_accounts::drop_start(folder)?;
+                save_accounts::drop_start(folder, self.account)?;
                 return Ok(None);
             }
             // It never arrived, and another computer started from nothing: the player has not seen that
             // this save would take its place.
-            Standing::Started { empty_start: true } if !start.is_empty() => return Ok(None),
+            Standing::Started { empty_start: true } if !start.is_empty() => {
+                // A save with records alone asks nothing: it goes on from the account's progress.
+                if read.is_some_and(|read| read.state == SaveState::Empty) {
+                    save_accounts::drop_start(folder, self.account)?;
+                }
+                return Ok(None);
+            }
             _ => {}
         }
         match self.send_start(folder, start) {
@@ -382,7 +401,9 @@ impl AccountSave<'_> {
             if !may_start || !self.told || self.some_unknown()? || self.is_refused(&active.folder)? {
                 case = Case::Unknown;
             } else if let Some(read) = &read {
-                return match self.start(&active, read, true, None) {
+                // Records of Horde and Beast are progress, though the save has no other.
+                let empty = !wave_records::hold_something(&self.records(&active.folder, false)?);
+                return match self.start(&active, read, empty, None) {
                     Ok(answer) => Ok(Look { started_empty: true, ..self.look_with(&answer, false)? }),
                     Err(AlboriaError { error, progress: Some(answer), .. }) if error == "already_started" => self.look_with(&answer, false),
                     Err(error) if refuses_build(&error) => self.look_with(answer, false),
@@ -549,12 +570,12 @@ impl AccountSave<'_> {
             }
             pending.end();
             if save_files::print_of(&place.folder)? == copied {
-                self.backups.empty(&place, Scope::Whole)?;
+                self.backups.empty(&place, Scope::Reset)?;
             } else {
-                self.backups.empty_after(&place, BackupKind::BeforeReset, Scope::Whole)?;
+                self.backups.reset(&place)?;
             }
         } else {
-            self.backups.empty_after(&place, BackupKind::BeforeReset, Scope::Whole)?;
+            self.backups.reset(&place)?;
         }
         // A start with no answer would bring back what was erased.
         save_accounts::end_start(&active.folder)?;
@@ -1366,6 +1387,86 @@ mod tests {
     }
 
     #[test]
+    fn records_marked_with_a_start_that_was_given_up_go_in_the_next() {
+        let file = |whose: &str| json!({ "format": 1, "for": whose, "best": { "horde": { "mp_map": { "casual": { "wave": 5, "score": 7 } } }, "beast": {} }, "waiting": [], "match": null });
+        let case = Case::with_save("records-given-up", none(), "old");
+        wave_records::write_for_tests(&case.saves(), &file(""));
+        case.service.reach.set(Reach::Lost);
+        assert!(case.choose().is_err());
+        let first = case.waiting().unwrap().body.unwrap()["stream"].as_str().unwrap().to_owned();
+        // The game ran meanwhile, and the service then says that it will never take that start. Twice.
+        wave_records::write_for_tests(&case.saves(), &file(&first));
+        case.service.reach.set(Reach::Refused(400, "bad_request"));
+        assert!(case.look().is_err() && case.waiting().is_none());
+        assert_eq!(case.record().given_up, [first.clone()]);
+        assert!(case.choose().is_err() && case.waiting().is_none());
+        assert_eq!(case.record().given_up.len(), 2);
+        case.service.reach.set(Reach::Whole);
+        assert_eq!(case.choose().unwrap().case, Case_::Active);
+        let bodies = case.service.bodies(progress::START_ROUTE);
+        let last = bodies.last().unwrap();
+        assert!(last["stream"] != first.as_str() && bodies.iter().all(|body| body["records"] == last["records"]), "{bodies:?}");
+        assert_eq!(last["records"], json!([{ "mode": "horde", "map": "mp_map", "difficulty": "casual", "wave": 5, "score": 7 }]));
+        // Once the save goes with a progress they are of no use.
+        assert!(case.record().given_up.is_empty());
+        // Those of a start that is not this save's are not its own.
+        let case = Case::with_save("records-of-another-start", none(), "old");
+        wave_records::write_for_tests(&case.saves(), &file(&first));
+        case.choose().unwrap();
+        assert!(case.service.bodies(progress::START_ROUTE)[0].get("records").is_none());
+    }
+
+    #[test]
+    fn records_marked_with_a_start_that_was_given_up_go_with_a_save_left_for_another_account() {
+        const BAIRD: u64 = 77;
+        let case = Case::with_save("records-left", none(), "old");
+        case.service.reach.set(Reach::Lost);
+        assert!(case.choose().is_err());
+        let stream = case.waiting().unwrap().body.unwrap()["stream"].as_str().unwrap().to_owned();
+        // A match is played while the start has no answer, and the service then refuses that start for good.
+        let best = json!({ "horde": { "mp_map": { "casual": { "wave": 5, "score": 7 } } }, "beast": {} });
+        wave_records::write_for_tests(&case.saves(), &json!({ "format": 1, "for": stream, "best": best, "waiting": [], "match": null }));
+        case.service.reach.set(Reach::Refused(400, "bad_request"));
+        assert!(case.look().is_err() && case.waiting().is_none());
+        case.service.reach.set(Reach::Whole);
+        let answer = none();
+        case.run(|save| save.leave(&answer)).unwrap();
+        assert_eq!((case.owner(), case.record().given_up), (Owner::Nobody, vec![stream]));
+        // The account that comes next starts its progress from that save.
+        case.service.progress.replace(none());
+        case.run_as(BAIRD, |save| save.look(&answer)).unwrap();
+        case.run_as(BAIRD, |save| save.choose(&answer)).unwrap();
+        assert_eq!(case.owner(), Owner::Account { id: BAIRD, confirmed: true });
+        let bodies = case.service.bodies(progress::START_ROUTE);
+        assert_eq!(bodies.last().unwrap()["records"], json!([{ "mode": "horde", "map": "mp_map", "difficulty": "casual", "wave": 5, "score": 7 }]));
+        assert!(case.record().given_up.is_empty());
+    }
+
+    #[test]
+    fn a_save_kept_in_the_place_of_the_account_carries_the_records_it_had_with_its_own_progress() {
+        let best = json!({ "horde": { "mp_map": { "casual": { "wave": 5, "score": 7 } } }, "beast": {} });
+        let joined = || joined("back-records");
+        let own = joined().record().started_at.unwrap();
+        assert!(own != 2_000_000);
+        // The account went back to a generation that started at 2000000, another than the save's.
+        for (whose, goes) in [(String::new(), true), (own.to_string(), true), ("2000000".into(), false), ((own + 1).to_string(), false)] {
+            let case = joined();
+            assert_eq!(case.record().started_at, Some(own));
+            wave_records::write_for_tests(&case.saves(), &json!({ "format": 1, "for": whose, "best": best, "waiting": [], "match": null }));
+            case.service.progress.replace(at(2, 40, true));
+            let answer = case.service.answer();
+            assert_eq!(case.run(|save| save.keep(&answer)).unwrap().case, Case_::Active);
+            let body = case.service.bodies(progress::START_ROUTE).pop().unwrap();
+            assert_eq!((&body["restored"], body.get("records").is_some()), (&json!(true), goes), "{whose}");
+        }
+        // A start that takes no progress's place carries none of a progress.
+        let case = Case::with_save("records-of-a-progress", none(), "old");
+        wave_records::write_for_tests(&case.saves(), &json!({ "format": 1, "for": "3000000", "best": best, "waiting": [], "match": null }));
+        case.choose().unwrap();
+        assert!(case.service.bodies(progress::START_ROUTE)[0].get("records").is_none());
+    }
+
+    #[test]
     fn a_later_generation_is_known_by_when_it_started_and_not_by_its_number() {
         // Another computer started again after a backup: the service's number is lower than the one here,
         // or the same, and its generation is later. The save goes on with it, and nothing is asked.
@@ -1692,7 +1793,7 @@ mod tests {
         case.store.reset(&Place { folder: case.saves(), owner: Some(ANYA) }).unwrap();
         case.play("", "a much longer restored save");
         assert_eq!((case.look().unwrap().case, case.waiting()), (Case_::ChooseOrJoin, None));
-        let shown = read(&case.saves()).unwrap().start_body(false).unwrap().unwrap();
+        let shown = read(&case.saves()).unwrap().start_body(false, &[]).unwrap().unwrap();
         case.choose().unwrap();
         assert_eq!(case.service.bodies(progress::START_ROUTE).pop().unwrap()["values"], shown["values"]);
     }
@@ -1999,5 +2100,102 @@ mod tests {
         undated["started_at"] = Value::Null;
         assert_eq!((refused(copy(&undated)), refused(erase("live-request-7", &undated))), ((400, "bad_request".into()), (400, "bad_request".into())));
         assert_eq!(progress::moment_in(&now()), progress::moment_in(&third));
+    }
+
+    #[test]
+    fn a_start_carries_the_records_of_this_computer_and_goes_again_with_the_same() {
+        let file = |wave: u64| json!({ "format": 1, "for": "", "best": { "horde": { "mp_map": { "casual": { "wave": wave, "score": 7 } } }, "beast": {} }, "waiting": [], "match": null });
+        let records = json!([{ "mode": "horde", "map": "mp_map", "difficulty": "casual", "wave": 5, "score": 7 }]);
+        let base = |case: &Case| -> Value { serde_json::from_slice(&fs::read(case.saves().join(save_accounts::BASE_FILE)).unwrap()).unwrap() };
+        let case = Case::with_save("records-start", none(), "old");
+        wave_records::write_for_tests(&case.saves(), &file(5));
+        case.service.reach.set(Reach::Lost);
+        assert!(case.choose().is_err());
+        assert_eq!(base(&case)["records"], records);
+        // What is played or damaged meanwhile changes nothing of it.
+        wave_records::write_for_tests(&case.saves(), &file(9));
+        case.service.reach.set(Reach::AnswerLost);
+        assert!(case.look().is_err() || case.waiting().is_some());
+        fs::write(case.saves().join("azura-save/records.json"), "damaged").unwrap();
+        case.service.reach.set(Reach::Whole);
+        assert_eq!(case.look().unwrap().case, Case_::Active);
+        let bodies = case.service.bodies(progress::START_ROUTE);
+        assert!(bodies.len() > 1 && bodies.iter().all(|body| body.to_string() == bodies[0].to_string()), "{bodies:?}");
+        assert_eq!((&bodies[0]["records"], &base(&case)["records"]), (&records, &records));
+    }
+
+    #[test]
+    fn a_start_goes_without_records_when_there_are_none_to_read_and_a_join_sends_nothing() {
+        for damaged in [false, true] {
+            let case = Case::with_save("records-without", none(), "old");
+            if damaged {
+                fs::create_dir_all(case.saves().join("azura-save")).unwrap();
+                fs::write(case.saves().join("azura-save/records.json"), "damaged").unwrap();
+            }
+            assert_eq!(case.choose().unwrap().case, Case_::Active);
+            assert!(case.service.bodies(progress::START_ROUTE)[0].get("records").is_none());
+            let base = fs::read_to_string(case.saves().join(save_accounts::BASE_FILE)).unwrap();
+            assert!(base.contains("\"records\":[]"), "{base}");
+        }
+        let case = Case::with_save("records-join", others(false), "old");
+        save_accounts::mark(&case.saves(), ANYA, false).unwrap();
+        case.join().unwrap();
+        assert_eq!(case.service.sent(), 0);
+    }
+
+    #[test]
+    fn a_save_with_records_alone_does_not_start_from_nothing() {
+        let file = |wave: u64| json!({ "format": 1, "for": "", "best": { "horde": { "mp_map": { "casual": { "wave": wave, "score": 0 } } }, "beast": {} }, "waiting": [], "match": null });
+        // A record of nothing is none for the service.
+        for (wave, empty) in [(3, false), (0, true)] {
+            let case = Case::new("records-alone", none());
+            wave_records::write_for_tests(&case.saves(), &file(wave));
+            assert_eq!(case.look().unwrap().case, Case_::Active);
+            let body = &case.service.bodies(progress::START_ROUTE)[0];
+            assert_eq!((&body["empty"], body.get("records").is_some()), (&json!(empty), !empty), "{body}");
+            let base: Value = serde_json::from_slice(&fs::read(case.saves().join(save_accounts::BASE_FILE)).unwrap()).unwrap();
+            assert_eq!(base["records"].as_array().unwrap().len(), usize::from(!empty));
+            assert_eq!((case.owner(), case.waiting()), (CONFIRMED, None));
+        }
+        // Another computer started from nothing before this start arrived: the save goes on from that one.
+        let case = Case::new("records-alone-late", none());
+        wave_records::write_for_tests(&case.saves(), &file(3));
+        case.service.reach.set(Reach::Lost);
+        assert!(case.look().is_err() && case.waiting().is_some());
+        case.service.reach.set(Reach::Whole);
+        case.service.progress.replace(started(1, true, json!({}), json!({})));
+        assert_eq!((case.look().unwrap().case, case.owner(), case.waiting()), (Case_::Active, CONFIRMED, None));
+    }
+
+    #[test]
+    fn erasing_removes_what_was_played_after_a_copy_and_joining_does_not() {
+        const PLAYED: [&str; 3] = ["azura-save/sends/1000/1.json", "azura-save/kept-progress/1-1/store", "azura-save/records.json"];
+        const ABOUT: [&str; 2] = ["azura-save/agreed.json", "azura-save/answered.json"];
+        let fill = |case: &Case| {
+            for path in PLAYED.into_iter().chain(ABOUT) {
+                let file = case.saves().join(path);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, path).unwrap();
+            }
+        };
+        let there = |case: &Case, paths: &[&str]| paths.iter().filter(|path| case.is_file(path)).count();
+        let case = Case::with_save("join-played", others(false), "old");
+        save_accounts::mark(&case.saves(), ANYA, false).unwrap();
+        fill(&case);
+        case.join().unwrap();
+        assert_eq!((there(&case, &PLAYED), there(&case, &ABOUT)), (3, 0));
+        // The service does not answer: nothing goes. Then all of it does.
+        fill(&case);
+        let mut pending = PendingReset::default();
+        case.service.reach.set(Reach::Lost);
+        assert!(case.erase(&mut pending).is_err());
+        assert_eq!((there(&case, &PLAYED), there(&case, &ABOUT)), (3, 2));
+        case.service.reach.set(Reach::Whole);
+        case.erase(&mut pending).unwrap();
+        assert_eq!((there(&case, &PLAYED), there(&case, &ABOUT)), (0, 0));
+        let copies = files_in(&case.root.join("app"));
+        for path in PLAYED {
+            assert!(copies.iter().any(|(copy, text)| copy.ends_with(&format!("/played/{path}")) && text == path), "{path}: {copies:?}");
+        }
     }
 }

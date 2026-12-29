@@ -1089,7 +1089,12 @@ mod tests {
         fake_user_data(&from);
         fake_user_data(&to);
         fs::write(to.join("B13EBABEBABEBABE/4D5308AB/00000001/PlayerStorage.dat"), b"older save").unwrap();
+        // The folder it replaces has something to be sent, which the move removes with the rest.
+        let send = "azura-save/sends/1000/1.json";
+        fs::create_dir_all(to.join(send).parent().unwrap()).unwrap();
+        fs::write(to.join(send), "earned there").unwrap();
         let made = backups_before_move(&Store::new(&dir), &from, &to, true).unwrap();
+        assert_eq!(fs::read(dir.join("save-backups").join(&made[1].id).join("played").join(send)).unwrap(), b"earned there");
         let expected = [(Some(BackupKind::BeforeMove), "save".to_owned()), (Some(BackupKind::BeforeReplace), "older save".to_owned())];
         assert_eq!(copied(&dir, &made), expected);
     }
