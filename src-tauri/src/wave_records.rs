@@ -27,7 +27,7 @@ use crate::save_files;
 const FILE: &str = save_files::RECORDS;
 const FORMAT: u64 = 1;
 /// The most that a start carries.
-const MOST: usize = 200;
+const MOST: usize = 400;
 const NAME_MAX: usize = 64;
 /// The largest number that the service reads exactly.
 const LARGEST: u64 = (1 << 53) - 1;
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn a_start_carries_no_more_than_the_service_takes() {
         let maps = |count: usize| -> Value { (0..count).map(|n| (format!("map{n:03}"), json!({ "casual": { "wave": n, "score": n } }))).collect::<Map<_, _>>().into() };
-        for (count, expected) in [(200, 200), (201, 200), (350, 200)] {
+        for (count, expected) in [(400, 400), (401, 400), (550, 400)] {
             let records = sent("records-many", &file("", json!({ "horde": maps(count), "beast": {} })));
             assert_eq!(records.len(), expected);
         }
