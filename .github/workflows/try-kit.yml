@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: try-kit
+  group: try-kit-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -22,9 +22,9 @@ jobs:
     with:
       tools_ref: 5d60c176e92d3d147dea68908e75690b1abfa194
       publish: false
-      platforms: '["linux-amd64", "win-amd64"]'
+      platforms: '["win-amd64"]'
       runtime_repository: Alboria-Studio/Azura
-      ref: 9bc5b984
+      ref: try/kit-082
       launcher_version: 0.8.2
       kind: test
       archive_prefix: azura-kit
