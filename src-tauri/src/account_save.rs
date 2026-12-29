@@ -1417,6 +1417,32 @@ mod tests {
     }
 
     #[test]
+    fn records_marked_with_a_start_that_was_given_up_go_with_a_save_left_for_another_account() {
+        const BAIRD: u64 = 77;
+        let case = Case::with_save("records-left", none(), "old");
+        case.service.reach.set(Reach::Lost);
+        assert!(case.choose().is_err());
+        let stream = case.waiting().unwrap().body.unwrap()["stream"].as_str().unwrap().to_owned();
+        // A match is played while the start has no answer, and the service then refuses that start for good.
+        let best = json!({ "horde": { "mp_map": { "casual": { "wave": 5, "score": 7 } } }, "beast": {} });
+        wave_records::write_for_tests(&case.saves(), &json!({ "format": 1, "for": stream, "best": best, "waiting": [], "match": null }));
+        case.service.reach.set(Reach::Refused(400, "bad_request"));
+        assert!(case.look().is_err() && case.waiting().is_none());
+        case.service.reach.set(Reach::Whole);
+        let answer = none();
+        case.run(|save| save.leave(&answer)).unwrap();
+        assert_eq!((case.owner(), case.record().given_up), (Owner::Nobody, vec![stream]));
+        // The account that comes next starts its progress from that save.
+        case.service.progress.replace(none());
+        case.run_as(BAIRD, |save| save.look(&answer)).unwrap();
+        case.run_as(BAIRD, |save| save.choose(&answer)).unwrap();
+        assert_eq!(case.owner(), Owner::Account { id: BAIRD, confirmed: true });
+        let bodies = case.service.bodies(progress::START_ROUTE);
+        assert_eq!(bodies.last().unwrap()["records"], json!([{ "mode": "horde", "map": "mp_map", "difficulty": "casual", "wave": 5, "score": 7 }]));
+        assert!(case.record().given_up.is_empty());
+    }
+
+    #[test]
     fn a_save_kept_in_the_place_of_the_account_carries_the_records_it_had_with_its_own_progress() {
         let best = json!({ "horde": { "mp_map": { "casual": { "wave": 5, "score": 7 } } }, "beast": {} });
         let joined = || joined("back-records");

@@ -576,10 +576,13 @@ pub fn hand_over(root: &Path, account: u64) -> io::Result<()> {
         None => new_folder(root)?,
     };
     mark(&next, account, false)?;
+    // The records of Horde and Beast go with the save, as all it holds does, and so do the marks that say
+    // which are its own.
+    let record = Record { given_up: record_of(&own.folder).given_up, ..Record::default() };
     edit(&own.folder, |document| {
         document.remove("account");
         document.remove("ownership");
-        put_record(document, &Record::default());
+        put_record(document, &record);
     })
 }
 
