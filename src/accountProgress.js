@@ -4,7 +4,7 @@
  *
  * The native side (account_save.rs) says how the account's progress and the save here are, as a
  * `look`: { case, account, here, sending, trouble, startedEmpty, needsTelling, corrected, canLeave,
- * saveChanged }. This file only shows it and sends back what the player chose. Before anything else
+ * other, saveChanged }. This file only shows it and sends back what the player chose. Before anything else
  * comes the notice of what is sent (`needsTelling`), on the general screen (noticeScreen.js): the
  * native side sends nothing until it is closed with Continue. Without a look (no answer, the game running,
  * a runtime that does not keep the account's progress) there is nothing to ask, so no window opens and
@@ -25,10 +25,22 @@ const CASE_WINDOWS = { choose: "choose", chooseOrJoin: "empty", join: "join", we
 /** The windows with a choice about the account's other computers, which have to be known first. */
 const NEEDS_OTHERS = ["choose", "empty", "join"];
 
-/** The window for `look`: the question of its case, or the correction. None before the notice. */
+/** The save here that the account does not use, { figures…, told }, or null. Nothing of it before the notice. */
+export const otherSave = (look) => (look?.case === "active" && !look.needsTelling && look.account ? (look.other ?? null) : null);
+
+/** The question before restoring a backup: in a save that goes with the account it says what does not stay. */
+export const restoreQuestion = (saveStatus) =>
+  saveStatus?.keepsProgress && saveStatus.inAccount ? "saves.confirmRestoreAccount" : "saves.confirmRestore";
+
+/**
+ * The window for `look`: the question of its case, the correction, or the other save here until the
+ * player was told of it. None before the notice.
+ */
 export const windowFor = (look) => {
   if (!look || look.needsTelling) return null;
-  return CASE_WINDOWS[look.case] ?? (look.corrected ? "corrected" : null);
+  if (CASE_WINDOWS[look.case]) return CASE_WINDOWS[look.case];
+  if (look.corrected) return "corrected";
+  return otherSave(look)?.told === false ? "other" : null;
 };
 
 /**
@@ -101,12 +113,13 @@ export const eraseMode = ({ alboria, keepsProgress, look, error }) => {
 
 /**
  * Wires the windows and the row. `look(step)` asks the native side ("look", "told", "choose", "join",
- * "keep", "leave", "erase", "sawCorrection"); `notices` is the general screen, `readNotice()` opens the
+ * "keep", "leave", "erase", "sawCorrection", "sawOther"); `playOther()` starts the game with the save that
+ * the account does not use; `notices` is the general screen, `readNotice()` opens the
  * privacy notice and `write(address)` the player's mail; `account()` reads the account with its devices; `refresh()` reads the saves and the
  * achievements again after something changed them; `ready()` says whether the launcher can ask now (the
  * game closed, no update being prepared).
  */
-export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, formatNumber, look: ask, account: readAccount, refresh, ready, showBackups, notices, readNotice, write, errorText }) => {
+export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, formatNumber, look: ask, account: readAccount, playOther, refresh, ready, showBackups, notices, readNotice, write, errorText }) => {
   const $ = (id) => document.getElementById(id);
   const box = $("progress-window");
   const body = $("progress-body");
@@ -288,6 +301,23 @@ export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, f
         buttons: [button(t("progress.join.yes"), "", () => run("join")), notNow()],
       };
     },
+    other: () => {
+      const pair = make("div", "progress-pair");
+      pair.append(saveCard(look.account.figures, { title: t("progress.account") }), saveCard(look.other, { title: t("progress.here") }));
+      // The native side notes that the player knows of it once the game starts.
+      const play = button(t("progress.other.play"), "", () => {
+        close();
+        playOther();
+      });
+      const goOn = button(t("progress.notice.yes"), "btn-primary", () => (look.other.told ? close() : run("sawOther")));
+      return {
+        wide: true,
+        title: "other.window",
+        content: [paragraph("join.since", startedAt()), pair, paragraph("other.kept", {}, "is-balanced"), paragraph("other.how", {}, "is-balanced")],
+        later: "other.later",
+        buttons: [play, goOn],
+      };
+    },
     empty: () => {
       const pair = make("div", "progress-pair");
       pair.append(saveCard(look.account.figures, { title: t("progress.account") }), saveCard(look.here, { title: t("progress.here") }));
@@ -461,7 +491,8 @@ export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, f
       error = failure;
     }
     // A window on something that is no longer so does not stay.
-    if (shown && shown.name !== "erase" && ![shown.name, shown.from].includes(windowFor(look))) {
+    const still = () => (shown.name === "other" ? otherSave(look) : shown.name === "erase" || [shown.name, shown.from].includes(windowFor(look)));
+    if (shown && !still()) {
       shown = null;
       renderWindow();
     }
@@ -517,6 +548,9 @@ export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, f
       leave.disabled = !ready();
     }
 
+    $("other-save-row").hidden = !(signedIn() && keepsProgress() && otherSave(look));
+    $("other-save-button").disabled = !ready();
+
     const erase = mode();
     const local = erase === "local";
     $("reset-title").textContent = t(local ? "saves.clean" : "progress.erase.name");
@@ -534,7 +568,12 @@ export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, f
     const name = windowFor(look);
     if (name && (others || !NEEDS_OTHERS.includes(name))) open(name);
   });
+  $("other-save-button").addEventListener("click", () => open("other"));
   $("progress-row-leave").addEventListener("click", () => open("leave", "choose"));
+  // A controller's Back puts the other save's window off, as Escape does: it asks nothing to cancel.
+  box.addEventListener("pad-back", () => {
+    if (shown?.name === "other") close();
+  });
   // An Escape that closed the notice over this window has not been pressed for this one.
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.defaultPrevented && shown) {

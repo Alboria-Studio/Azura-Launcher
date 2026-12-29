@@ -348,6 +348,7 @@
     "kindOther": "Copie",
     "confirmReset": "Vos sauvegardes seront copiées puis effacées, et la campagne reprendra depuis le début. Continuer ?",
     "confirmRestore": "Vos sauvegardes actuelles seront remplacées par la copie du {date}. Continuer ?",
+    "confirmRestoreAccount": "Vos sauvegardes actuelles seront remplacées par la copie du {date}. Les points de contrôle de la copie restent, mais à l'ouverture du jeu, le niveau, les chapitres et les succès redeviendront ceux de votre compte. Continuer ?",
     "repairedToast": "Points de contrôle endommagés supprimés : {count}",
     "repairedNone": "Rien à réparer : tous les points de contrôle sont complets",
     "resetToast": "Sauvegardes effacées. Une copie a été faite avant.",
@@ -833,6 +834,15 @@
     "back": {
       "title": "Quelle progression voulez-vous garder ?",
       "text": "Alboria est revenu à une copie antérieure, et la progression de votre compte est plus ancienne que celle de cet ordinateur."
+    },
+    "other": {
+      "window": "Il y a une autre sauvegarde sur cet ordinateur",
+      "title": "Autre sauvegarde sur cet ordinateur",
+      "text": "Votre compte ne l'utilise pas. Elle est conservée telle quelle et vous pouvez y jouer sans internet.",
+      "kept": "Avec votre compte, vous jouez avec la progression du compte. La sauvegarde de cet ordinateur est conservée telle quelle : elle n'est ni effacée ni ajoutée à votre compte.",
+      "how": "Vous pouvez y jouer quand vous voulez, sans internet : campagne, Local et Liaison système. Ce que vous y gagnez reste sur cet ordinateur.",
+      "later": "Vous pouvez revoir les deux dans Sauvegardes.",
+      "play": "Jouer celle de cet ordinateur"
     }
   },
   "legal": {

@@ -378,19 +378,41 @@ fn reveal(path: &std::path::Path) -> Result<(), String> {
 /// Starts the game with the chosen saves folder. Its output and its end arrive as `game-output`
 /// and `game-exit` events.
 /// With `join_code` (a friend's room or an invitation's), the game joins that room once its main
-/// menu is up (`alboria_join_code`, script_hooks.cpp).
+/// menu is up (`alboria_join_code`, script_hooks.cpp). With `other_save` it opens the save here that
+/// nobody owns, for this run only, in system link and with nothing asked about the account.
 #[tauri::command]
 async fn launch_game(
     app: tauri::AppHandle,
     process: tauri::State<'_, GameProcess>,
     join_code: Option<String>,
     offline: Option<bool>,
+    other_save: Option<bool>,
 ) -> Result<(), LaunchError> {
-    let mut args = launch_args(join_code.as_deref(), offline.unwrap_or(false))?;
+    let whose = if other_save.unwrap_or(false) { PlayedSave::Nobodys } else { PlayedSave::Players };
+    let mut args = launch_args(join_code.as_deref(), offline.unwrap_or(false), whose)?;
     args.extend(client_arg(env!("CARGO_PKG_VERSION")));
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let answer = answer_for_play(&app).await;
-    play(app, &process, &args, answer.as_ref())
+    let answer = match whose {
+        PlayedSave::Players => answer_for_play(&app).await,
+        PlayedSave::Nobodys => None,
+    };
+    play(app, &process, &args, answer.as_ref(), whose)
+}
+
+/// Which save a start of the game opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlayedSave {
+    /// The one of who plays (`active_save`).
+    Players,
+    /// The one here that nobody owns, beside the account's.
+    Nobodys,
+}
+
+/// The save here that nobody owns, for the game to open it. An error when it is gone: the runtime would
+/// make a new one.
+fn nobodys_save(saves: &Path) -> Result<save_accounts::Active, LaunchError> {
+    let found = save_accounts::nobodys(saves).map_err(|e| LaunchError::SavesUnavailable(e.to_string()))?;
+    found.ok_or_else(|| LaunchError::SavesUnavailable("there is no other save on this computer".into()))
 }
 
 /// How the progress of the account that plays is now, for the game to go on from it: asked only when the
@@ -444,9 +466,13 @@ fn client_arg(launcher_version: &str) -> Option<String> {
 
 /// The game's arguments for Play: the room to join, if any, and with `offline` (a newer launcher
 /// was found and not installed) system link instead of online, as the Alboria server only takes
-/// the newest version. The command line overrides the `network_mode` in the game's settings for
-/// this run only.
-fn launch_args(join_code: Option<&str>, offline: bool) -> Result<Vec<String>, LaunchError> {
+/// the newest version. The save that nobody owns is played in system link too, and joins no room. The
+/// command line overrides the `network_mode` in the game's settings for this run only.
+fn launch_args(join_code: Option<&str>, offline: bool, whose: PlayedSave) -> Result<Vec<String>, LaunchError> {
+    let nobodys = whose == PlayedSave::Nobodys;
+    if nobodys && join_code.is_some() {
+        return Err(LaunchError::StartFailed("a room is joined only with the account's save".into()));
+    }
     let mut args = Vec::new();
     if let Some(code) = join_code {
         if !room_code_valid(code) {
@@ -454,7 +480,7 @@ fn launch_args(join_code: Option<&str>, offline: bool) -> Result<Vec<String>, La
         }
         args.push(format!("--alboria_join_code={code}"));
     }
-    if offline {
+    if offline || nobodys {
         args.push("--network_mode=system_link".to_owned());
     }
     Ok(args)
@@ -468,6 +494,7 @@ fn play(
     process: &GameProcess,
     extra: &[&str],
     answer: Option<&save_accounts::Answer>,
+    whose: PlayedSave,
 ) -> Result<(), LaunchError> {
     // The development launcher sends the game to the Alboria it chose (dev_server); the published
     // one leaves the game on production, its default.
@@ -476,7 +503,7 @@ fn play(
         args.extend(dev_launch_args(&app.state::<Alboria>().base(), DEV_GAME_SOUND.load(Ordering::Relaxed)));
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    start_runtime(app.clone(), process, &args, answer)?;
+    start_runtime(app.clone(), process, &args, answer, whose)?;
     let minimize = settings_paths(&app).and_then(|paths| paths.load()).is_ok_and(|settings| settings.minimize_while_playing);
     if minimize {
         if let Some(window) = app.get_webview_window("main") {
@@ -922,13 +949,14 @@ fn cancel_level_images(step: tauri::State<'_, LevelImageStep>) {
     step.cancel.store(true, Ordering::SeqCst);
 }
 
-/// Starts the runtime as the game, with `extra` arguments, on the save of who plays, which holds `answer`
-/// (`save_accounts::put_answer`) and none of an earlier start.
+/// Starts the runtime as the game, with `extra` arguments, on the save that `whose` says, which holds
+/// `answer` (`save_accounts::put_answer`) and none of an earlier start.
 fn start_runtime(
     app: tauri::AppHandle,
     process: &GameProcess,
     extra: &[&str],
     answer: Option<&save_accounts::Answer>,
+    whose: PlayedSave,
 ) -> Result<(), LaunchError> {
     // The level images' upscale is an installation step: the game waits for it.
     if app.state::<LevelImageStep>().running.load(Ordering::SeqCst) {
@@ -968,18 +996,31 @@ fn start_runtime(
     let argument = if save_accounts::supported(&runtime) {
         settle_without_progress(&app, &runtime, &saves).map_err(LaunchError::SavesUnavailable)?;
         // Looked at again: the player may have changed accounts while the service answered.
-        let active = active_save(&app, &saves).map_err(LaunchError::SavesUnavailable)?;
+        let active = match whose {
+            PlayedSave::Players => active_save(&app, &saves).map_err(LaunchError::SavesUnavailable)?,
+            PlayedSave::Nobodys => nobodys_save(&saves)?,
+        };
         if let Err(error) = save_accounts::put_answer(&active, answer) {
             log::warn!("The answer about the account's progress is not in the save: {}", error.kind());
         }
         Some(active.argument())
+    } else if whose == PlayedSave::Nobodys {
+        return Err(LaunchError::SavesUnavailable("this game has one save for everybody".into()));
     } else {
         None
     };
     let release = save_accounts::release_argument(&runtime, &progress_build(&runtime));
     let progress = save_accounts::progress_argument(&runtime);
     let extra: Vec<&str> = extra.iter().copied().chain(argument.as_deref()).chain(progress).chain(release.as_deref()).collect();
-    process.launch_with(app, &folders, &gpu, &extra)
+    process.launch_with(app.clone(), &folders, &gpu, &extra)?;
+    // Who plays that save knows of it: the window that tells it does not come again.
+    if whose == PlayedSave::Nobodys
+        && let Ok(Some(account)) = paths.playing_account()
+        && let Err(error) = save_accounts::tell_other_of(&saves, account)
+    {
+        log::warn!("That the player knows of the other save is not noted: {}", error.kind());
+    }
+    Ok(())
 }
 
 /// The build that this launcher and the game started by it, with the runtime in `runtime`, say they are
@@ -1109,6 +1150,8 @@ enum ProgressStep {
     Erase,
     /// The player was told that the team corrected the account's progress.
     SawCorrection,
+    /// The player was told of the save here that the account does not use.
+    SawOther,
 }
 
 /// What a step left, and whether another save is played since.
@@ -1185,6 +1228,7 @@ async fn account_progress(
                 ProgressStep::Keep => save.keep(&answer),
                 ProgressStep::Leave => save.leave(&answer),
                 ProgressStep::SawCorrection => save.saw_correction(&answer),
+                ProgressStep::SawOther => save.saw_other(&answer),
                 ProgressStep::Erase => save.erase(&answer, &mut app.state::<SentReset>().0.lock().unwrap()),
             })
         })?)?;
@@ -1323,18 +1367,22 @@ fn whose_saves(root: &Path, active: &save_accounts::Active) -> std::io::Result<W
     })
 }
 
-/// Whether files of the save that is about to be played are missing, as the runtime reads it: the player
-/// is told before the game opens. `false` when that cannot be known, or the runtime has one save for
-/// everybody. `async`: it runs the runtime, which takes a moment.
+/// Whether files of the save that is about to be played (`other_save`: the one that nobody owns) are
+/// missing, as the runtime reads it: the player is told before the game opens. `false` when that cannot be
+/// known, or the runtime has one save for everybody. `async`: it runs the runtime, which takes a moment.
 #[tauri::command]
-async fn save_files_missing(app: tauri::AppHandle, process: tauri::State<'_, GameProcess>) -> Result<bool, SavesError> {
+async fn save_files_missing(app: tauri::AppHandle, process: tauri::State<'_, GameProcess>, other_save: Option<bool>) -> Result<bool, SavesError> {
     let runtime = runtime_dir(&app).map_err(SavesError::Io)?;
     if !save_accounts::supported(&runtime) {
         return Ok(false);
     }
     let saves = settings_paths(&app).and_then(|paths| paths.saves_folder()).map_err(SavesError::Io)?;
     saves::with_game_closed(&saves, || game_running(&app, &process), |_| {
-        let folder = active_save(&app, &saves).map_err(SavesError::Io)?.folder;
+        let other = if other_save.unwrap_or(false) { save_accounts::nobodys(&saves)? } else { None };
+        let folder = match other {
+            Some(other) => other.folder,
+            None => active_save(&app, &saves).map_err(SavesError::Io)?.folder,
+        };
         let read = folder.is_dir().then(|| progress::read_save(&runtime, &folder)).transpose().map_err(SavesError::Io)?;
         Ok(read.and_then(|read| read.trouble()) == Some(progress::Trouble::Lost))
     })
@@ -2147,10 +2195,10 @@ mod play_answer_tests {
     use serde_json::json;
     use tauri::async_runtime::block_on;
 
-    use super::ask_for_play;
+    use super::{PlayedSave, ask_for_play, launch_args, nobodys_save};
     use crate::save_accounts::{self, ANSWER_FILE, Active, Answer, Moment, Owner, Said, Standing};
     use crate::save_files;
-    use crate::test_support::TempFolder;
+    use crate::test_support::{TempFolder, example_save, files_in};
 
     const ANYA: u64 = 42;
 
@@ -2182,6 +2230,33 @@ mod play_answer_tests {
     }
 
     #[test]
+    fn the_other_save_is_played_for_one_run_and_leaves_the_accounts_as_it_was() {
+        let root = TempFolder::new("play-other");
+        // With nothing of nobody's here, no new save is made for it.
+        assert!(nobodys_save(&root).is_err());
+        example_save(&root, "old", false);
+        fs::remove_dir_all(root.join("azura-save")).unwrap();
+        fs::remove_dir_all(root.join("players")).unwrap();
+        let own = root.join("players/2");
+        save_accounts::mark(&own, ANYA, true).unwrap();
+        save_accounts::confirm(&own, ANYA, Moment { started_at: 2000, revision: 1, generation: 2 }).unwrap();
+        fs::write(own.join(ANSWER_FILE), "of an earlier start").unwrap();
+        let before = files_in(&own);
+
+        let other = nobodys_save(&root).unwrap();
+        assert!(!save_accounts::put_answer(&other, None).unwrap());
+        assert_eq!(other.argument(), "--save_account=none");
+        for offline in [false, true] {
+            assert_eq!(launch_args(None, offline, PlayedSave::Nobodys).unwrap(), ["--network_mode=system_link"]);
+        }
+        assert!(launch_args(Some("K7QM-2XPA"), false, PlayedSave::Nobodys).is_err());
+        // The account's save is as it was, and the next Play opens it.
+        assert_eq!(files_in(&own), before);
+        let next = save_accounts::active(&root, Some(ANYA), None).unwrap();
+        assert_eq!((next.folder.as_path(), next.argument().as_str()), (own.as_path(), "--save_account=42"));
+    }
+
+    #[test]
     fn play_asks_nothing_without_a_progress_to_go_on_from() {
         let nobodys = |active: Active| Active { player: None, owner: Owner::Nobody, ..active };
         let (_first, confirmed) = saves("play-gates", true);
@@ -2201,7 +2276,7 @@ mod play_answer_tests {
 
 #[cfg(test)]
 mod notice_link_tests {
-    use super::{alboria_page_url, launch_args, notice_link_allowed, ALBORIA_DISCORD, room_code_valid, FRIENDS_PATHS};
+    use super::{PlayedSave::Players, alboria_page_url, launch_args, notice_link_allowed, ALBORIA_DISCORD, room_code_valid, FRIENDS_PATHS};
 
     #[test]
     fn the_development_launcher_mutes_the_game_unless_sound_is_on() {
@@ -2240,10 +2315,10 @@ mod notice_link_tests {
 
     #[test]
     fn an_offline_launch_plays_in_system_link() {
-        assert!(launch_args(None, false).unwrap().is_empty());
-        assert_eq!(launch_args(None, true).unwrap(), ["--network_mode=system_link"]);
-        assert_eq!(launch_args(Some("K7QM-2XPA"), false).unwrap(), ["--alboria_join_code=K7QM-2XPA"]);
-        assert!(launch_args(Some("--network_mode=online"), false).is_err());
+        assert!(launch_args(None, false, Players).unwrap().is_empty());
+        assert_eq!(launch_args(None, true, Players).unwrap(), ["--network_mode=system_link"]);
+        assert_eq!(launch_args(Some("K7QM-2XPA"), false, Players).unwrap(), ["--alboria_join_code=K7QM-2XPA"]);
+        assert!(launch_args(Some("--network_mode=online"), false, Players).is_err());
     }
 
     #[test]

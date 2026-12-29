@@ -116,7 +116,7 @@ import { levelImagesDue, levelImagesHold } from "./levelImages.js";
 import { prepareLine, prepareShown, spaceToFree, wholePercent } from "./prepareLine.js";
 import { LOCK_ICON, completedBanner, renderAchievementsPage } from "./achievementsPage.js";
 import { setupAccount } from "./account.js";
-import { setupAccountProgress } from "./accountProgress.js";
+import { restoreQuestion, setupAccountProgress } from "./accountProgress.js";
 import { dayText, setupLegalNotice, setupNoticeScreen } from "./noticeScreen.js";
 import { mirrorSelects, syncMirrors } from "./selectMirror.js";
 import { setupDiagnostics } from "./diagnostics.js";
@@ -650,8 +650,8 @@ const launchErrorMessage = (error) => {
 };
 
 /** Whether the game may open: when files of its save are missing the player is told, and says it. */
-const playsAnyway = async () => {
-  const missing = await saveFilesMissing().catch((error) => {
+const playsAnyway = async (otherSave) => {
+  const missing = await saveFilesMissing(otherSave).catch((error) => {
     console.warn("Whether files of the save are missing could not be known:", error?.detail ?? error);
     return false;
   });
@@ -665,9 +665,10 @@ const playsAnyway = async () => {
 /**
  * Starts the game as the Play button does, installing the runtime first when needed. With
  * `joinCode` (a friend's room or an invitation's, friends.js) the game joins that room once its
- * main menu is up; the result is whether the game started.
+ * main menu is up; the result is whether the game started. With `otherSave` it opens the save here that
+ * the account does not use (accountProgress.js), once and without online; the next Play is the account's.
  */
-const startGame = async (joinCode = null) => {
+const startGame = async (joinCode = null, otherSave = false) => {
   // A newer launcher is downloading: it restarts the launcher, so the game does not start now.
   if (state.updateProgress !== null) return false;
   // A newer launcher was found and the player has not answered yet: Play asks first. Joining a
@@ -704,7 +705,7 @@ const startGame = async (joinCode = null) => {
   try {
     // The native side reads whose save it is from the saved settings.
     if (saveTimer) await persistNow();
-    if (!(await playsAnyway())) {
+    if (!(await playsAnyway(otherSave))) {
       state.game = "idle";
       setLogState("progress.bad.lost", "error");
       renderPlay();
@@ -712,7 +713,7 @@ const startGame = async (joinCode = null) => {
     }
     // With an update pending the game starts without online (system link), see update.js.
     if (offline) console.info(`Starting the game offline: launcher update ${state.update.version} pending.`);
-    await launchGame(joinCode, offline);
+    await launchGame(joinCode, offline, otherSave);
     state.game = "running";
     setLogState("log.running");
   } catch (error) {
@@ -2314,7 +2315,7 @@ const renderSavesConfirm = () => {
   const backup = pending.backup;
   const when = backup?.createdMs ? formatDateTime(backup.createdMs) : backup?.id;
   document.getElementById("saves-confirm-text").textContent =
-    pending.action === "reset" ? t("saves.confirmReset") : t("saves.confirmRestore", { date: when });
+    pending.action === "reset" ? t("saves.confirmReset") : t(restoreQuestion(state.saveStatus), { date: when });
   document.getElementById("saves-confirm-yes").textContent = t(pending.action === "reset" ? "saves.resetConfirm" : "saves.restore");
 };
 
@@ -2620,6 +2621,7 @@ progress = setupAccountProgress({
   formatNumber: (number) => new Intl.NumberFormat(getLocale()).format(number),
   look: accountProgress,
   account: alboriaAccount,
+  playOther: () => startGame(null, true),
   refresh: async () => {
     await refreshAndRenderSaves();
     refreshAchievements();

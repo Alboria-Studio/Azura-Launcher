@@ -15,6 +15,7 @@
 //! seen_revision = 57
 //! undone_told = ["a1…/3"]      # sends the team took off that the player was told of
 //! given_up = ["b2…"]          # streams of the starts with no answer, or given up
+//! other_save_told = true       # the player knows of the save here that nobody owns; left out until then
 //! ```
 //!
 //! A generation is known by its `started_at`: once the service was put back from a copy of its own, two
@@ -244,6 +245,27 @@ pub fn settle(root: &Path, account: u64, standing: Standing) -> io::Result<bool>
     }
     mark(&free.folder, account, false)?;
     Ok(true)
+}
+
+/// The save here that nobody owns, when it has files: the one that the runtime opens with no account. It is
+/// played beside an account's own, which stays as it is.
+pub fn nobodys(root: &Path) -> io::Result<Option<Active>> {
+    let saves = saves_in(root)?;
+    let save = save_of(&saves, None).filter(|save| holds_files(save));
+    Ok(save.map(|save| Active { folder: save.folder.clone(), player: None, owner: save.owner }))
+}
+
+/// Notes in the save `folder` of `account` that the player was told of the one here that nobody owns.
+pub fn tell_other(folder: &Path, account: u64) -> io::Result<()> {
+    write_record(folder, account, &Record { other_told: true, ..record_of(folder) })
+}
+
+/// The same for the save that `account` has in `root`, when it has one.
+pub fn tell_other_of(root: &Path, account: u64) -> io::Result<()> {
+    match save_of(&saves_in(root)?, Some(account)) {
+        Some(save) => tell_other(&save.folder, account),
+        None => Ok(()),
+    }
 }
 
 /// Settles which save `account` plays with a runtime that has one for each account and keeps no progress
@@ -477,6 +499,8 @@ pub struct Record {
     /// until the save goes with a progress: the runtime may have marked the records of Horde and Beast with
     /// one of them, and they are this save's.
     pub given_up: Vec<String>,
+    /// The player was told, playing with this save, of the one here that nobody owns.
+    pub other_told: bool,
 }
 
 /// The record of the save `folder`, empty when there is none.
@@ -499,6 +523,7 @@ pub fn record_of(folder: &Path) -> Record {
         seen: seen(),
         undone_told: texts("undone_told"),
         given_up: texts("given_up"),
+        other_told: document.get("other_save_told").and_then(|told| told.as_bool()).unwrap_or(false),
     }
 }
 
@@ -520,6 +545,11 @@ fn put_record(document: &mut DocumentMut, record: &Record) {
         } else {
             document[key] = value(list.iter().collect::<Array>());
         }
+    }
+    if record.other_told {
+        document["other_save_told"] = value(true);
+    } else {
+        document.remove("other_save_told");
     }
 }
 
@@ -576,6 +606,8 @@ pub fn hand_over(root: &Path, account: u64) -> io::Result<()> {
         None => new_folder(root)?,
     };
     mark(&next, account, false)?;
+    // The player leaves it on purpose: there is nothing to tell them of it.
+    tell_other(&next, account)?;
     // The records of Horde and Beast go with the save, as all it holds does, and so do the marks that say
     // which are its own.
     let record = Record { given_up: record_of(&own.folder).given_up, ..Record::default() };
@@ -944,6 +976,7 @@ mod tests {
         let record = Record {
             undone_told: (0..40).map(|sequence| format!("stream/{sequence}")).collect(),
             given_up: vec!["a stream".into()],
+            other_told: true,
             ..record_of(&root)
         };
         assert_eq!((record.generation, record.started_at, record.seen), (Some(2), Some(1_700_000_000_123), Some(NOW)));
@@ -1015,6 +1048,42 @@ mod tests {
             }
             assert_eq!((owner_of(&root), folder.as_str()), (Owner::Account { id: ANYA, confirmed: false }, ""), "step {step}");
         }
+    }
+
+    #[test]
+    fn the_save_nobody_owns_is_the_one_opened_with_no_account() {
+        let root = TempFolder::new("nobodys");
+        // An empty one is nothing to play nor to tell of.
+        assert_eq!(nobodys(&root).unwrap(), None);
+        old_save(&root);
+        ensure(&active(&root, Some(ANYA), Some(STARTED)).unwrap()).unwrap();
+        let other = nobodys(&root).unwrap().unwrap();
+        assert_eq!((other.folder.as_path(), other.argument().as_str()), (&*root, "--save_account=none"));
+        assert_eq!(other, active(&root, None, None).unwrap());
+        // Once another account takes it, it is nobody's no more.
+        mark(&root, BAIRD, false).unwrap();
+        assert_eq!(nobodys(&root).unwrap(), None);
+    }
+
+    #[test]
+    fn each_accounts_save_remembers_on_its_own_that_the_other_was_told() {
+        let root = TempFolder::new("told");
+        old_save(&root);
+        let folders = [(ANYA, "players/2"), (BAIRD, "players/3")].map(|(account, folder)| (account, root.join(folder)));
+        for (account, folder) in &folders {
+            mark(folder, *account, true).unwrap();
+            confirm(folder, *account, NOW).unwrap();
+        }
+        let [(_, anyas), (_, bairds)] = &folders;
+        tell_other_of(&root, ANYA).unwrap();
+        assert!(record_of(anyas).other_told && !record_of(bairds).other_told);
+        // It stays through a later progress, and nothing else of the record changes.
+        assert_eq!(record_of(anyas), Record { other_told: true, ..record_of(bairds) });
+        confirm(anyas, ANYA, Moment { revision: 8, ..NOW }).unwrap();
+        assert!(record_of(anyas).other_told);
+        // An account with no save here has nowhere to note it, and nobody's save is not touched.
+        tell_other_of(&root, 5).unwrap();
+        assert!(!root.join(OWNER_FILE).exists());
     }
 
     #[test]

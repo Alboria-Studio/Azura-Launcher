@@ -348,6 +348,7 @@
     "kindOther": "Sicherung",
     "confirmReset": "Deine Spielstände werden gesichert und gelöscht, und die Kampagne beginnt von vorn. Fortfahren?",
     "confirmRestore": "Deine aktuellen Spielstände werden durch die Sicherung vom {date} ersetzt. Fortfahren?",
+    "confirmRestoreAccount": "Deine aktuellen Spielstände werden durch die Sicherung vom {date} ersetzt. Die Kontrollpunkte der Sicherung bleiben, aber beim Öffnen des Spiels sind Level, Kapitel und Erfolge wieder die deines Kontos. Fortfahren?",
     "repairedToast": "Defekte Kontrollpunkte entfernt: {count}",
     "repairedNone": "Nichts zu reparieren: alle Kontrollpunkte sind vollständig",
     "resetToast": "Spielstände gelöscht. Vorher wurde eine Sicherung erstellt.",
@@ -833,6 +834,15 @@
     "back": {
       "title": "Welchen Fortschritt möchtest du behalten?",
       "text": "Alboria ist zu einer früheren Kopie zurückgekehrt, und der Fortschritt deines Kontos ist älter als der dieses Computers."
+    },
+    "other": {
+      "window": "Auf diesem Computer gibt es einen weiteren Spielstand",
+      "title": "Weiterer Spielstand auf diesem Computer",
+      "text": "Dein Konto verwendet ihn nicht. Er bleibt unverändert erhalten und du kannst ihn ohne Internet spielen.",
+      "kept": "Mit deinem Konto spielst du mit dem Fortschritt des Kontos. Der Spielstand dieses Computers bleibt unverändert erhalten: Er wird weder gelöscht noch zu deinem Konto hinzugefügt.",
+      "how": "Du kannst ihn jederzeit ohne Internet spielen: Kampagne, Lokal und System Link. Was du darin verdienst, bleibt auf diesem Computer.",
+      "later": "Unter Spielstände kannst du beide wieder ansehen.",
+      "play": "Mit dem Spielstand dieses Computers spielen"
     }
   },
   "legal": {

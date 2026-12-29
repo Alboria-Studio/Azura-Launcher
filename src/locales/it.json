@@ -348,6 +348,7 @@
     "kindOther": "Backup",
     "confirmReset": "I tuoi salvataggi verranno copiati e cancellati, e la campagna ricomincerà dall'inizio. Continuare?",
     "confirmRestore": "I tuoi salvataggi attuali verranno sostituiti dal backup del {date}. Continuare?",
+    "confirmRestoreAccount": "I tuoi salvataggi attuali verranno sostituiti dal backup del {date}. I checkpoint del backup restano, ma quando aprirai il gioco il livello, i capitoli e gli obiettivi torneranno a essere quelli del tuo account. Continuare?",
     "repairedToast": "Checkpoint danneggiati rimossi: {count}",
     "repairedNone": "Niente da riparare: tutti i checkpoint sono completi",
     "resetToast": "Salvataggi cancellati. Prima è stato fatto un backup.",
@@ -833,6 +834,15 @@
     "back": {
       "title": "Quali progressi vuoi conservare?",
       "text": "Alboria è tornata a una copia precedente e i progressi del tuo account sono più vecchi di quelli di questo computer."
+    },
+    "other": {
+      "window": "C'è un altro salvataggio su questo computer",
+      "title": "Altro salvataggio su questo computer",
+      "text": "Il tuo account non lo usa. Si conserva così com'è e puoi giocarlo senza internet.",
+      "kept": "Con il tuo account giochi con i progressi dell'account. Il salvataggio di questo computer si conserva così com'è: non si cancella e non si somma al tuo account.",
+      "how": "Puoi giocarlo quando vuoi, senza internet: campagna, Locale e System Link. Quello che guadagni lì resta su questo computer.",
+      "later": "Puoi rivedere entrambi in Salvataggi.",
+      "play": "Gioca quello di questo computer"
     }
   },
   "legal": {

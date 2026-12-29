@@ -50,6 +50,15 @@ pub enum Sending {
     Waiting,
 }
 
+/// A save here that the account does not use: nobody owns it, and it holds progress.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OtherSave {
+    #[serde(flatten)]
+    pub figures: Figures,
+    /// The player was told of it, playing with this account's save.
+    pub told: bool,
+}
+
 /// How the account's progress and the save here are, for the interface.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,6 +78,8 @@ pub struct Look {
     pub corrected: bool,
     /// The save here can be left for another account.
     pub can_leave: bool,
+    /// Only for `Case::Active`, once the player was told what is sent.
+    pub other: Option<OtherSave>,
     /// What `account` says, for which save is played.
     #[serde(skip)]
     pub standing: Standing,
@@ -426,9 +437,12 @@ impl AccountSave<'_> {
             }
         }
         let sending = read.as_ref().filter(|_| case == Case::Active);
+        let account = progress::account_in(answer);
+        let shows_other = case == Case::Active && self.told && account.is_some();
         Ok(Look {
             case,
-            account: progress::account_in(answer),
+            other: if shows_other { self.other(&active.folder)? } else { None },
+            account,
             here: read.as_ref().map(|read| read.figures(saves::last_saved(&active.folder))),
             sending: sending.map(|read| if waits(read, answer) { Sending::Waiting } else { Sending::Saved }),
             trouble: read.as_ref().filter(|_| case == Case::Unreadable).and_then(SaveRead::trouble),
@@ -438,6 +452,17 @@ impl AccountSave<'_> {
             can_leave: case == Case::Choose && save_accounts::can_hand_over(self.root, self.account)?,
             standing,
         })
+    }
+
+    /// The save here that nobody owns, when it holds progress, beside the account's in `folder`.
+    fn other(&self, folder: &Path) -> Result<Option<OtherSave>, AlboriaError> {
+        let Some(other) = save_accounts::nobodys(self.root)?.filter(|other| other.folder != folder) else {
+            return Ok(None);
+        };
+        let read = (self.read)(&other.folder).map_err(|error| log::warn!("The save that nobody owns was not read: {error}")).ok();
+        let read = read.filter(|read| read.agrees(other.owner) && read.state == SaveState::Progress);
+        let told = save_accounts::record_of(folder).other_told;
+        Ok(read.map(|read| OtherSave { figures: read.figures(saves::last_saved(&other.folder)), told }))
     }
 
     /// Notes in the save `folder` how far the account's progress is, and says whether the team took
@@ -468,6 +493,15 @@ impl AccountSave<'_> {
             // Only those of this generation: the others are never listed again.
             record.undone_told = progress::undone_in(answer, true);
             save_accounts::write_record(&here.active.folder, self.account, &record)?;
+        }
+        self.look_with(answer, false)
+    }
+
+    /// The player was told of the save here that the account does not use.
+    pub fn saw_other(&self, answer: &Value) -> Result<Look, AlboriaError> {
+        let here = self.here(answer)?;
+        if is_confirmed(&here.active) {
+            save_accounts::tell_other(&here.active.folder, self.account)?;
         }
         self.look_with(answer, false)
     }
@@ -1107,6 +1141,61 @@ mod tests {
         assert_eq!((case.owner(), case.files()), (Owner::Nobody, before));
         assert!(case.join().is_err());
         assert_eq!(save_accounts::saves_in(&case.saves()).unwrap()[1].owner, CONFIRMED);
+    }
+
+    #[test]
+    fn a_save_that_the_account_does_not_use_is_told_once_for_each_account() {
+        const BAIRD: u64 = 77;
+        let case = Case::with_save("other", others(false), "old");
+        let before = case.files();
+        let answer = case.service.answer();
+        let told = |look: Look| look.other.map(|other| other.told);
+        let look = case.look().unwrap();
+        let other = look.other.clone().unwrap();
+        assert_eq!((look.case, other.figures.level, other.figures.achievements, other.told), (Case_::Active, Some(47), 1, false));
+        // Put off, it is told again; seen, never more with this account.
+        assert_eq!(told(case.look().unwrap()), Some(false));
+        assert_eq!(told(case.run(|save| save.saw_other(&answer)).unwrap()), Some(true));
+        assert_eq!(told(case.look().unwrap()), Some(true));
+        // Another account on this computer has not been told.
+        assert_eq!(told(case.run_as(BAIRD, |save| save.look(&answer)).unwrap()), Some(false));
+        // Nothing was sent, and that save is as it was.
+        assert_eq!((case.service.sent(), case.owner(), case.files()), (0, Owner::Nobody, before));
+        // It is gone with the save.
+        for (path, _) in example_files("old", true) {
+            fs::remove_file(case.saves().join(path)).unwrap();
+        }
+        assert_eq!(case.look().unwrap().other, None);
+    }
+
+    #[test]
+    fn a_save_played_before_there_was_an_answer_is_told_when_it_comes() {
+        let case = Case::with_save("other-late", others(false), "old");
+        // With no connection the account plays the save that nobody owns.
+        let offline = save_accounts::active(&case.saves(), Some(ANYA), None).unwrap();
+        assert_eq!((offline.folder, offline.player), (case.saves(), None));
+        case.play("", "played");
+        let look = case.look().unwrap();
+        assert_eq!((look.case, look.other.map(|other| other.told)), (Case_::Active, Some(false)));
+    }
+
+    #[test]
+    fn no_other_save_is_told_where_there_is_none_to_play() {
+        // Before the notice of what is sent nothing else is told.
+        let case = Case::with_save("other-untold", others(false), "old");
+        case.told.set(false);
+        assert_eq!(case.look().unwrap().other, None);
+        // The account's own save is no other, nor is one with nothing in it or that cannot be read well.
+        let case = Case::with_save("other-own", none(), "old");
+        assert_eq!(case.choose().unwrap().other, None);
+        assert_eq!(case.look().unwrap().other, None);
+        assert_eq!(Case::new("other-none", others(false)).look().unwrap().other, None);
+        for mark in ["damaged", "incomplete", "unread"] {
+            let look = Case::with_save("other-unread", others(false), mark).look().unwrap();
+            assert_eq!((look.case, look.other), (Case_::Active, None), "{mark}");
+        }
+        // While the player still has a choice about that save, the question is another.
+        assert_eq!(Case::with_save("other-choice", others(true), "old").look().unwrap().other, None);
     }
 
     #[test]
@@ -1899,6 +1988,8 @@ mod tests {
         let look = case.run(|save| save.leave(&answer)).unwrap();
         // This account starts anew, and the save waits as it was for the one that signs in next.
         assert_eq!((look.case, look.started_empty, case.owner(), case.files()), (Case_::Active, true, Owner::Nobody, before.clone()));
+        // The player left it on purpose: it can be played, and is not told as news.
+        assert_eq!(look.other.map(|other| other.told), Some(true));
         case.service.progress.replace(none());
         let look = case.run_as(BAIRD, |save| save.look(&answer)).unwrap();
         assert_eq!((look.case, case.owner()), (Case_::Choose, Owner::Account { id: BAIRD, confirmed: false }));
