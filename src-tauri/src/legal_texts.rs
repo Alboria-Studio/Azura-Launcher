@@ -103,5 +103,12 @@ mod tests {
         // Each text on its own; and an older one than was shown is no news.
         assert_eq!(new(Some("2026-12-30"), Some("2026-12-23")), [Document::Terms]);
         assert_eq!(new(Some("2027-06-01"), Some("2025-01-01")), [Document::Privacy]);
+        // The two are of different days, either one the later.
+        for (terms, privacy) in [("2026-12-27", "2026-12-28"), ("2026-12-28", "2026-12-27")] {
+            let texts = texts_in(&answer(terms, privacy));
+            assert_eq!(texts.iter().map(|text| text.version.as_str()).collect::<Vec<_>>(), [terms, privacy]);
+            let shown = |document| Some(if document == Document::Terms { terms } else { "2026-12-23" }.to_owned());
+            assert_eq!(not_shown(texts, shown).iter().map(|text| text.document).collect::<Vec<_>>(), [Document::Privacy]);
+        }
     }
 }

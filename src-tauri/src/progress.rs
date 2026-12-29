@@ -23,8 +23,56 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::save_accounts::{Moment, Owner, Standing};
+use crate::alboria::AlboriaError;
+use crate::save_accounts::{Moment, Owner, Said, Standing};
 use crate::save_files::{self, Print};
+use crate::wave_records;
+
+/// How long the start of the game waits, at most, for how the account's progress is, signing in included.
+pub const PLAY_WAIT: Duration = Duration::from_secs(3);
+
+/// The route that says how the account's progress is and, with the name of the `stream` that this save's
+/// sends go in, how far the service has taken it.
+pub fn state_route(stream: Option<&str>) -> String {
+    let Some(stream) = stream else {
+        return ROUTE.to_owned();
+    };
+    let mut route = format!("{ROUTE}?stream=");
+    for byte in stream.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            route.push(char::from(byte));
+        } else {
+            route.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    route
+}
+
+/// What the service says to `request`, about an account's progress, for the game that is about to start: its
+/// answer, or that it has no such thing (404), and only within `limit`. Anything else is `None`, at once when
+/// the request fails: the game starts without it, and asks by itself. The log never has who asks nor for what.
+pub async fn answer_for_play(limit: Duration, request: impl Future<Output = Result<Value, AlboriaError>>) -> Option<Said> {
+    let asked = Instant::now();
+    let said = match tokio::time::timeout(limit, request).await {
+        Ok(Ok(answer)) if answer.is_object() => Said::Answer(answer),
+        Ok(Ok(_)) => {
+            log::info!("The game starts without the account's progress: the answer cannot be read");
+            return None;
+        }
+        Ok(Err(error)) if error.status == 404 => Said::NotFound,
+        Ok(Err(error)) => {
+            log::info!("The game starts without the account's progress: {} {}", error.status, error.error);
+            return None;
+        }
+        Err(_) => {
+            log::info!("The game starts without the account's progress: no answer in {} s", limit.as_secs_f32());
+            return None;
+        }
+    };
+    let status = if said == Said::NotFound { 404 } else { 200 };
+    log::info!("The account's progress was answered in {} ms: {status}", asked.elapsed().as_millis());
+    Some(said)
+}
 
 /// The route of the account's progress: read, and started or reset under it.
 pub const ROUTE: &str = "/v1/azura/progress";
@@ -271,18 +319,22 @@ impl SaveRead {
         }
     }
 
-    /// The body that starts the account's progress, with names of its own: from this save's values, or
-    /// from nothing when `empty`. `None` when that may not be sent for this save.
-    pub fn start_body(&self, empty: bool) -> Result<Option<Value>, String> {
+    /// The body that starts the account's progress, with names of its own: from this save's values and
+    /// `records` (`wave_records::for_start`), or from nothing when `empty`. `None` when that may not be sent
+    /// for this save: one with no values needs records that hold something.
+    pub fn start_body(&self, empty: bool, records: &[Value]) -> Result<Option<Value>, String> {
         match self.state {
             SaveState::Progress => {}
-            SaveState::Empty if empty => {}
+            SaveState::Empty if empty || wave_records::hold_something(records) => {}
             SaveState::Empty | SaveState::Incomplete | SaveState::Damaged => return Ok(None),
         }
         let mut body = json!({ "request": random_id()?, "stream": random_id()?, "table": self.table, "empty": empty });
         if !empty {
             body["values"] = json!(self.values);
             body["achievements"] = json!(self.achievements);
+            if !records.is_empty() {
+                body["records"] = json!(records);
+            }
         }
         Ok(Some(body))
     }
@@ -556,7 +608,7 @@ mod tests {
             }
             body
         };
-        let start = || read_output(&line("progress")).unwrap().start_body(false).unwrap().unwrap();
+        let start = || read_output(&line("progress")).unwrap().start_body(false, &[]).unwrap().unwrap();
         assert_ne!(start()["request"], start()["request"]);
         let body = named(start());
         let expected = json!({
@@ -566,13 +618,19 @@ mod tests {
         });
         assert_eq!(body, expected);
         for state in ["empty", "progress"] {
-            let empty = read_output(&line(state)).unwrap().start_body(true).unwrap().unwrap();
+            let empty = read_output(&line(state)).unwrap().start_body(true, &[]).unwrap().unwrap();
             assert_eq!(named(empty), json!({ "request": "r", "stream": "s", "table": 2, "empty": true }));
         }
-        assert_eq!(read_output(&line("empty")).unwrap().start_body(false).unwrap(), None);
+        assert_eq!(read_output(&line("empty")).unwrap().start_body(false, &[]).unwrap(), None);
+        // With no values, records that hold something are enough, and an empty start never has any.
+        let record = |wave: u64| [json!({ "mode": "horde", "map": "m", "difficulty": "d", "wave": wave, "score": 0 })];
+        assert_eq!(read_output(&line("empty")).unwrap().start_body(false, &record(0)).unwrap(), None);
+        let body = read_output(&line("empty")).unwrap().start_body(false, &record(1)).unwrap().unwrap();
+        assert_eq!((&body["empty"], &body["records"]), (&json!(false), &json!(record(1))));
+        assert!(read_output(&line("progress")).unwrap().start_body(true, &record(1)).unwrap().unwrap().get("records").is_none());
         for state in ["incomplete", "damaged"] {
             for empty in [false, true] {
-                assert_eq!(read_output(&line(state)).unwrap().start_body(empty).unwrap(), None, "{state}");
+                assert_eq!(read_output(&line(state)).unwrap().start_body(empty, &record(1)).unwrap(), None, "{state}");
             }
         }
     }
@@ -761,5 +819,43 @@ mod tests {
         assert!(stand_in(&format!("echo '{answer}'; exit 1")).is_err());
         std::fs::remove_file(&program).unwrap();
         assert!(read_save(&runtime, Path::new("/Saves")).is_err());
+    }
+
+    #[test]
+    fn the_start_of_the_game_waits_for_a_good_answer_and_no_longer_than_its_limit() {
+        use tauri::async_runtime::block_on;
+        let good = json!({ "state": "started", "started_at": 1000, "revision": 5, "generation": 1, "empty_start": false, "values": {} });
+        let ask = |limit: u64, after: u64, result: Result<Value, AlboriaError>| {
+            let asked = Instant::now();
+            let request = async {
+                tokio::time::sleep(Duration::from_millis(after)).await;
+                result
+            };
+            (block_on(answer_for_play(Duration::from_millis(limit), request)), asked.elapsed())
+        };
+        assert_eq!(ask(5000, 0, Ok(good.clone())).0, Some(Said::Answer(good.clone())));
+        // Whatever the service says of the progress is the game's to read.
+        assert_eq!(ask(5000, 0, Ok(json!({ "state": "none" }))).0, Some(Said::Answer(json!({ "state": "none" }))));
+        // An answer that comes too late is not waited for.
+        let (answer, waited) = ask(100, 20_000, Ok(good.clone()));
+        assert!(answer.is_none() && waited >= Duration::from_millis(100) && waited < Duration::from_secs(10), "{waited:?}");
+        // One that is not an answer is none.
+        for other in [Value::Null, json!("text"), json!([good])] {
+            assert_eq!(ask(5000, 0, Ok(other.clone())).0, None, "{other}");
+        }
+        let refused = |status: u16, error: &str| ask(20_000, 0, Err(AlboriaError { status, ..AlboriaError::local_error(error, "") }));
+        assert_eq!(refused(404, "not_found").0, Some(Said::NotFound));
+        for (status, error) in [(0, "network"), (0, "progressChanged"), (400, "bad_request"), (401, "not_signed_in"), (403, "banned"), (429, "slow_down"), (500, "server"), (503, "server")] {
+            let (answer, waited) = refused(status, error);
+            assert!(answer.is_none() && waited < Duration::from_secs(10), "{status} {error}");
+        }
+        assert_eq!(PLAY_WAIT, Duration::from_secs(3));
+    }
+
+    #[test]
+    fn the_name_of_the_stream_goes_encoded_in_the_address() {
+        assert_eq!(state_route(None), "/v1/azura/progress");
+        assert_eq!(state_route(Some("aB3_-x")), "/v1/azura/progress?stream=aB3_-x");
+        assert_eq!(state_route(Some("a b&c=d#e/f?g%+ñ")), "/v1/azura/progress?stream=a%20b%26c%3Dd%23e%2Ff%3Fg%25%2B%C3%B1");
     }
 }

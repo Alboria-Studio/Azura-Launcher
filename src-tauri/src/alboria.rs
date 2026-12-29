@@ -1073,4 +1073,22 @@ mod tests {
         assert_eq!(ask(&alboria, 42).unwrap_err().error, "progressChanged");
         assert_eq!(ask(&alboria, 77).unwrap_err().error, "network");
     }
+
+    #[test]
+    fn signing_in_counts_in_what_the_start_of_the_game_waits() {
+        let identity = Identity { xuid: OFFLINE_XUID_PREFIX, machine_id: [0; 6], key_seed: [0; 32] };
+        // It takes the connection and never answers, and nobody is signed in yet.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let ask = |address: String| {
+            let alboria = Alboria::default();
+            *alboria.base.lock().unwrap() = address;
+            let asked = std::time::Instant::now();
+            let request = alboria.request_of(42, &identity, "Anya", crate::progress::ROUTE, None);
+            let answer = tauri::async_runtime::block_on(crate::progress::answer_for_play(Duration::from_millis(300), request));
+            (answer, asked.elapsed())
+        };
+        let (answer, waited) = ask(format!("http://{}", silent.local_addr().unwrap()));
+        assert!(answer.is_none() && waited < Duration::from_secs(10), "{waited:?}");
+        assert_eq!(ask("http://127.0.0.1:9".into()).0, None);
+    }
 }
