@@ -1,0 +1,39 @@
+# Builds the runtime's Linux and Windows kits and drops them, to see early whether they build on the systems
+# we do not have. It publishes nothing. It runs on each push to this branch, ci/try-kit, which is never merged:
+# the runtime's ref is the one written below.
+
+name: Try kit
+
+on:
+  push:
+    branches: [ci/try-kit]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-kit
+  cancel-in-progress: true
+
+jobs:
+  kit:
+    name: Kit
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-kit.yml@5d60c176e92d3d147dea68908e75690b1abfa194
+    with:
+      tools_ref: 5d60c176e92d3d147dea68908e75690b1abfa194
+      publish: false
+      platforms: '["linux-amd64", "win-amd64"]'
+      runtime_repository: Alboria-Studio/Azura
+      ref: 9bc5b984
+      launcher_version: 0.8.2
+      kind: test
+      archive_prefix: azura-kit
+      linux_toolchain_image: ghcr.io/alboria-studio/azura-toolchain:jammy-2
+      sdk_version: 0.10.0
+      r2_bucket: azura-updates
+      # The S3-compatible endpoint of the Cloudflare account that holds the bucket (not a secret).
+      r2_endpoint: https://6055806f7858e57c2d2e0cf2ebd30105.r2.cloudflarestorage.com
+    secrets:
+      RUNTIME_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
