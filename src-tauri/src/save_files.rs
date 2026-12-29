@@ -25,6 +25,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -66,6 +67,10 @@ const SENDS: &str = "azura-save/sends";
 /// The empty file a game holds a lock on while it runs on the save. It never leaves its place: a file
 /// put there instead would not have the lock.
 const LOCK_FILE: &str = "azura-save/in-use.lock";
+/// How long that lock has to stay taken to say that a game runs. On Linux a program that the launcher starts
+/// has, for an instant, a copy of every file open in it, and a lock lasts until its last copy is closed: one
+/// that the launcher let go in that instant still looks taken.
+const LOCK_WAIT: Duration = Duration::from_millis(300);
 /// The folder of the player's finds, which go to the account on their own.
 const FINDS: &str = "finds";
 const SWAP: &str = "azura-save/swap";
@@ -685,21 +690,31 @@ pub fn is_in_use(error: &io::Error) -> bool {
 }
 
 /// Takes the lock that a game holds while it runs on `save`, until what this returns is dropped; an
-/// error (`is_in_use`) when a game has it. `None` when no game has ever run on the save with a lock, or
-/// the disk has none, as some network folders: the runtime goes on without it there too.
+/// error (`is_in_use`) when a game has it, which is known after LOCK_WAIT. `None` when no game
+/// has ever run on the save with a lock, or the disk has none, as some network folders: the runtime goes on
+/// without it there too.
 pub fn lock(save: &Path) -> io::Result<Option<File>> {
+    lock_within(save, LOCK_WAIT)
+}
+
+/// `lock`, trying for as long as `wait` while it is taken.
+fn lock_within(save: &Path, wait: Duration) -> io::Result<Option<File>> {
     let path = within(save, LOCK_FILE);
     let file = match File::open(&path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(at(&path, error)),
     };
-    match file.try_lock() {
-        Ok(()) => Ok(Some(file)),
-        Err(fs::TryLockError::WouldBlock) => Err(io::Error::other(InUse(save.to_path_buf()))),
-        Err(fs::TryLockError::Error(error)) => {
-            log::warn!("{} cannot be locked: {error}", path.display());
-            Ok(None)
+    let until = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < until => std::thread::sleep(Duration::from_millis(15)),
+            Err(fs::TryLockError::WouldBlock) => return Err(io::Error::other(InUse(save.to_path_buf()))),
+            Err(fs::TryLockError::Error(error)) => {
+                log::warn!("{} cannot be locked: {error}", path.display());
+                return Ok(None);
+            }
         }
     }
 }
@@ -923,6 +938,31 @@ mod tests {
         drop(stage(&root, &[], Scope::Whole).unwrap());
         assert_eq!(files_in(&root), before);
         assert!(example_files("old", false).iter().all(|file| before.contains(file)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_that_a_started_program_has_a_copy_of_is_waited_for() {
+        use std::process::{Command, Stdio};
+
+        let save = TempFolder::new("lock-copy");
+        fs::create_dir_all(within(&save, OWN_FOLDER)).unwrap();
+        fs::write(within(&save, LOCK_FILE), "").unwrap();
+        let ours = lock(&save).unwrap().unwrap();
+        // It has the only copy of the locked file, as its output, until its input ends.
+        let mut program = Command::new("/bin/sh").args(["-c", "read end"]).stdin(Stdio::piped()).stdout(ours).spawn().unwrap();
+        let asked = Instant::now();
+        assert!(is_in_use(&lock(&save).unwrap_err()));
+        assert!(asked.elapsed() >= LOCK_WAIT);
+        let input = program.stdin.take();
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(input);
+        });
+        // Much longer than it takes, for a machine that is busy.
+        assert!(lock_within(&save, Duration::from_secs(30)).unwrap().is_some());
+        ends.join().unwrap();
+        program.wait().unwrap();
     }
 
     #[test]
