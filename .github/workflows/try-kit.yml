@@ -22,9 +22,9 @@ jobs:
     with:
       tools_ref: 5d60c176e92d3d147dea68908e75690b1abfa194
       publish: false
-      platforms: '["win-amd64"]'
+      platforms: '["linux-amd64","win-amd64"]'
       runtime_repository: Alboria-Studio/Azura
-      ref: try/kit-082
+      ref: efff7fdfcf241171c618d146b527d4f547c7669c
       launcher_version: 0.8.2
       kind: test
       archive_prefix: azura-kit
