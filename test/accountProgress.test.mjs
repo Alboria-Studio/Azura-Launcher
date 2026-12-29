@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
 import { dayText, legalNotice, setupNoticeScreen } from "../src/noticeScreen.js";
-import { eraseMode, otherComputers, rowFor, windowFor } from "../src/accountProgress.js";
+import { eraseMode, otherComputers, otherSave, restoreQuestion, rowFor, setupAccountProgress, windowFor } from "../src/accountProgress.js";
 
 const NETWORK = { status: 0, error: "network" };
 
@@ -152,6 +152,206 @@ test("a question asked before playing waits for its answer", async (t) => {
     page.back();
     assert.deepEqual([await no, page.open()], [false, false]);
   }
+});
+
+/** The look of an account with progress, beside a save here that it does not use. */
+const beside = (told, more = {}) => ({
+  case: "active",
+  sending: "saved",
+  account: { figures: { level: 62, achievements: 41, savedMs: 2 }, startedMs: 1, startedOn: "Windows" },
+  here: { level: null, achievements: 0 },
+  other: { level: 47, achievements: 28, savedMs: 1, told },
+  ...more,
+});
+
+test("the other save here is told until the player knows, after any question", () => {
+  assert.equal(windowFor(beside(false)), "other");
+  assert.equal(windowFor(beside(true)), null);
+  assert.equal(windowFor(beside(false, { other: null })), null);
+  assert.equal(windowFor(beside(false, { corrected: true })), "corrected");
+  assert.equal(windowFor(beside(false, { case: "join" })), "join");
+  // Told or not, it can be looked at while it is there, but not before the notice of what is sent.
+  assert.ok(otherSave(beside(true)) && otherSave(beside(false)));
+  for (const look of [null, beside(true, { needsTelling: true }), beside(true, { case: "unknown" }), beside(true, { account: null })]) {
+    assert.equal(otherSave(look), null);
+  }
+});
+
+test("restoring says what does not stay only in a save that goes with the account", () => {
+  assert.equal(restoreQuestion({ keepsProgress: true, inAccount: true }), "saves.confirmRestoreAccount");
+  for (const status of [null, {}, { keepsProgress: true, inAccount: false }, { keepsProgress: false, inAccount: true }]) {
+    assert.equal(restoreQuestion(status), "saves.confirmRestore");
+  }
+});
+
+/** The windows and rows of the account's progress on a page of its own; `answers` gives each step's look. */
+const progressPage = (t, answers) => {
+  class Element {
+    constructor() {
+      Object.assign(this, { children: [], hidden: true, disabled: false, isConnected: true, listeners: {}, dataset: {}, className: "", textContent: "" });
+      this.classList = { toggle() {} };
+    }
+    get lastElementChild() {
+      return this.children.at(-1);
+    }
+    append(...children) {
+      this.children.push(...children);
+    }
+    replaceChildren(...children) {
+      this.children = children;
+    }
+    addEventListener(name, run) {
+      this.listeners[name] = run;
+    }
+    querySelector() {
+      return this.children.find((child) => "padBack" in child.dataset) ?? null;
+    }
+    focus() {
+      page.activeElement = this;
+    }
+  }
+  const elements = {};
+  const get = (id) => (elements[id] ??= new Element());
+  const keys = [];
+  const page = {
+    activeElement: null,
+    getElementById: get,
+    createElement: () => new Element(),
+    querySelectorAll: () => [get("progress-window")],
+    addEventListener: (name, run) => keys.push(run),
+  };
+  const before = [globalThis.document, globalThis.MutationObserver, console.warn, console.info];
+  globalThis.document = page;
+  globalThis.MutationObserver = class {
+    observe() {}
+  };
+  console.warn = console.info = () => {};
+  t.after(() => ([globalThis.document, globalThis.MutationObserver, console.warn, console.info] = before));
+  const seen = { steps: [], played: 0, toasts: [] };
+  const state = { account: "alboria", saveStatus: { keepsProgress: true, inAccount: true }, userName: "Anya" };
+  const ready = { now: true };
+  const progress = setupAccountProgress({
+    state,
+    t: (key) => key,
+    toast: (text) => seen.toasts.push(text),
+    formatWhen: String,
+    formatDay: String,
+    formatNumber: String,
+    look: async (step) => {
+      seen.steps.push(step);
+      const answer = answers[step]();
+      if (answer.error) throw answer;
+      return answer;
+    },
+    account: async () => ({ devices: [] }),
+    playOther: () => seen.played++,
+    refresh: async () => {},
+    ready: () => ready.now,
+    showBackups() {},
+    notices: { announce() {}, withdraw() {} },
+    readNotice() {},
+    write() {},
+    errorText: (error) => error.error,
+  });
+  return {
+    progress,
+    seen,
+    ready,
+    open: () => !get("progress-window").hidden,
+    title: () => get("progress-title").textContent,
+    row: () => !get("other-save-row").hidden,
+    rowButton: get("other-save-button"),
+    press: (text) => get("progress-actions").children.find((button) => button.textContent === text).listeners.click(),
+    focused: () => page.activeElement?.textContent,
+    escape: () => keys.forEach((run) => run({ key: "Escape", preventDefault() {} })),
+    back: () => get("progress-window").listeners["pad-back"](),
+  };
+};
+const PLAY = "progress.other.play";
+const GO_ON = "progress.notice.yes";
+
+test("the other save is told once, and its row stays to see both again", async (t) => {
+  let told = false;
+  const page = progressPage(t, { look: () => beside(told), sawOther: () => beside((told = true)) });
+  await page.progress.read();
+  assert.deepEqual([page.open(), page.title(), page.focused(), page.row()], [true, "progress.other.window", GO_ON, true]);
+  await page.press(GO_ON);
+  assert.deepEqual([page.open(), page.row(), page.seen.steps], [false, true, ["look", "sawOther"]]);
+  // Another player, or the launcher opened again: it does not come back by itself.
+  page.progress.forget();
+  assert.equal(page.row(), false);
+  await page.progress.read();
+  assert.deepEqual([page.open(), page.row()], [false, true]);
+  // Seen again from the row, a new look does not close it, and Continue asks nothing of the service.
+  page.rowButton.listeners.click();
+  await page.progress.read();
+  assert.equal(page.open(), true);
+  await page.press(GO_ON);
+  assert.deepEqual([page.open(), page.seen.steps.filter((step) => step === "sawOther").length], [false, 1]);
+});
+
+test("Escape and a controller's Back put the other save off until the launcher opens again", async (t) => {
+  for (const leave of ["escape", "back"]) {
+    const page = progressPage(t, { look: () => beside(false) });
+    await page.progress.read();
+    page[leave]();
+    await page.progress.read();
+    assert.deepEqual([page.open(), page.row(), page.seen.steps], [false, true, ["look", "look"]], leave);
+    page.progress.forget();
+    await page.progress.read();
+    assert.equal(page.open(), true, leave);
+  }
+});
+
+test("the button plays the other save and asks nothing of the service", async (t) => {
+  for (const told of [false, true]) {
+    const page = progressPage(t, { look: () => beside(told) });
+    await page.progress.read();
+    if (told) page.rowButton.listeners.click();
+    page.press(PLAY);
+    assert.deepEqual([page.open(), page.seen.played, page.seen.steps], [false, 1, ["look"]]);
+  }
+});
+
+test("the window and the row go when that save goes, and wait while the game runs", async (t) => {
+  let other = beside(false);
+  const page = progressPage(t, { look: () => other });
+  page.ready.now = false;
+  await page.progress.read();
+  assert.deepEqual([page.open(), page.row()], [false, false]);
+  page.ready.now = true;
+  await page.progress.read();
+  assert.equal(page.open(), true);
+  // The game starts: the window closes and the row's button waits.
+  page.ready.now = false;
+  page.progress.render();
+  assert.deepEqual([page.open(), page.row(), page.rowButton.disabled], [false, true, true]);
+  page.ready.now = true;
+  page.progress.render();
+  assert.equal(page.rowButton.disabled, false);
+  page.rowButton.listeners.click();
+  other = beside(false, { other: null });
+  await page.progress.read();
+  assert.deepEqual([page.open(), page.row()], [false, false]);
+});
+
+test("the other save is told when the first answer comes late", async (t) => {
+  let answer = NETWORK;
+  const page = progressPage(t, { look: () => answer });
+  await page.progress.read();
+  assert.deepEqual([page.open(), page.row()], [false, false]);
+  answer = beside(false);
+  await page.progress.read();
+  assert.deepEqual([page.open(), page.row()], [true, true]);
+});
+
+test("a Continue that does not reach the service leaves the window, and Escape closes it", async (t) => {
+  const page = progressPage(t, { look: () => beside(false), sawOther: () => NETWORK });
+  await page.progress.read();
+  await page.press(GO_ON);
+  assert.deepEqual([page.open(), page.seen.toasts], [true, ["network"]]);
+  page.escape();
+  assert.equal(page.open(), false);
 });
 
 test("without an answer the row says at most that there is no connection", () => {

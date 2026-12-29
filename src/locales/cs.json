@@ -348,6 +348,7 @@
     "kindOther": "Záloha",
     "confirmReset": "Uložené hry se zálohují a smažou a kampaň začne od začátku. Pokračovat?",
     "confirmRestore": "Aktuální uložené hry budou nahrazeny zálohou z {date}. Pokračovat?",
+    "confirmRestoreAccount": "Aktuální uložené hry budou nahrazeny zálohou z {date}. Checkpointy ze zálohy zůstanou, ale po spuštění hry se úroveň, kapitoly a úspěchy vrátí na hodnoty z vašeho účtu. Pokračovat?",
     "repairedToast": "Odstraněno poškozených checkpointů: {count}",
     "repairedNone": "Není co opravovat: všechny checkpointy jsou úplné",
     "resetToast": "Uložené hry smazány. Předtím byla vytvořena záloha.",
@@ -833,6 +834,15 @@
     "back": {
       "title": "Který postup si chcete nechat?",
       "text": "Alboria se vrátila ke starší kopii a postup ve vašem účtu je starší než v tomto počítači."
+    },
+    "other": {
+      "window": "V tomto počítači je další uložená hra",
+      "title": "Další uložená hra v tomto počítači",
+      "text": "Váš účet ji nepoužívá. Zůstává beze změny a můžete ji hrát bez internetu.",
+      "kept": "Se svým účtem hrajete s postupem z účtu. Uložená hra z tohoto počítače zůstává beze změny: nesmaže se ani se k účtu nepřičte.",
+      "how": "Můžete ji hrát, kdykoli chcete, bez internetu: kampaň, místní hra a System Link. Co v ní získáte, zůstane v tomto počítači.",
+      "later": "Obě si můžete znovu zobrazit v části Uložené pozice.",
+      "play": "Hrát hru z tohoto počítače"
     }
   },
   "legal": {

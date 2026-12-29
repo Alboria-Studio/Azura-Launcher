@@ -348,6 +348,7 @@
     "kindOther": "Kopia",
     "confirmReset": "Zapisy zostaną skopiowane i usunięte, a kampania zacznie się od początku. Kontynuować?",
     "confirmRestore": "Obecne zapisy zostaną zastąpione kopią z {date}. Kontynuować?",
+    "confirmRestoreAccount": "Obecne zapisy zostaną zastąpione kopią z {date}. Punkty kontrolne z kopii zostaną, ale po uruchomieniu gry poziom, rozdziały i osiągnięcia znów będą takie jak na Twoim koncie. Kontynuować?",
     "repairedToast": "Usunięte uszkodzone punkty kontrolne: {count}",
     "repairedNone": "Nie ma czego naprawiać: wszystkie punkty kontrolne są kompletne",
     "resetToast": "Zapisy usunięte. Wcześniej utworzono kopię zapasową.",
@@ -833,6 +834,15 @@
     "back": {
       "title": "Które postępy chcesz zachować?",
       "text": "Alboria wróciła do wcześniejszej kopii, a postępy na Twoim koncie są starsze niż na tym komputerze."
+    },
+    "other": {
+      "window": "Na tym komputerze jest inny zapis",
+      "title": "Inny zapis na tym komputerze",
+      "text": "Twoje konto go nie używa. Pozostaje bez zmian i możesz w niego grać bez internetu.",
+      "kept": "Na swoim koncie grasz z postępami konta. Zapis z tego komputera pozostaje bez zmian: nie jest usuwany ani dodawany do konta.",
+      "how": "Możesz w niego grać, kiedy chcesz, bez internetu: kampania, gra lokalna i System Link. To, co w nim zdobędziesz, zostaje na tym komputerze.",
+      "later": "Oba możesz ponownie zobaczyć w sekcji Zapisy.",
+      "play": "Graj z zapisem z tego komputera"
     }
   },
   "legal": {

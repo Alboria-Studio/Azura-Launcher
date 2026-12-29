@@ -348,6 +348,7 @@
     "kindOther": "Backup",
     "confirmReset": "Seus jogos salvos serão copiados e apagados, e a campanha começará do início. Continuar?",
     "confirmRestore": "Seus jogos salvos atuais serão substituídos pelo backup de {date}. Continuar?",
+    "confirmRestoreAccount": "Seus jogos salvos atuais serão substituídos pelo backup de {date}. Os checkpoints do backup ficam, mas, ao abrir o jogo, o nível, os capítulos e as conquistas voltarão a ser os da sua conta. Continuar?",
     "repairedToast": "Checkpoints danificados removidos: {count}",
     "repairedNone": "Nada a reparar: todos os checkpoints estão completos",
     "resetToast": "Jogos salvos apagados. Um backup foi feito antes.",
@@ -833,6 +834,15 @@
     "back": {
       "title": "Qual progresso você quer manter?",
       "text": "O Alboria voltou a uma cópia anterior, e o progresso da sua conta é mais antigo que o deste computador."
+    },
+    "other": {
+      "window": "Há outro jogo salvo neste computador",
+      "title": "Outro jogo salvo neste computador",
+      "text": "Sua conta não o usa. Ele é mantido como está e você pode jogá-lo sem internet.",
+      "kept": "Com a sua conta você joga com o progresso da conta. O jogo salvo deste computador é mantido como está: não é apagado nem somado à sua conta.",
+      "how": "Você pode jogá-lo quando quiser, sem internet: campanha, Local e System Link. O que você ganhar nele fica neste computador.",
+      "later": "Você pode ver os dois de novo em Jogos salvos.",
+      "play": "Jogar o deste computador"
     }
   },
   "legal": {

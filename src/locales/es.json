@@ -348,6 +348,7 @@
     "kindOther": "Copia",
     "confirmReset": "Se hará una copia de sus partidas, se borrarán y la campaña empezará desde el principio. ¿Continuar?",
     "confirmRestore": "Sus partidas actuales se sustituirán por la copia del {date}. ¿Continuar?",
+    "confirmRestoreAccount": "Sus partidas actuales se sustituirán por la copia del {date}. Los puntos de control de la copia se quedan, pero al abrir el juego el nivel, los capítulos y los logros volverán a ser los de su cuenta. ¿Continuar?",
     "repairedToast": "Puntos de control rotos quitados: {count}",
     "repairedNone": "Nada que reparar: todos los puntos de control están completos",
     "resetToast": "Partidas borradas. Antes se hizo una copia de seguridad.",
@@ -833,6 +834,15 @@
     "back": {
       "title": "¿Qué progreso quiere conservar?",
       "text": "Alboria ha vuelto a una copia anterior y el progreso de su cuenta es más antiguo que el de este equipo."
+    },
+    "other": {
+      "window": "Hay otra partida en este equipo",
+      "title": "Otra partida en este equipo",
+      "text": "Su cuenta no la usa. Se conserva como está y puede jugarla sin internet.",
+      "kept": "Con su cuenta se juega con el progreso de la cuenta. La partida de este equipo se conserva como está: no se borra ni se suma a su cuenta.",
+      "how": "Puede jugarla cuando quiera, sin internet: campaña, Local e Interconexión en red local. Lo que gane en ella se queda en este equipo.",
+      "later": "Puede volver a ver las dos en Partidas.",
+      "play": "Jugar la de este equipo"
     }
   },
   "legal": {

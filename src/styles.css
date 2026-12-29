@@ -478,6 +478,8 @@ code, kbd {
 /* Its blocks keep their height: what does not fit scrolls. */
 .progress-body > * { flex: none; }
 .progress-text { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--text-soft); }
+/* No last line with a single word. */
+.progress-text.is-balanced { text-wrap: balance; }
 .progress-text.is-strong { font-weight: 600; color: var(--text); }
 .progress-later { padding-top: 10px; border-top: 1px solid var(--steel-line); font-size: 14px; color: var(--text-dim); }
 .progress-heading { margin: 0; font: 600 14px var(--font-ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--imulsion); }
@@ -1061,6 +1063,8 @@ select:hover, .path:hover { border-color: var(--steel-hi); }
 .check[data-state="warn"]::before { background: var(--imulsion); box-shadow: 0 0 8px var(--imulsion-glow); }
 /* A status line sharing a row with its button. */
 .path-row .check { flex: 1 1 220px; margin: 0; }
+/* The question before replacing or erasing the saves takes the whole row, with both answers together under it. */
+#saves-confirm-text { flex-basis: 100%; }
 
 /* Details of an unsupported edition, selectable as one block for pasting into a report. */
 .edition-report { margin-top: 14px; padding: 14px 16px; background: var(--well); border: 1px solid rgba(255, 184, 28, 0.5); border-radius: 12px; }

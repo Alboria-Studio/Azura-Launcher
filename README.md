@@ -165,6 +165,11 @@ same value as `--azura_release`, when that file has a line for it. Alboria
 refuses a `-dev` build (`dev_build`): everything stays as it was, and it is not sent again by itself from
 that build.
 
+When the account has progress and a save that nobody owns is here too, the account gets a new one and that save
+stays as it is. The player is told once for each account on each computer (`other_save_told` in `save.toml`), and
+Saves has a row for it while it exists. From there it can be played for one run: the game starts with
+`--save_account=none` and in system link, with the account still signed in, and the next Play is the account's.
+
 Opening `src/index.html` in a browser with `?progress=<case>` shows each window
 (`simulatedProgress` in `platform.js`).
 

@@ -348,6 +348,7 @@
     "kindOther": "Backup",
     "confirmReset": "Your saves will be backed up and cleared, and the campaign will start from the beginning. Continue?",
     "confirmRestore": "Your current saves will be replaced with the backup from {date}. Continue?",
+    "confirmRestoreAccount": "Your current saves will be replaced with the backup from {date}. The backup's checkpoints stay, but when you open the game your level, chapters and achievements will go back to your account's. Continue?",
     "repairedToast": "Broken checkpoints removed: {count}",
     "repairedNone": "Nothing to repair: every checkpoint is complete",
     "resetToast": "Saves cleared. A backup was made first.",
@@ -833,6 +834,15 @@
     "back": {
       "title": "Which progress do you want to keep?",
       "text": "Alboria went back to an earlier copy, and your account's progress is older than this computer's."
+    },
+    "other": {
+      "window": "There is another save on this computer",
+      "title": "Another save on this computer",
+      "text": "Your account does not use it. It is kept as it is and you can play it without internet.",
+      "kept": "With your account you play with the account's progress. This computer's save is kept as it is: it is not deleted, and it is not added to your account.",
+      "how": "You can play it whenever you like, without internet: campaign, Local and System Link. What you earn in it stays on this computer.",
+      "later": "You can see both again in Saves.",
+      "play": "Play this computer's"
     }
   },
   "legal": {

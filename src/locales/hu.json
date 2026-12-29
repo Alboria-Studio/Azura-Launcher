@@ -348,6 +348,7 @@
     "kindOther": "Mentés",
     "confirmReset": "A mentéseiről biztonsági mentés készül, majd törlődnek, és a hadjárat az elejéről indul. Folytatja?",
     "confirmRestore": "A jelenlegi mentéseit a(z) {date} biztonsági mentés váltja fel. Folytatja?",
+    "confirmRestoreAccount": "A jelenlegi mentéseit a(z) {date} biztonsági mentés váltja fel. A biztonsági mentés ellenőrzőpontjai megmaradnak, de a játék megnyitásakor a szint, a fejezetek és a teljesítmények újra a fiókjáéi lesznek. Folytatja?",
     "repairedToast": "Eltávolított sérült ellenőrzőpontok: {count}",
     "repairedNone": "Nincs mit javítani: minden ellenőrzőpont teljes",
     "resetToast": "Mentések törölve. Előtte biztonsági mentés készült.",
@@ -833,6 +834,15 @@
     "back": {
       "title": "Melyik előrehaladást szeretné megtartani?",
       "text": "Az Alboria visszatért egy korábbi másolathoz, és az Ön fiókjának előrehaladása régebbi, mint ezé a számítógépé."
+    },
+    "other": {
+      "window": "Van egy másik mentés ezen a számítógépen",
+      "title": "Másik mentés ezen a számítógépen",
+      "text": "A fiókja nem használja. Változatlanul megmarad, és internet nélkül játszhat vele.",
+      "kept": "A fiókjával a fiók előrehaladásával játszik. A számítógép mentése változatlanul megmarad: nem törlődik, és nem adódik hozzá a fiókjához.",
+      "how": "Bármikor játszhat vele, internet nélkül: kampány, helyi játék és System Link. Amit abban szerez, ezen a számítógépen marad.",
+      "later": "Mindkettőt újra megnézheti a Mentések között.",
+      "play": "Játék a számítógép mentésével"
     }
   },
   "legal": {

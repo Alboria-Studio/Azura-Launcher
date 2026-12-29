@@ -235,10 +235,12 @@ const SIMULATED_OUTPUT = [
  * Starts the game. Rejects with { kind, detail } when it cannot start (see runtime.rs:
  * "runtimeMissing", "alreadyRunning", "savesUnavailable", "startFailed", "dlcPatch"). Its output, restarts and end arrive
  * through onGameOutput, onGameRestart and onGameExit. With `offline` (a newer launcher is pending)
- * the game plays in system link instead of online (lib.rs launch_args).
+ * the game plays in system link instead of online (lib.rs launch_args). With `otherSave` it opens the
+ * save here that nobody owns, for this run only, in system link too.
  */
-export const launchGame = async (joinCode = null, offline = false) => {
-  if (isNativeApp) return tauri.core.invoke("launch_game", { joinCode, offline });
+export const launchGame = async (joinCode = null, offline = false, otherSave = false) => {
+  if (isNativeApp) return tauri.core.invoke("launch_game", { joinCode, offline, otherSave });
+  if (otherSave) simulatedOtherTold = true;
   SIMULATED_OUTPUT.forEach(([stream, line], index) => {
     setTimeout(() => simulated.output.forEach((listener) => listener({ stream, line })), 300 * (index + 1));
   });
@@ -423,18 +425,19 @@ export const getSaveStatus = async () => {
 };
 
 /**
- * Whether files of the save that is about to be played are missing (false when it is not known). In the
- * simulation, with "?progress=lost" in the address.
+ * Whether files of the save that is about to be played (`otherSave`: the one that nobody owns) are missing
+ * (false when it is not known). In the simulation, with "?progress=lost" in the address.
  */
-export const saveFilesMissing = async () => {
-  if (isNativeApp) return tauri.core.invoke("save_files_missing");
+export const saveFilesMissing = async (otherSave = false) => {
+  if (isNativeApp) return tauri.core.invoke("save_files_missing", { otherSave });
   return simulatedProgress === "lost";
 };
 
 /**
  * Asks Alboria how the account's progress is and does `step` with it and the save here: "look" (and
- * settle what needs no question), "choose" the save here, "join" the account's progress, or "erase"
- * both. Resolves to { case, account, here, sending, startedEmpty, saveChanged } (account_save.rs) and
+ * settle what needs no question), "choose" the save here, "join" the account's progress, "erase"
+ * both, or "sawOther", the player was told of the save here that the account does not use. Resolves to
+ * { case, account, here, sending, startedEmpty, other, saveChanged } (account_save.rs) and
  * rejects like the account's calls: with no clear answer nothing is sent nor changed. In the
  * simulation "?progress=<case>" in the address says how it is.
  */
@@ -594,13 +597,16 @@ const simulatedTester = simulatedQuery.has("tester");
 // "&others=<n>" gives the account more computers. "&plain" is a save with no level nor chapters,
 // "&untold" starts with the notice of what is sent, "&unkept" is a runtime that has a save for each account
 // and does not keep the progress, and "&unknown" adds a save of nobody knows whom.
+// "&other" adds a save that the account does not use, and "&other=told" one that the player knows of.
 let simulatedProgress = simulatedQuery.get("progress");
 let simulatedTold = !simulatedQuery.has("untold");
+let simulatedOtherTold = simulatedQuery.get("other") === "told";
 const simulatedProgressAnswer = (step) => {
   if (!simulatedProgress) throw simulatedError("not_available", { status: 503 });
   if (simulatedQuery.has("unkept")) throw simulatedError("progressUnsupported", { status: 0 });
   if (simulatedProgress === "offline") throw simulatedError("network", { status: 0 });
   if (step === "told") simulatedTold = true;
+  else if (step === "sawOther") simulatedOtherTold = true;
   else if (step !== "look") {
     const then = simulatedQuery.get("then") ?? "saved";
     if (then === "error") throw simulatedError("network", { status: 0 });
@@ -622,6 +628,7 @@ const simulatedProgressAnswer = (step) => {
     case: unreadable ? "unreadable" : (cases[now] ?? "active"),
     account: now === "choose" ? null : now === "empty" ? started : account,
     here,
+    other: simulatedQuery.has("other") ? { ...here, savedMs: day("2026-11-14T22:14:00"), told: simulatedOtherTold } : null,
     sending: { saved: "saved", new: "saved", waiting: "waiting", failed: "failed", corrected: "saved" }[now] ?? null,
     trouble: ["lost", "damaged"].includes(now) ? now : null,
     needsTelling: !simulatedTold,
