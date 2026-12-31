@@ -7,6 +7,7 @@ name: Try kit
 on:
   push:
     branches: [ci/try-kit]
+    paths: [.github/workflows/try-kit.yml]
 
 permissions:
   contents: read
@@ -37,43 +38,3 @@ jobs:
       RUNTIME_TOKEN: ${{ secrets.AZURA_RELEASE_TOKEN }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-
-  # The runtime's unit tests on the two systems. Their log stays in the run's machine: the runtime's source is not
-  # public, so only the results and the lines of an error are shown.
-  units:
-    name: Unit tests, ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [linux-amd64, win-amd64]
-    runs-on: ${{ matrix.platform == 'win-amd64' && 'windows-2022' || 'ubuntu-latest' }}
-    env:
-      CC: clang
-      CXX: clang++
-    steps:
-      - name: Install the toolchain (Linux)
-        if: matrix.platform == 'linux-amd64'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build
-      - name: Install the toolchain (Windows)
-        if: matrix.platform == 'win-amd64'
-        shell: bash
-        run: |
-          choco install ninja -y --no-progress
-          git config --global core.longpaths true
-          git config --global core.autocrlf false
-      - name: Check out the runtime
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: Alboria-Studio/Azura
-          ref: f99521c617064b92650f152a68162a381aec7fff
-          token: ${{ secrets.AZURA_RELEASE_TOKEN }}
-          persist-credentials: false
-      - name: Build and run the unit tests
-        shell: bash
-        run: |
-          log="${RUNNER_TEMP}/units.log"
-          code=0; scripts/unit-tests.sh > "${log}" 2>&1 || code=$?
-          grep -aE '(error|fatal error)[: ]|^FAILED|tests passed|Failed|\*\*\*|^[ ]*[0-9]+ - ' "${log}" | cut -c1-220 | tail -60 || true
-          exit "${code}"

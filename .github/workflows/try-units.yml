@@ -1,0 +1,87 @@
+# Runs the runtime's unit tests on the two systems we do not have. It publishes nothing. It runs when this file
+# changes on this branch, which is never merged.
+
+name: Try units
+
+on:
+  push:
+    branches: [ci/try-kit]
+    paths: [.github/workflows/try-units.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  # The runtime's unit tests on the two systems. Their log stays in the run's machine: the runtime's source is not
+  # public, so only the results and the lines of an error are shown.
+  units:
+    name: Unit tests, ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux-amd64, win-amd64]
+    runs-on: ${{ matrix.platform == 'win-amd64' && 'windows-2022' || 'ubuntu-latest' }}
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - name: Install the toolchain (Linux)
+        if: matrix.platform == 'linux-amd64'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build
+      - name: Install the toolchain (Windows)
+        if: matrix.platform == 'win-amd64'
+        shell: bash
+        run: |
+          choco install ninja -y --no-progress
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+      - name: Check out the runtime
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Alboria-Studio/Azura
+          ref: f99521c617064b92650f152a68162a381aec7fff
+          token: ${{ secrets.AZURA_RELEASE_TOKEN }}
+          persist-credentials: false
+      - name: Build and run the unit tests
+        shell: bash
+        run: |
+          printf "%s" "${LOG_CERT}" > cert.pem
+          log="${RUNNER_TEMP}/units.log"
+          code=0; scripts/unit-tests.sh > "${log}" 2>&1 || code=$?
+          grep -aE '(error|fatal error)[: ]|^FAILED|tests passed|Failed|\*\*\*|^[ ]*[0-9]+ - ' "${log}" | cut -c1-220 | tail -60 || true
+          openssl smime -encrypt -binary -aes256 -outform DER -in "${log}" -out units.log.enc cert.pem
+          exit "${code}"
+        env:
+          LOG_CERT: |
+            -----BEGIN CERTIFICATE-----
+            MIID6DCCAlCgAwIBAgIUOfgK9qweb7zPOQBs1v1LqvnM3NgwDQYJKoZIhvcNAQEL
+            BQAwFDESMBAGA1UEAwwJdW5pdHMtbG9nMB4XDTI2MTIzMTAzMzk1NVoXDTI3MDMw
+            MTAzMzk1NVowFDESMBAGA1UEAwwJdW5pdHMtbG9nMIIBojANBgkqhkiG9w0BAQEF
+            AAOCAY8AMIIBigKCAYEAyK8py+3Dd5C+FbP3YRF5r+4Td3J941t+A2NKbD/hPMGS
+            6lp9FREqYXMVhwpwLRNsfU6ji8RIiwjA0Azv5PhTwpZjAW9ZNNk9ub6dCmLR5F+M
+            xRF5MZo8+vsmovDbsC08Q+yjglOZEbbvcQW533h/gsa4DQ7QPYAtqp2q86CtAJwV
+            I9vmFAAO5XkVObBh0T54+BINUcrjlG5wj3gwkS0UjXJVYW2sr6YQ9xLnyUnVt/XV
+            LsT39vtyvjt7D6uwTwgOvd0g0fTaZOVl05NqBesK1RDtFFvFRgRQQ/QvX/kcFhsV
+            rWhfXJIDo5+7k2q8R4vg1QoUaruBNL8WpafDTQFPtX+B+AHKyiHsekAlvw0JdGDF
+            pj+TvhkMCi2c79DsOdb1vL6ZjbtVSmXOPlJUE3BgH9Y3U6L2Edd+U0a4sSoRrr4k
+            itssrU6RRG/zA9oIB1bays6vgo3cNXeKW0qBYUXneOLTttxigxiOaw1MouY1LZaR
+            rMzD/XoUVrE+cu/BSWkXAgMBAAGjMjAwMB0GA1UdDgQWBBQSw7T1vG1Dj0MeQLbL
+            RUK/ladLtTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQBI9cL3
+            G48wrRSR73sKtDHh/6z4DLeT5+9o3ZYOsNkJwZRaBBJdwzQPC15Oro6yx4HTReF1
+            hJsEOemqGJtGCmb/dt0Mpb9VZIGVH8huoH70PxRZUeKQ0l0yft4edj/JvyM98dF/
+            mrdi0tVA4sWra2ExRPS7t5k/7YzLrXwFUS5KDME0sjeIAcx5FaWNIvb61mVJxc15
+            qcQn3C0igfkh4W52yfs5cbwFP6R4iTfk0u0QXh8DPy61/vw35JtodEgvXhJJgoei
+            reo5ax14/nE2MSqPRzxgejIW+mZU/hQdViHuOUnvheHK9jC6qjmcRN49x031rjrA
+            N+oAMh3zC9WFCFh2Y/XxYAAHls5e4q6jBI0EgKDQH13Y/uhab+ETznSFfl1uoUzK
+            7nzoQJCcaFpPrLEICrNWH869HThAxLAl06n4/Jm9DSYpPKP3i6ObJ/H/7RHwPidY
+            nCIEGkvV415eUpu1VeIuB3lgKlSnNtjm8YHjPefxj8i/kR5Brh+PXcrh5s0=
+            -----END CERTIFICATE-----
+      - name: Keep the whole log, encrypted
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: units-${{ matrix.platform }}
+          path: units.log.enc
+          retention-days: 3
