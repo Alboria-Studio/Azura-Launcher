@@ -41,7 +41,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Alboria-Studio/Azura
-          ref: 79b3f02cd8bbae13f4fcb915ad0fe463f02a6e34
+          ref: fca66b435b13798ddc58da53b416f6b62c222190
           token: ${{ secrets.AZURA_RELEASE_TOKEN }}
           persist-credentials: false
       - name: Build and run the unit tests
