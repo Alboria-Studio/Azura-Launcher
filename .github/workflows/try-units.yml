@@ -41,7 +41,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Alboria-Studio/Azura
-          ref: f99521c617064b92650f152a68162a381aec7fff
+          ref: 79b3f02cd8bbae13f4fcb915ad0fe463f02a6e34
           token: ${{ secrets.AZURA_RELEASE_TOKEN }}
           persist-credentials: false
       - name: Build and run the unit tests
@@ -50,6 +50,8 @@ jobs:
           printf "%s" "${LOG_CERT}" > cert.pem
           log="${RUNNER_TEMP}/units.log"
           code=0; scripts/unit-tests.sh > "${log}" 2>&1 || code=$?
+          # The saves' tests again and again: they failed once on Windows and passed the next time.
+          ctest --test-dir runtime/out/unit-tests -R player_save --repeat until-fail:25 --output-on-failure >> "${log}" 2>&1 || code=$?
           grep -aE '(error|fatal error)[: ]|^FAILED|tests passed|Failed|\*\*\*|^[ ]*[0-9]+ - ' "${log}" | cut -c1-220 | tail -60 || true
           openssl smime -encrypt -binary -aes256 -outform DER -in "${log}" -out units.log.enc cert.pem
           exit "${code}"
