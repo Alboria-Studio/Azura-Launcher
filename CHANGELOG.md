@@ -6,6 +6,58 @@ it as the update's notes (`scripts/release-common.sh`). Bumping the version adds
 release without one fails. One list item (`- `) per change, in English; an item may continue on
 indented lines.
 
+## 0.8.2
+
+- Double experience for the holidays, until 6 January, for players signed in to an Alboria account.
+- Your progress is kept in your Alboria account: experience, medals, unlocks and your Horde and
+  Beast records follow you to another computer. On a shared computer each account has its own save.
+- If this computer has an older save of another progress, the launcher tells you and lets you choose
+  which one to play.
+- macOS: no level starts without its shaders. The game knows those of every campaign chapter and of
+  every Versus, Horde and Beast map, and has them ready before you go in. The first visit to a level
+  can take from one to several minutes, and the next ones are quick.
+- macOS: the launcher prepares the game's shaders while it is open, so that those first visits are shorter.
+  You can turn it off in Settings, and it pauses on battery.
+- Windows and Linux: no level starts without its shaders either. This is new there. If the game closes by
+  itself while it prepares them, start it again and it goes back to the old way. Please tell us how it runs
+  and which graphics card you have.
+- Online matches start once somebody is ready to play. The others have 60 seconds more to finish
+  loading, and join later if they need longer. In the campaign everybody waits for everybody.
+- The loading screen says when it is waiting for other players, and you can leave that wait by
+  holding a button.
+- macOS: an online match no longer slows down or drops you when another window covers the game.
+- Fixed a case where the game kept loading for good while it saved a checkpoint.
+- Horde and Beast end with our own match summary, with your records, as Versus already did. So does an
+  offline match you leave.
+- The statistics show what your last match changed, in Versus, Horde and Beast.
+- Horde and Beast online: a notice that waited for the other players no longer stays over the menu.
+- Online: when the host of a public match leaves, the match goes on with another player as its host, and
+  Horde and Beast keep their difficulty. When the host of a private match leaves, the match ends for
+  everybody.
+- Online: if the host leaves, those who stay keep the experience they had earned, in Versus, Horde and
+  Beast.
+- Online: players can join a match again after its host has changed.
+- Online: when the host leaves for good, your match summary opens with what you had played, and only then
+  the game says that the room closed. In Horde and Beast it did not say it.
+- Leaving a match costs nothing you had earned before it: only what that match gave.
+- Online: players who arrive while a match loads get into it, friends can join a host whose match ended
+  early, and a guest whose connection was cut gets back to their party.
+- Fair play: the host of a match can no longer write what it wants into another player's save.
+- The game's log, which you may share when you report a problem, no longer names other players.
+- Saves: a copy of every file is kept, and a damaged one is put back by itself.
+- The main menu and the F1 menu can connect you to Alboria again without restarting the game.
+- Quality mode: the resolution goes back up when there is time to spare.
+- Ultra: lamps are white again and shadows are easier to read.
+- Closing the game no longer hangs at times, and settings you have just changed are saved first.
+- The empty gun's sign shows only when the weapon has nothing left, also while you aim.
+- Horde: the screen shows the right wave after wave 10.
+- Horde and Beast offline: a downed player bleeds out, as in the original game.
+- Arcade: the mutators chosen in our campaign screen reach the match.
+- New installations keep Performance mode after the first start. If yours was turned to Custom by itself,
+  choose Performance again in Options, Video.
+- The loading map shows places from the whole saga, in random order, with its geography corrected.
+- Spanish, and other languages, address you in one form everywhere in the launcher and in our menus.
+
 ## 0.8.1
 
 - Loading the last checkpoint no longer leaves the loading screen covering the game for minutes.

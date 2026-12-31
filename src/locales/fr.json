@@ -235,7 +235,7 @@
       "act5": "Acte V",
       "campaign": "Campagne",
       "raamsShadow": "RAAM's Shadow",
-      "modes": "Versus, Horde et Bête"
+      "modes": "Versus, Horde et Bestial"
     },
     "lockedTitle": "Succès verrouillés",
     "lockedNoGame": "Installez le jeu pour voir vos succès et votre progression vers l'Étoile d'Embry.",
@@ -842,7 +842,7 @@
       "kept": "Avec votre compte, vous jouez avec la progression du compte. La sauvegarde de cet ordinateur est conservée telle quelle : elle n'est ni effacée ni ajoutée à votre compte.",
       "how": "Vous pouvez y jouer quand vous voulez, sans internet : campagne, Local et Liaison système. Ce que vous y gagnez reste sur cet ordinateur.",
       "later": "Vous pouvez revoir les deux dans Sauvegardes.",
-      "play": "Jouer celle de cet ordinateur"
+      "play": "Jouer à celle de cet ordinateur"
     }
   },
   "legal": {
