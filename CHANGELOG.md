@@ -331,8 +331,7 @@ them in test 3. Cards 504 (#600) and 521 (#609). -->
 
 ## 0.7.0
 
-- Gears of War 3 begins its place in the Sera Collection: a new look for the game, a new HUD and
-  new menus, with the original always one option away.
+- A new look for the game, a new HUD and new menus, with the original always one option away.
 - New graphics presets in Options, Video: Original (the game as it was), Enhanced, Ultra and
   Custom. The first time you start this version, the game asks whether you want the new look or
   the original one.
@@ -353,19 +352,19 @@ them in test 3. Cards 504 (#600) and 521 (#609). -->
 - Automatic render resolution follows your GPU's cores, in the launcher and in the game: a base M4
   now draws at 1920x1080 instead of 1280x720.
 - Interface text stays sharp at 2560x1440 and 3840x2160.
-- The new Sera Collection HUD replaces the in-game HUD: weapon block, a reticle for every weapon,
-  action prompts, the down state, markers and names over the world, objectives, notices,
+- The new HUD replaces the in-game HUD: weapon block, a reticle for every weapon, action prompts,
+  the down state, markers and names over the world, objectives, notices,
   scoreboards, Horde's and Beast's boards and cards, the end of round and progression cards,
   Arcade's multiplier and the spectating bar. Each element can be switched between Modern and
   Original in Options, HUD.
-- In Capture the Leader and Wingman, teammates' names show on the Sera Collection's paper tabs.
-- Marking an enemy (L3 while aiming, or Ctrl or Q) shows a Sera Collection diamond over it with
-  the name of who marked it.
+- In Capture the Leader and Wingman, teammates' names show on paper tabs.
+- Marking an enemy (L3 while aiming, or Ctrl or Q) shows a diamond over it with the name of
+  who marked it.
 - The Mortar, set down, shows where its shells will fall: a trail over their flight, bounces
   included, and a ring on the ground where the bomblets land. Its reticle is a charge and range
   gauge beside the centre, with the range in red when the shot would hit a roof.
-- The Video menu is organised in tabs, and the controls and Local co-op menus follow the Sera
-  Collection's look, with a side panel that explains each setting.
+- The Video menu is organised in tabs, and the controls and Local co-op menus follow the new
+  look, with a side panel that explains each setting.
 - The Gnasher and the Boltok reload one round at a time, as in Gears of War: E-Day: pull the
   trigger to stop the reload and fire with the rounds already in. A good or perfect active reload
   still fills the whole magazine, and the Gnasher holds 6 shells instead of 8.
