@@ -12,7 +12,7 @@
 //! `handover_app_done`, moves its own `.app` to the Trash and quits: from then on Gears 3 is played
 //! from the Alboria app, from the launcher's data folder, which stays where it is. A launcher
 //! started again after that (from the Trash, or because the move failed) opens the app and quits
-//! ([`after_handover`]). Step 2, the move to Sera Collection, is the app's.
+//! ([`after_handover`]). Step 2 is the app's.
 //!
 //! While the step runs or is waited for, and ever after it is done, the launcher neither checks for
 //! nor installs an update of itself, and Play is held while it runs.
