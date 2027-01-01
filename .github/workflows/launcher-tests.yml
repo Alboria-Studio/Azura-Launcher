@@ -1,18 +1,19 @@
-# Runs the launcher's tests (JavaScript and Rust) on macOS, Linux and Windows for every pull request,
-# to main or stacked on another pull request's branch. Not on pushes to main (what reaches main has
-# passed them in its pull request). The runtime is not built here: it lives in the private Azura
+# Runs the launcher's tests (JavaScript and Rust) on macOS, Linux and Windows on every push to
+# main, and by hand on any branch. The runtime is not built here: it lives in the private Azura
 # runtime repository and needs the game's default.xex.
 
 name: Launcher tests
 
 on:
-  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 # The workflow only reads the repository.
 permissions:
   contents: read
 
-# A new push to the same branch or pull request cancels the run still in progress for it.
+# A new push to the same branch cancels the run still in progress for it.
 concurrency:
   group: launcher-tests-${{ github.ref }}
   cancel-in-progress: true
@@ -26,9 +27,8 @@ jobs:
       matrix:
         include:
           # GitHub's machine, or our own Mac when GitHub has none to give twice (scripts/mac-runner.sh).
-          # A fork's pull request always asks GitHub: this repository is public.
           - name: macos
-            runner: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.MAC_RUNNER || 'macos-latest' }}
+            runner: ${{ vars.MAC_RUNNER || 'macos-latest' }}
           - name: ubuntu
             runner: ubuntu-latest
           # Its image has LLVM's clang and Visual Studio, the compiler the launcher builds with there.

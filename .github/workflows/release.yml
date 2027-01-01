@@ -8,8 +8,7 @@
 # A release is published when main has a launcher version that is not released yet: bumping the
 # version in tauri.conf.json, package.json and Cargo.toml is how a release is asked for, so only a
 # push to main that changes tauri.conf.json starts it. It builds only for a version not released
-# yet; by hand with "Publish" off it checks the whole pipeline, and pull requests that change the
-# pipeline itself (or the pinned kit) build without publishing.
+# yet; by hand with "Publish" off it checks the whole pipeline without publishing.
 #
 # A release publishes the platforms that built: one whose build fails is left out, and a manual run
 # with "Publish" on adds it to that version's release later.
@@ -39,13 +38,6 @@ on:
     # to main start nothing, so they spend no GitHub Actions minutes.
     paths:
       - src-tauri/tauri.conf.json
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - scripts/release-launcher.sh
-      - scripts/release-common.sh
-      - scripts/fetch-kit.sh
-      - kit.toml
   workflow_dispatch:
     inputs:
       publish:
