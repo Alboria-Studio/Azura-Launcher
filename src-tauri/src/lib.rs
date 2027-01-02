@@ -28,6 +28,7 @@ mod save_accounts;
 mod save_backups;
 mod save_files;
 mod saves;
+mod sends_left;
 mod settings;
 mod system;
 mod toolchain;
@@ -1148,7 +1149,7 @@ enum ProgressStep {
     /// Leaves the save here for another account.
     Leave,
     Erase,
-    /// The player was told that the team corrected the account's progress.
+    /// The player was told of what was taken off the account's progress, by the team or by the service.
     SawCorrection,
     /// The player was told of the save here that the account does not use.
     SawOther,
@@ -1166,14 +1167,16 @@ struct ProgressAnswer {
 /// Asks the service how the account's progress is, and does `step` with it and the save here. With no
 /// clear answer or while the game runs, it fails with nothing sent nor changed. With a runtime that does
 /// not keep the progress nothing is asked of the service either: at most it settles which save the
-/// account plays.
+/// account plays. `shown` goes with `SawCorrection`: the sends that the window was about (`Look::taken_off`).
 #[tauri::command]
 async fn account_progress(
     app: tauri::AppHandle,
     alboria: tauri::State<'_, Alboria>,
     step: ProgressStep,
+    shown: Option<Vec<String>>,
 ) -> Result<ProgressAnswer, AlboriaError> {
     let failed = |detail: String| AlboriaError::local_error("saves", detail);
+    let shown = shown.unwrap_or_default();
     let paths = settings_paths(&app).map_err(failed)?;
     let runtime = runtime_dir(&app).map_err(failed)?;
     if !save_accounts::keeps_progress(&runtime) {
@@ -1190,7 +1193,10 @@ async fn account_progress(
         return Err(AlboriaError::local_error("progressChanged", "no account plays, or its id is not known"));
     };
     let (identity, gamertag) = (alboria_identity(&app)?, alboria_gamertag(&app)?);
-    let answer = alboria.request_of(account, &identity, &gamertag, progress::ROUTE, None).await?;
+    // With the stream of the save's sends, the answer says how far the service has them (`sends_left`).
+    let played = paths.saves_folder().and_then(|saves| active_save(&app, &saves)).ok().filter(|active| active.goes_with(account));
+    let route = progress::state_route(played.and_then(|active| save_accounts::stream_of(&active.folder)).as_deref());
+    let answer = alboria.request_of(account, &identity, &gamertag, &route, None).await?;
     let Some(standing) = progress::standing_in(&answer) else {
         return Err(AlboriaError::local_error("progress", "the service's answer does not say how the progress is"));
     };
@@ -1227,7 +1233,7 @@ async fn account_progress(
                 ProgressStep::Join => save.join(&answer),
                 ProgressStep::Keep => save.keep(&answer),
                 ProgressStep::Leave => save.leave(&answer),
-                ProgressStep::SawCorrection => save.saw_correction(&answer),
+                ProgressStep::SawCorrection => save.saw_correction(&answer, &shown),
                 ProgressStep::SawOther => save.saw_other(&answer),
                 ProgressStep::Erase => save.erase(&answer, &mut app.state::<SentReset>().0.lock().unwrap()),
             })

@@ -400,12 +400,34 @@ pub fn takes_a_save_again(answer: &Value) -> bool {
     answer.get("restored_at").is_some_and(Value::is_number)
 }
 
-/// The sends of the account's progress that `answer` says the team took off (`undone`) or counted
-/// again after that, as `<stream>/<sequence>`.
+/// Whether the save `read` has something that `there` does not: the account's progress, or any other values
+/// and achievements written as the service does.
+pub fn has_more(read: &SaveRead, there: &Value) -> bool {
+    let more = read.values().any(|(store, id, value)| {
+        let known = there.get("values").and_then(|values| values.get(store)).and_then(|values| values.get(id));
+        adds(store, id, value, known)
+    });
+    let achievements = there.get("achievements");
+    more || read.achievements().any(|id| achievements.and_then(|all| all.get(id)).is_none())
+}
+
+/// The sends of the account's progress that `answer` says were taken off (`undone`) or counted again
+/// after that, as `<stream>/<sequence>`. The start of the progress is one too, with the sequence 0.
 pub fn undone_in(answer: &Value, undone: bool) -> Vec<String> {
+    undone_where(answer, |send| send.get("undone").and_then(Value::as_bool) == Some(undone))
+}
+
+/// Those of `undone_in(answer, true)` that the service took off by itself, because their experience cannot
+/// be earned by playing. Any other is the team's, also with a `by` that is not known.
+pub fn undone_by_system(answer: &Value) -> Vec<String> {
+    undone_where(answer, |send| send.get("undone").and_then(Value::as_bool) == Some(true) && send.get("by").and_then(Value::as_str) == Some("system"))
+}
+
+/// The entries of `undone` in `answer` that are as `wanted`, as `<stream>/<sequence>`.
+fn undone_where(answer: &Value, wanted: impl Fn(&Value) -> bool) -> Vec<String> {
     let sends = answer.get("undone").and_then(Value::as_array).into_iter().flatten();
     sends
-        .filter(|send| send.get("undone").and_then(Value::as_bool) == Some(undone))
+        .filter(|send| wanted(send))
         .filter_map(|send| Some(format!("{}/{}", send.get("stream")?.as_str()?, send.get("sequence")?.as_u64()?)))
         .collect()
 }
@@ -712,6 +734,19 @@ mod tests {
         ] });
         assert_eq!((undone_in(&answer, true), undone_in(&answer, false)), (vec!["a/1".to_owned()], vec!["a/2".to_owned()]));
         assert!(undone_in(&json!({}), true).is_empty());
+    }
+
+    #[test]
+    fn tells_what_the_system_took_off_from_what_the_team_did() {
+        let answer = json!({ "undone": [
+            { "stream": "a", "sequence": 0, "undone": true, "by": "system" }, { "stream": "a", "sequence": 1, "undone": true },
+            { "stream": "a", "sequence": 2, "undone": true, "by": "somebody" }, { "stream": "a", "sequence": 3, "undone": true, "by": 7 },
+            { "stream": "a", "sequence": 4, "undone": false, "by": "system" }, { "stream": "a", "undone": true, "by": "system" },
+        ] });
+        assert_eq!(undone_by_system(&answer), ["a/0"]);
+        assert_eq!(undone_in(&answer, true), ["a/0", "a/1", "a/2", "a/3"]);
+        assert_eq!(undone_in(&answer, false), ["a/4"]);
+        assert!(undone_by_system(&json!({})).is_empty() && undone_by_system(&json!({ "undone": "soon" })).is_empty());
     }
 
     #[test]

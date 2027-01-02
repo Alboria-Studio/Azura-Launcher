@@ -21,6 +21,7 @@ use crate::save_accounts::{self, Active, Moment, Owner, Record, Standing, Start}
 use crate::save_backups::{BackupKind, Place, Store};
 use crate::save_files::{self, Scope};
 use crate::saves::{self, SavesError};
+use crate::sends_left;
 use crate::settings::SettingsPaths;
 use crate::wave_records;
 
@@ -66,7 +67,7 @@ pub struct Look {
     pub case: Case,
     pub account: Option<AccountProgress>,
     pub here: Option<Figures>,
-    /// Only for `Case::Active`.
+    /// Only for `Case::Active`, and when it is certain.
     pub sending: Option<Sending>,
     /// Only for `Case::Unreadable`.
     pub trouble: Option<Trouble>,
@@ -76,6 +77,10 @@ pub struct Look {
     pub needs_telling: bool,
     /// The team took something off the account's progress and the player has not been told.
     pub corrected: bool,
+    /// The service left out experience that cannot be earned by playing, and the player has not been told.
+    pub not_counted: bool,
+    /// The sends that `corrected` and `not_counted` are about, for `saw_correction`.
+    pub taken_off: Vec<String>,
     /// The save here can be left for another account.
     pub can_leave: bool,
     /// Only for `Case::Active`, once the player was told what is sent.
@@ -123,14 +128,18 @@ fn local(error: String) -> AlboriaError {
     AlboriaError::local_error("saves", error)
 }
 
-/// Whether something in the save is not in the account's progress, `answer`.
-fn waits(read: &SaveRead, answer: &Value) -> bool {
-    let more = read.values().any(|(store, id, value)| {
-        let there = answer.get("values").and_then(|values| values.get(store)).and_then(|values| values.get(id));
-        progress::adds(store, id, value, there)
-    });
-    let achievements = answer.get("achievements");
-    more || read.achievements().any(|id| achievements.and_then(|all| all.get(id)).is_none())
+/// Whether what the save `folder`, which holds `read`, earned is in the account, whose progress is `answer`.
+/// Once the account does not count some send, what the save has beyond it may be that and not something to
+/// send: then the sends kept in the save say which, and `None` is when they do not.
+fn sending_of(folder: &Path, read: &SaveRead, answer: &Value) -> Option<Sending> {
+    let waits = if !progress::has_more(read, answer) {
+        false
+    } else if progress::undone_in(answer, true).is_empty() {
+        true
+    } else {
+        sends_left::something_waits(folder, read, answer)?
+    };
+    Some(if waits { Sending::Waiting } else { Sending::Saved })
 }
 
 /// Whether `error` says that the service has not taken a start and never will. Any other failure says
@@ -422,7 +431,7 @@ impl AccountSave<'_> {
                 };
             }
         }
-        let mut corrected = false;
+        let (mut corrected, mut not_counted, mut taken_off) = (false, false, Vec::new());
         if case == Case::Active && let Some(now) = progress::moment_in(answer) {
             if !is_confirmed(&active) {
                 // An empty save that goes on from the account's progress. Opened once without an
@@ -433,7 +442,7 @@ impl AccountSave<'_> {
                 }
             } else {
                 let empty = read.as_ref().is_some_and(|read| read.state == SaveState::Empty);
-                corrected = self.follow(&active.folder, answer, now, empty)?;
+                (corrected, not_counted, taken_off) = self.follow(&active.folder, answer, now, empty)?;
             }
         }
         let sending = read.as_ref().filter(|_| case == Case::Active);
@@ -444,11 +453,13 @@ impl AccountSave<'_> {
             other: if shows_other { self.other(&active.folder)? } else { None },
             account,
             here: read.as_ref().map(|read| read.figures(saves::last_saved(&active.folder))),
-            sending: sending.map(|read| if waits(read, answer) { Sending::Waiting } else { Sending::Saved }),
+            sending: sending.and_then(|read| sending_of(&active.folder, read, answer)),
             trouble: read.as_ref().filter(|_| case == Case::Unreadable).and_then(SaveRead::trouble),
             started_empty: false,
             needs_telling: !self.told,
             corrected,
+            not_counted,
+            taken_off,
             can_leave: case == Case::Choose && save_accounts::can_hand_over(self.root, self.account)?,
             standing,
         })
@@ -465,10 +476,10 @@ impl AccountSave<'_> {
         Ok(read.map(|read| OtherSave { figures: read.figures(saves::last_saved(&other.folder)), told }))
     }
 
-    /// Notes in the save `folder` how far the account's progress is, and says whether the team took
-    /// something off it that the player was not told of. An `empty` save goes on from the account's
-    /// progress however old that is.
-    fn follow(&self, folder: &Path, answer: &Value, now: Moment, empty: bool) -> Result<bool, AlboriaError> {
+    /// Notes in the save `folder` how far the account's progress is, and says whether something was taken
+    /// off it that the player was not told of: by the team, by the service itself, and which sends. An `empty` save goes
+    /// on from the account's progress however old that is.
+    fn follow(&self, folder: &Path, answer: &Value, now: Moment, empty: bool) -> Result<(bool, bool, Vec<String>), AlboriaError> {
         let mut record = save_accounts::record_of(folder);
         if empty || record.seen.is_none_or(|seen| seen <= now) {
             record.seen = Some(now);
@@ -482,16 +493,23 @@ impl AccountSave<'_> {
         let again = progress::undone_in(answer, false);
         record.undone_told.retain(|send| !again.contains(send));
         save_accounts::write_record(folder, self.account, &record)?;
-        Ok(progress::undone_in(answer, true).iter().any(|send| !record.undone_told.contains(send)))
+        let by_system = progress::undone_by_system(answer);
+        let mut news = progress::undone_in(answer, true);
+        news.retain(|send| !record.undone_told.contains(send));
+        let (system, team) = (news.iter().any(|send| by_system.contains(send)), news.iter().any(|send| !by_system.contains(send)));
+        Ok((team, system, news))
     }
 
-    /// The player was told that the team took something off the account's progress.
-    pub fn saw_correction(&self, answer: &Value) -> Result<Look, AlboriaError> {
+    /// The player was told of the sends `shown`, taken off the account's progress by the team or by the
+    /// service. Any other in `answer` came after that look, and is still to be told.
+    pub fn saw_correction(&self, answer: &Value, shown: &[String]) -> Result<Look, AlboriaError> {
         let here = self.here(answer)?;
         if is_confirmed(&here.active) {
             let mut record = save_accounts::record_of(&here.active.folder);
             // Only those of this generation: the others are never listed again.
+            let told = std::mem::take(&mut record.undone_told);
             record.undone_told = progress::undone_in(answer, true);
+            record.undone_told.retain(|send| told.contains(send) || shown.contains(send));
             save_accounts::write_record(&here.active.folder, self.account, &record)?;
         }
         self.look_with(answer, false)
@@ -696,13 +714,15 @@ mod tests {
         forgets: Cell<bool>,
         /// The service's clock (ms): what starts after is later than anything before.
         clock: Cell<u64>,
+        /// A start is taken without its experience.
+        leaves_out: Cell<bool>,
         /// What happens on the computer while the next request is on its way.
         meanwhile: RefCell<Option<Box<dyn FnOnce()>>>,
     }
 
     impl Service {
         fn new(progress: Value) -> Self {
-            Self { progress: RefCell::new(progress), start: RefCell::default(), reset: RefCell::default(), forgets: Cell::new(false), clock: Cell::new(500_000), reach: Cell::new(Reach::Whole), requests: RefCell::default(), meanwhile: RefCell::default() }
+            Self { progress: RefCell::new(progress), start: RefCell::default(), reset: RefCell::default(), forgets: Cell::new(false), clock: Cell::new(500_000), reach: Cell::new(Reach::Whole), requests: RefCell::default(), leaves_out: Cell::new(false), meanwhile: RefCell::default() }
         }
 
         fn answer(&self) -> Value {
@@ -771,6 +791,11 @@ mod tests {
             self.start.replace(Some(body.clone()));
             let part = |key: &str| body.get(key).cloned().unwrap_or(json!({}));
             new(empty, part("values"), part("achievements"));
+            if self.leaves_out.get() {
+                let mut progress = self.progress.borrow_mut();
+                progress["values"]["persistent"]["527"] = json!(0);
+                progress["undone"] = json!([{ "stream": body["stream"], "sequence": 0, "undone": true, "by": "system" }]);
+            }
             Ok(self.answer())
         }
 
@@ -1907,7 +1932,7 @@ mod tests {
         let waiting = |store: &str, id: &str, here: i64, there: i64| {
             let answer = started(1, false, json!({ store: { id: there } }), json!({}));
             let save = json!({ "table": 2, "state": "progress", "values": { store: { id: here } }, "achievements": {} });
-            waits(&progress::read_output(&progress::as_printed(&save)).unwrap(), &answer)
+            progress::has_more(&progress::read_output(&progress::as_printed(&save)).unwrap(), &answer)
         };
         // Bits: more of a number is not what counts.
         assert!(waiting("profile", "66", 1, 2) && !waiting("profile", "66", 2, 3) && !waiting("extras", "100", 0, 1));
@@ -1965,7 +1990,8 @@ mod tests {
         undone(json!([{ "stream": "a", "sequence": 3, "undone": true }]));
         assert!(case.look().unwrap().corrected && case.look().unwrap().corrected, "until it was shown");
         let answer = case.service.answer();
-        assert!(!case.run(|save| save.saw_correction(&answer)).unwrap().corrected);
+        let shown = case.look().unwrap().taken_off;
+        assert!(!case.run(|save| save.saw_correction(&answer, &shown)).unwrap().corrected);
         assert!(!case.look().unwrap().corrected);
         // Another one, and the same one once more after it counted again.
         undone(json!([{ "stream": "a", "sequence": 3, "undone": true }, { "stream": "a", "sequence": 4, "undone": true }]));
@@ -1976,6 +2002,147 @@ mod tests {
         assert!(case.look().unwrap().corrected);
         undone(json!("soon"));
         assert!(!case.look().unwrap().corrected);
+    }
+
+    #[test]
+    fn what_the_system_leaves_out_is_told_apart_from_what_the_team_takes_off() {
+        let case = Case::with_save("not-counted", none(), "old");
+        case.choose().unwrap();
+        let undone = |entries: Value| {
+            let mut answer = case.service.answer();
+            answer["undone"] = entries;
+            case.service.progress.replace(answer);
+        };
+        // Of the team, and of the system.
+        let news = || {
+            let look = case.look().unwrap();
+            (look.corrected, look.not_counted)
+        };
+        let tell = || {
+            let answer = case.service.answer();
+            let shown = case.look().unwrap().taken_off;
+            let look = case.run(|save| save.saw_correction(&answer, &shown)).unwrap();
+            assert_eq!((look.corrected, look.not_counted), (false, false));
+        };
+        let first = json!({ "stream": "a", "sequence": 0, "undone": true, "by": "system" });
+        let team = json!({ "stream": "a", "sequence": 1, "undone": true });
+        let unknown = json!({ "stream": "a", "sequence": 2, "undone": true, "by": "somebody" });
+
+        // The account's first save, told once and remembered.
+        undone(json!([first]));
+        assert_eq!((news(), news()), ((false, true), (false, true)), "until it was shown");
+        tell();
+        assert_eq!((news(), case.record().undone_told), ((false, false), vec!["a/0".to_owned()]));
+
+        // Only what is new says which text is shown.
+        undone(json!([first, team]));
+        assert_eq!(news(), (true, false));
+        tell();
+        undone(json!([first, team, unknown]));
+        assert_eq!(news(), (true, false), "an unknown one is the team's");
+        tell();
+        assert_eq!(news(), (false, false));
+
+        // It counts again, and is left out once more, now with one of the team's.
+        undone(json!([{ "stream": "a", "sequence": 0, "undone": false }, { "stream": "a", "sequence": 1, "undone": false }]));
+        assert_eq!(news(), (false, false));
+        undone(json!([first, team]));
+        assert_eq!(news(), (true, true));
+        tell();
+        assert_eq!(news(), (false, false));
+    }
+
+    #[test]
+    fn what_was_taken_off_after_the_look_is_still_to_be_told() {
+        let case = Case::with_save("taken-off-later", none(), "old");
+        case.choose().unwrap();
+        let undone = |sequences: &[u64]| {
+            let mut answer = case.service.answer();
+            answer["undone"] = sequences.iter().map(|sequence| json!({ "stream": "a", "sequence": sequence, "undone": true, "by": "system" })).collect();
+            case.service.progress.replace(answer.clone());
+            answer
+        };
+        undone(&[1]);
+        let shown = case.look().unwrap().taken_off;
+        assert_eq!(shown, ["a/1"]);
+        // Another one comes between the window and its Continue.
+        let answer = undone(&[1, 2]);
+        let look = case.run(|save| save.saw_correction(&answer, &shown)).unwrap();
+        assert_eq!((look.not_counted, look.taken_off, case.record().undone_told), (true, vec!["a/2".to_owned()], vec!["a/1".to_owned()]));
+        // Once it is shown too, both are told.
+        let look = case.run(|save| save.saw_correction(&answer, &["a/2".to_owned()])).unwrap();
+        assert_eq!((look.not_counted, look.taken_off, case.record().undone_told), (false, vec![], vec!["a/1".to_owned(), "a/2".to_owned()]));
+    }
+
+    #[test]
+    fn a_first_save_that_is_not_counted_is_told_and_sent_only_once() {
+        let case = Case::with_save("start-not-counted", none(), "old");
+        // The service keeps the start without its experience, and says so in its answer.
+        case.service.leaves_out.set(true);
+        let look = case.choose().unwrap();
+        assert_eq!((look.case, look.not_counted, look.sending), (Case_::Active, true, Some(Sending::Saved)));
+        let (sent, files) = (case.service.sent(), case.files());
+        for _ in 0..3 {
+            let look = case.look().unwrap();
+            assert_eq!((look.case, look.not_counted, look.sending), (Case_::Active, true, Some(Sending::Saved)));
+        }
+        assert_eq!((case.service.sent(), case.files(), case.waiting()), (sent, files, None));
+    }
+
+    #[test]
+    fn what_is_not_counted_is_not_said_to_wait_and_what_waits_still_is() {
+        let case = Case::with_save("waits-or-not", none(), "old");
+        case.choose().unwrap();
+        let xp = case.service.answer()["values"]["persistent"]["527"].clone();
+        let started_at = case.record().started_at.unwrap();
+        let put = |file: &str, json: Value| save_files::write_kept(&case.saves().join("azura-save").join(file), &json);
+        let sends = |counted: u64| {
+            put("agreed.json", json!({ "format": 1, "started_at": started_at, "counted": counted, "values": { "persistent": { "527": xp } }, "achievements": { "5": 0 } }));
+        };
+        put(&format!("sends/{started_at}/state.json"), json!({ "format": 1, "stream": "s", "streams": { "s": { "last": 1, "top": 1 } } }));
+        put(&format!("sends/{started_at}/1.json"), json!({ "format": 1, "stream": "s", "sequence": 1, "payments": [{ "id": "p1", "normal": 5, "event": 0 }] }));
+        put(&format!("sends/{started_at}/2.json"), json!({ "format": 1, "payments": [{ "id": "p2", "normal": 5, "event": 0 }] }));
+        let answer = |undone: bool| {
+            let mut answer = case.service.answer();
+            answer["values"]["persistent"]["527"] = json!(0);
+            answer["undone"] = json!([{ "stream": "s", "sequence": 1, "undone": undone, "by": "system" }]);
+            case.service.progress.replace(answer);
+        };
+        // Only what is not counted, both, and only what waits.
+        answer(true);
+        sends(1);
+        assert_eq!(case.look().unwrap().sending, Some(Sending::Saved));
+        sends(2);
+        assert_eq!(case.look().unwrap().sending, Some(Sending::Waiting));
+        answer(false);
+        assert_eq!(case.look().unwrap().sending, Some(Sending::Waiting));
+        // Without the sends it is not known, and nothing is said.
+        answer(true);
+        fs::remove_file(case.saves().join(format!("azura-save/sends/{started_at}/state.json"))).unwrap();
+        assert_eq!(case.look().unwrap().sending, None);
+    }
+
+    #[test]
+    fn a_record_with_only_names_of_sends_still_says_what_was_told() {
+        let case = Case::new("told-before", started(3, false, json!({}), json!({})));
+        case.play("", "old");
+        let file = case.saves().join("azura-save/save.toml");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(
+            &file,
+            "format = 1\naccount = 42\nownership = \"confirmed\"\nmade_at = 5\ngeneration = 3\nstarted_at = 3000000\n\
+             seen_generation = 3\nseen_started_at = 3000000\nseen_revision = 1\nundone_told = [\"a/3\"]\n",
+        )
+        .unwrap();
+        let mut answer = case.service.answer();
+        answer["undone"] = json!([{ "stream": "a", "sequence": 3, "undone": true }]);
+        case.service.progress.replace(answer.clone());
+        let look = case.look().unwrap();
+        assert_eq!((look.case, look.corrected, look.not_counted), (Case_::Active, false, false));
+        answer["undone"] = json!([{ "stream": "a", "sequence": 3, "undone": true }, { "stream": "a", "sequence": 4, "undone": true, "by": "system" }]);
+        case.service.progress.replace(answer);
+        let look = case.look().unwrap();
+        assert_eq!((look.corrected, look.not_counted), (false, true));
     }
 
     #[test]
