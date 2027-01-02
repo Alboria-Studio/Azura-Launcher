@@ -1919,11 +1919,16 @@ async fn diagnostic_sources(app: &tauri::AppHandle) -> Result<diagnostics::Sourc
         Vec::new()
     };
     let runtime = runtime_dir(app)?;
-    let gpus = tauri::async_runtime::spawn_blocking(move || gpus::list(&runtime))
+    let cards = tauri::async_runtime::spawn_blocking(move || gpus::list(&runtime))
         .await
         .map_err(|e| e.to_string())?
-        .map(|list| list.devices.into_iter().map(|gpu| (gpu.name, gpu.kind)).collect())
-        .unwrap_or_default();
+        .map(|list| list.devices)
+        .ok();
+    // As launch_game decides it.
+    let chosen = settings.as_ref().and_then(|settings| settings.gpu.clone());
+    let nvidia_settings =
+        gpus::launch_choice(chosen.as_deref(), cards.as_deref(), gpus::prime_offload_available()).prime_offload;
+    let gpus = cards.unwrap_or_default().into_iter().map(|gpu| (gpu.name, gpu.kind)).collect();
     let private = diagnostics::Private {
         home,
         users,
@@ -1932,12 +1937,20 @@ async fn diagnostic_sources(app: &tauri::AppHandle) -> Result<diagnostics::Sourc
         saves_folder: paths.saves_folder().ok(),
         hosts: diagnostics::host_names(),
     };
+    let vulkan_drivers = if cfg!(target_os = "linux") {
+        diagnostics::vulkan_driver_files(&diagnostics::vulkan_driver_folders(|name| std::env::var_os(name)))
+    } else {
+        Vec::new()
+    };
     Ok(diagnostics::Sources {
         data_dir,
         kit_dir: builder::find_kit(app.path().resource_dir().ok().as_deref()),
         launcher_version: app.package_info().version.to_string(),
         system: system::system_info(),
         gpus,
+        vulkan_drivers,
+        nvidia_settings,
+        graphics_variables: diagnostics::graphics_variables(std::env::vars_os()),
         compiler: toolchain::compiler().map(|compiler| compiler.version),
         crash_report_dirs,
         private,

@@ -172,6 +172,15 @@ impl GameEvents for AppHandle {
     }
 }
 
+/// The lines of `source`, without their ends, until it ends or cannot be read. Bytes that are not UTF-8, as in
+/// a Windows path or a driver's own words, are replaced and do not end the reading.
+fn text_lines(source: impl Read) -> impl Iterator<Item = String> {
+    BufReader::new(source).split(b'\n').map_while(Result::ok).map(|line| {
+        let line = line.strip_suffix(b"\r").unwrap_or(&line);
+        String::from_utf8_lossy(line).into_owned()
+    })
+}
+
 /// Reads `source` line by line on its own thread and sends each line to `events`.
 /// When `source` ends (the game closed it, normally by exiting), sends on `done`.
 fn relay_lines<E: GameEvents>(
@@ -181,7 +190,7 @@ fn relay_lines<E: GameEvents>(
     done: mpsc::Sender<()>,
 ) {
     thread::spawn(move || {
-        for line in BufReader::new(source).lines().map_while(Result::ok) {
+        for line in text_lines(source) {
             events.output(OutputLine { stream, line });
         }
         let _ = done.send(());
@@ -530,6 +539,12 @@ mod tests {
         assert!(events.contains(&"stderr: crashed".to_string()), "{events:?}");
         assert!(events.contains(&"exit Some(3)".to_string()), "{events:?}");
         assert!(!process.is_running());
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_does_not_end_the_output() {
+        let output: &[u8] = b"first\r\nC:\\Users\\Jos\xe9\\azura\n\nlast, with no end";
+        assert_eq!(text_lines(output).collect::<Vec<_>>(), ["first", "C:\\Users\\Jos\u{fffd}\\azura", "", "last, with no end"]);
     }
 
     #[test]
