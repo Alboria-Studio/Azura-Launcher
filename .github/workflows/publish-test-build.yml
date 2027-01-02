@@ -101,9 +101,9 @@ jobs:
   next:
     name: Next version
     needs: version
-    uses: Alboria-Studio/release-tools/.github/workflows/next-test-version.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
+    uses: Alboria-Studio/release-tools/.github/workflows/next-test-version.yml@be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d # v1.3.0
     with:
-      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
+      tools_ref: be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d
       launcher_version: ${{ needs.version.outputs.version }}
       manifest_prefix: launcher-updates
       files_prefix: launcher-v
@@ -120,9 +120,9 @@ jobs:
   kit:
     name: Test kit
     needs: [version, next]
-    uses: Alboria-Studio/release-tools/.github/workflows/publish-kit.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-kit.yml@be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d # v1.3.0
     with:
-      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
+      tools_ref: be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d
       runtime_repository: Alboria-Studio/Azura
       ref: ${{ needs.version.outputs.runtime_ref }}
       launcher_version: ${{ needs.version.outputs.version }}
@@ -130,6 +130,8 @@ jobs:
       archive_prefix: azura-kit
       linux_toolchain_image: ghcr.io/alboria-studio/azura-toolchain@sha256:7f3b5bdf00bf9ce896672be82e58a71dbac1a282419f727eb4adfea7f9c350e4 # jammy-2
       sdk_version: 0.10.0
+      # What reads the crash reports of this kit's players, in a draft release of the runtime repository.
+      keep_symbols: true
       # GitHub's macOS machine, or our own Mac when GitHub has none to give (scripts/mac-runner.sh).
       mac_runner: ${{ vars.MAC_RUNNER || 'macos-latest' }}
       r2_bucket: azura-updates
@@ -331,9 +333,9 @@ jobs:
       needs.kit.outputs.kit_version != '' && needs.record.result == 'success' &&
       needs.sign.result == 'success'
 
-    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d # v1.3.0
     with:
-      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
+      tools_ref: be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d
       version: ${{ needs.next.outputs.version }}
       manifest_prefix: launcher-updates
       files_prefix: launcher-v

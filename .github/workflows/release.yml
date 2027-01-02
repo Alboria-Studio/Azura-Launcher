@@ -115,9 +115,9 @@ jobs:
   status:
     name: Status
     needs: version
-    uses: Alboria-Studio/release-tools/.github/workflows/channel-status.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
+    uses: Alboria-Studio/release-tools/.github/workflows/channel-status.yml@be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d # v1.3.0
     with:
-      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
+      tools_ref: be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d
       version: ${{ needs.version.outputs.version }}
       manifest_prefix: launcher-updates
 
@@ -266,9 +266,9 @@ jobs:
       !cancelled() && needs.status.result == 'success' && needs.sign.result == 'success' &&
       needs.version.outputs.publish == 'true' &&
       (github.event_name == 'workflow_dispatch' || needs.status.outputs.status == 'new')
-    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@1f98867ec3fa28f0faabe088f9b27d42bc9f510e # v1.2.0
+    uses: Alboria-Studio/release-tools/.github/workflows/publish-launcher.yml@be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d # v1.3.0
     with:
-      tools_ref: 1f98867ec3fa28f0faabe088f9b27d42bc9f510e
+      tools_ref: be0c4c1fbd6cd800a5d76d752abcdfa1f4181d3d
       version: ${{ needs.version.outputs.version }}
       manifest_prefix: launcher-updates
       files_prefix: launcher-v

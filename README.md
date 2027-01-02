@@ -559,7 +559,8 @@ The workflows need six repository secrets:
   only and Contents set to read and write, for the legacy copy of `latest.json`;
 - `AZURA_RELEASE_TOKEN`: a fine-grained personal access token with Contents set to read and write
   on `Alboria-Studio/Azura` and this repository only, for Pin kit and Publish test build (to clone
-  the runtime, tag its kit commits and push the pin; `alboria-notes:release-kits.md`).
+  the runtime, tag its kit commits, keep each kit's symbols in a draft release of it and push the pin;
+  `alboria-notes:release-kits.md`).
 
 ### Updating the pinned actions
 
