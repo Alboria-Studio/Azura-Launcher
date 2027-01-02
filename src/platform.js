@@ -594,7 +594,7 @@ const simulatedVerifyBy = simulatedQuery.get("verifyby");
 // "?tester" in the address makes the simulated account a tester, which shows Testing builds.
 const simulatedTester = simulatedQuery.has("tester");
 // "?progress=choose|empty|join|back|bad|lost|damaged|corrected|notcounted|both|saved|waiting|failed|new|offline"
-// in the address is how the account's progress is: "notcounted" has experience that the service left out, and
+// in the address is how the account's progress is: "notcounted" has something that the service left out, and
 // "both" a correction of the team too. With "&then=<case>" the player's choice leaves that one, "&then=error"
 // fails, and "&others=<n>" gives the account more computers. "&plain" is a save with no level nor chapters,
 // "&untold" starts with the notice of what is sent, "&unkept" is a runtime that has a save for each account

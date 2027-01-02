@@ -827,7 +827,7 @@
       "no": "Jest mój"
     },
     "corrected": "Zespół Alborii skorygował postępy na Twoim koncie. Twój poziom mógł się obniżyć. Jeśli uważasz, że to błąd, możesz się odwołać.",
-    "notCounted": "Część doświadczenia na Twoim koncie nie została zaliczona, ponieważ przekracza to, co można zdobyć, grając. Twój poziom mógł się obniżyć. Jeśli uważasz, że to błąd, możesz się odwołać.",
+    "notCounted": "Część postępów na Twoim koncie nie została zaliczona, ponieważ nie można jej zdobyć, grając. Możesz widzieć mniej postępów niż wcześniej. Jeśli uważasz, że to błąd, możesz się odwołać.",
     "exit": {
       "cut": "Przywracanie lub resetowanie zapisu na tym komputerze nie zostało dokończone, więc gra się nie uruchomiła. Zamknij launcher Azury i otwórz go ponownie, aby to dokończyć.",
       "closed": "Azura nie mogła otworzyć Twojego zapisu, więc gra się nie uruchomiła. Sprawdź, czy folder zapisów jest dostępny i czy można w nim zapisywać."

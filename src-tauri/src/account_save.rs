@@ -77,9 +77,11 @@ pub struct Look {
     pub needs_telling: bool,
     /// The team took something off the account's progress and the player has not been told.
     pub corrected: bool,
-    /// The service left out experience that cannot be earned by playing, and the player has not been told.
+    /// The service does not count something that cannot be earned by playing, a whole send or some of its
+    /// values, and the player has not been told.
     pub not_counted: bool,
-    /// The sends that `corrected` and `not_counted` are about, for `saw_correction`.
+    /// The sends that `corrected` and `not_counted` are about, for `saw_correction`: by their name those taken
+    /// off, and after `LEFT_OUT` those that count without some of their values.
     pub taken_off: Vec<String>,
     /// The save here can be left for another account.
     pub can_leave: bool,
@@ -129,17 +131,38 @@ fn local(error: String) -> AlboriaError {
 }
 
 /// Whether what the save `folder`, which holds `read`, earned is in the account, whose progress is `answer`.
-/// Once the account does not count some send, what the save has beyond it may be that and not something to
-/// send: then the sends kept in the save say which, and `None` is when they do not.
+/// Once the account does not count some send, or some of its values, what the save has beyond it may be that
+/// and not something to send: then the sends kept in the save say which, and `None` is when they do not.
 fn sending_of(folder: &Path, read: &SaveRead, answer: &Value) -> Option<Sending> {
     let waits = if !progress::has_more(read, answer) {
         false
-    } else if progress::undone_in(answer, true).is_empty() {
+    } else if progress::undone_in(answer, true).is_empty() && progress::left_out_in(answer, true).is_empty() {
         true
     } else {
         sends_left::something_waits(folder, read, answer)?
     };
     Some(if waits { Sending::Waiting } else { Sending::Saved })
+}
+
+/// What goes before the name of a send in `Look::taken_off` when only some of its values are left out: if the
+/// team takes the whole send off while the window is open, that is still to be told.
+const LEFT_OUT: &str = "left_out:";
+
+/// Brings the sends that the player was told of in `record` up to `answer`. Each is told once, whether the
+/// service leaves out the whole send or some of its values, so one told for a reason is known for the other.
+/// Only what the team takes off is told apart. One given back is forgotten: left out again, it is news.
+fn update_told(record: &mut Record, answer: &Value) {
+    let Record { undone_told, left_out_told, .. } = record;
+    let known = |sends: Vec<String>, told: &[String], other: &[String]| -> Vec<String> {
+        sends.into_iter().filter(|send| other.contains(send) && !told.contains(send)).collect()
+    };
+    let undone = known(progress::undone_by_system(answer), undone_told, left_out_told);
+    let left_out = known(progress::left_out_in(answer, true), left_out_told, undone_told);
+    undone_told.extend(undone);
+    left_out_told.extend(left_out);
+    for (told, again) in [(undone_told, progress::undone_in(answer, false)), (left_out_told, progress::left_out_in(answer, false))] {
+        told.retain(|send| !again.contains(send));
+    }
 }
 
 /// Whether `error` says that the service has not taken a start and never will. Any other failure says
@@ -477,8 +500,9 @@ impl AccountSave<'_> {
     }
 
     /// Notes in the save `folder` how far the account's progress is, and says whether something was taken
-    /// off it that the player was not told of: by the team, by the service itself, and which sends. An `empty` save goes
-    /// on from the account's progress however old that is.
+    /// off it that the player was not told of: by the team, by the service itself (a send or some of its
+    /// values), and which sends, as in `Look::taken_off`. An `empty` save goes on from the account's progress
+    /// however old that is.
     fn follow(&self, folder: &Path, answer: &Value, now: Moment, empty: bool) -> Result<(bool, bool, Vec<String>), AlboriaError> {
         let mut record = save_accounts::record_of(folder);
         if empty || record.seen.is_none_or(|seen| seen <= now) {
@@ -489,27 +513,46 @@ impl AccountSave<'_> {
             record.generation = Some(now.generation);
             record.started_at = Some(now.started_at);
         }
-        // One that counts again and is taken off once more is news.
-        let again = progress::undone_in(answer, false);
-        record.undone_told.retain(|send| !again.contains(send));
+        update_told(&mut record, answer);
         save_accounts::write_record(folder, self.account, &record)?;
         let by_system = progress::undone_by_system(answer);
-        let mut news = progress::undone_in(answer, true);
+        let undone = progress::undone_in(answer, true);
+        // Of a send that is taken off whole, that is what is said.
+        let mut left_out = progress::left_out_in(answer, true);
+        left_out.retain(|send| !record.left_out_told.contains(send) && !undone.contains(send));
+        let mut news = undone;
         news.retain(|send| !record.undone_told.contains(send));
         let (system, team) = (news.iter().any(|send| by_system.contains(send)), news.iter().any(|send| !by_system.contains(send)));
-        Ok((team, system, news))
+        let not_counted = system || !left_out.is_empty();
+        news.extend(left_out.iter().map(|send| format!("{LEFT_OUT}{send}")));
+        Ok((team, not_counted, news))
     }
 
-    /// The player was told of the sends `shown`, taken off the account's progress by the team or by the
-    /// service. Any other in `answer` came after that look, and is still to be told.
+    /// The player was told of the sends `shown` (`Look::taken_off`), taken off the account's progress by the
+    /// team or by the service, whole or some of their values. Any other in `answer` came after that look, and is
+    /// still to be told.
     pub fn saw_correction(&self, answer: &Value, shown: &[String]) -> Result<Look, AlboriaError> {
         let here = self.here(answer)?;
         if is_confirmed(&here.active) {
             let mut record = save_accounts::record_of(&here.active.folder);
+            for send in shown {
+                let (told, send) = match send.strip_prefix(LEFT_OUT) {
+                    Some(send) => (&mut record.left_out_told, send),
+                    None => (&mut record.undone_told, send.as_str()),
+                };
+                if !told.iter().any(|known| known == send) {
+                    told.push(send.to_owned());
+                }
+            }
+            update_told(&mut record, answer);
             // Only those of this generation: the others are never listed again.
-            let told = std::mem::take(&mut record.undone_told);
-            record.undone_told = progress::undone_in(answer, true);
-            record.undone_told.retain(|send| told.contains(send) || shown.contains(send));
+            let undone = progress::undone_in(answer, true);
+            record.undone_told.retain(|send| undone.contains(send));
+            // A service that does not list those with values left out says nothing of them.
+            if progress::lists_left_out(answer) {
+                let left_out = progress::left_out_in(answer, true);
+                record.left_out_told.retain(|send| left_out.contains(send));
+            }
             save_accounts::write_record(&here.active.folder, self.account, &record)?;
         }
         self.look_with(answer, false)
@@ -2052,6 +2095,133 @@ mod tests {
         assert_eq!(news(), (false, false));
     }
 
+    /// Puts the lists `undone` and `left_out` in the service's answer, and gives it. Null is a list it does not have.
+    fn put_lists(case: &Case, undone: Value, left_out: Value) -> Value {
+        let mut answer = case.service.answer();
+        for (key, list) in [("undone", undone), ("left_out", left_out)] {
+            if list.is_null() {
+                answer.as_object_mut().unwrap().remove(key);
+            } else {
+                answer[key] = list;
+            }
+        }
+        case.service.progress.replace(answer.clone());
+        answer
+    }
+
+    /// One entry of `undone` by the service itself, and one of `left_out`, for the send `sequence`.
+    fn taken(sequence: u64, is: bool) -> Value {
+        json!({ "stream": "a", "sequence": sequence, "undone": is, "by": "system" })
+    }
+
+    fn left(sequence: u64, is: bool) -> Value {
+        json!({ "stream": "a", "sequence": sequence, "left_out": is, "later": "ignored" })
+    }
+
+    /// Of the team, and of the service, as the window says it.
+    fn news(case: &Case) -> (bool, bool) {
+        let look = case.look().unwrap();
+        assert_eq!(look.taken_off.is_empty(), !look.corrected && !look.not_counted);
+        (look.corrected, look.not_counted)
+    }
+
+    /// The window is shown and closed with Continue.
+    fn tell(case: &Case) {
+        let (answer, shown) = (case.service.answer(), case.look().unwrap().taken_off);
+        let look = case.run(|save| save.saw_correction(&answer, &shown)).unwrap();
+        assert_eq!((look.corrected, look.not_counted, look.taken_off), (false, false, vec![]));
+        assert_eq!(news(case), (false, false));
+    }
+
+    #[test]
+    fn a_send_with_values_left_out_is_told_once_and_again_after_it_was_given_back() {
+        let case = Case::with_save("left-out", none(), "old");
+        case.choose().unwrap();
+        // A service that does not know of them, and what cannot be understood.
+        for list in [Value::Null, json!([]), json!("soon"), json!([7, { "stream": "a", "left_out": true }, { "stream": "a", "sequence": 7 }])] {
+            put_lists(&case, json!([]), list);
+            assert_eq!(news(&case), (false, false));
+        }
+        put_lists(&case, json!([]), json!([left(7, true)]));
+        assert_eq!((news(&case), news(&case)), ((false, true), (false, true)), "until it was shown");
+        tell(&case);
+        assert_eq!((case.record().left_out_told, case.record().undone_told), (vec!["a/7".to_owned()], vec![]));
+        // Only another one is news.
+        put_lists(&case, json!([]), json!([left(7, true), left(8, true)]));
+        assert_eq!(case.look().unwrap().taken_off, ["left_out:a/8"]);
+        tell(&case);
+        put_lists(&case, json!([]), json!([left(7, false), left(8, true)]));
+        assert_eq!((news(&case), case.record().left_out_told), ((false, false), vec!["a/8".to_owned()]));
+        put_lists(&case, json!([]), json!([left(7, true), left(8, true)]));
+        assert_eq!(news(&case), (false, true));
+        tell(&case);
+        // An answer of a service that does not list them forgets none, not even when something else is told.
+        put_lists(&case, json!([taken(1, true)]), Value::Null);
+        assert_eq!(news(&case), (false, true));
+        tell(&case);
+        put_lists(&case, json!([taken(1, true)]), json!([left(7, true), left(8, true)]));
+        assert_eq!(news(&case), (false, false));
+    }
+
+    #[test]
+    fn a_send_in_both_lists_is_told_once_in_either_order() {
+        // Some values first, and the whole send later.
+        let case = Case::with_save("left-then-undone", none(), "old");
+        case.choose().unwrap();
+        put_lists(&case, json!([]), json!([left(7, true)]));
+        tell(&case);
+        put_lists(&case, json!([taken(7, true)]), json!([left(7, true)]));
+        assert_eq!(news(&case), (false, false));
+        // Its values given back, the send is still not counted, which the player knows.
+        put_lists(&case, json!([taken(7, true)]), json!([left(7, false)]));
+        assert_eq!((news(&case), case.record().undone_told), ((false, false), vec!["a/7".to_owned()]));
+
+        // The whole send first. It counts again, without some values.
+        let case = Case::with_save("undone-then-left", none(), "old");
+        case.choose().unwrap();
+        put_lists(&case, json!([taken(7, true)]), json!([]));
+        tell(&case);
+        put_lists(&case, json!([taken(7, true)]), json!([left(7, true)]));
+        assert_eq!(news(&case), (false, false));
+        put_lists(&case, json!([taken(7, false)]), json!([left(7, true)]));
+        assert_eq!((news(&case), case.record().left_out_told), ((false, false), vec!["a/7".to_owned()]));
+
+        // Both at once.
+        let case = Case::with_save("undone-and-left", none(), "old");
+        case.choose().unwrap();
+        put_lists(&case, json!([taken(7, true)]), json!([left(7, true)]));
+        let look = case.look().unwrap();
+        assert_eq!((look.corrected, look.not_counted, look.taken_off), (false, true, vec!["a/7".to_owned()]));
+        tell(&case);
+        put_lists(&case, json!([taken(7, false)]), json!([left(7, true)]));
+        assert_eq!(news(&case), (false, false));
+    }
+
+    #[test]
+    fn what_the_team_takes_off_is_told_though_some_of_its_values_were_left_out() {
+        let case = Case::with_save("left-then-team", none(), "old");
+        case.choose().unwrap();
+        let team = json!([{ "stream": "a", "sequence": 7, "undone": true }]);
+        put_lists(&case, json!([]), json!([left(7, true)]));
+        let shown = case.look().unwrap().taken_off;
+        // The team takes it off between the window and its Continue.
+        let answer = put_lists(&case, team, json!([left(7, true)]));
+        let look = case.run(|save| save.saw_correction(&answer, &shown)).unwrap();
+        assert_eq!((look.corrected, look.not_counted, look.taken_off), (true, false, vec!["a/7".to_owned()]));
+        tell(&case);
+    }
+
+    #[test]
+    fn a_whole_send_and_some_values_of_another_are_one_piece_of_news() {
+        let case = Case::with_save("both-causes", none(), "old");
+        case.choose().unwrap();
+        put_lists(&case, json!([taken(1, true)]), json!([left(2, true)]));
+        let look = case.look().unwrap();
+        assert_eq!((look.corrected, look.not_counted, look.taken_off), (false, true, vec!["a/1".to_owned(), "left_out:a/2".to_owned()]));
+        tell(&case);
+        assert_eq!((case.record().undone_told, case.record().left_out_told), (vec!["a/1".to_owned()], vec!["a/2".to_owned()]));
+    }
+
     #[test]
     fn what_was_taken_off_after_the_look_is_still_to_be_told() {
         let case = Case::with_save("taken-off-later", none(), "old");
@@ -2116,6 +2286,12 @@ mod tests {
         assert_eq!(case.look().unwrap().sending, Some(Sending::Waiting));
         answer(false);
         assert_eq!(case.look().unwrap().sending, Some(Sending::Waiting));
+        // The same with a send that counts without some of its values, until the team gives them back.
+        for (left_out, counted, sending) in [(true, 1, Sending::Saved), (true, 2, Sending::Waiting), (false, 1, Sending::Waiting)] {
+            put_lists(&case, json!([]), json!([{ "stream": "s", "sequence": 1, "left_out": left_out }]));
+            sends(counted);
+            assert_eq!(case.look().unwrap().sending, Some(sending), "{left_out} {counted}");
+        }
         // Without the sends it is not known, and nothing is said.
         answer(true);
         fs::remove_file(case.saves().join(format!("azura-save/sends/{started_at}/state.json"))).unwrap();
@@ -2143,6 +2319,14 @@ mod tests {
         case.service.progress.replace(answer);
         let look = case.look().unwrap();
         assert_eq!((look.corrected, look.not_counted), (false, true));
+        // Of the send it was told of, values left out are not news, and those of another are.
+        put_lists(&case, json!([taken(3, true)]), json!([left(3, true)]));
+        assert_eq!(news(&case), (false, false));
+        put_lists(&case, json!([taken(3, true)]), json!([left(3, true), left(5, true)]));
+        assert_eq!(news(&case), (false, true));
+        tell(&case);
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("undone_told = [\"a/3\"]\n") && text.contains("left_out_told = [\"a/3\", \"a/5\"]\n"), "{text}");
     }
 
     #[test]

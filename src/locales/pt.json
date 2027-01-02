@@ -827,7 +827,7 @@
       "no": "É meu"
     },
     "corrected": "A equipe do Alboria corrigiu o progresso da sua conta. Seu nível pode ter diminuído. Se você acha que é um erro, pode recorrer.",
-    "notCounted": "Parte da experiência da sua conta não foi contada porque é mais do que se pode ganhar jogando. Seu nível pode ter diminuído. Se você acha que é um erro, pode recorrer.",
+    "notCounted": "Parte do progresso da sua conta não foi contada porque não pode ser obtida jogando. Talvez você veja menos progresso do que antes. Se você acha que é um erro, pode recorrer.",
     "exit": {
       "cut": "A restauração ou redefinição de um jogo salvo deste computador não terminou, por isso o jogo não abriu. Feche o launcher do Azura e abra-o de novo para terminar.",
       "closed": "O Azura não conseguiu abrir seu jogo salvo, por isso o jogo não abriu. Verifique se a pasta de jogos salvos está disponível e permite gravação."

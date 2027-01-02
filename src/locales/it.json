@@ -827,7 +827,7 @@
       "no": "È mio"
     },
     "corrected": "Il team di Alboria ha corretto i progressi del tuo account. Il tuo livello potrebbe essere sceso. Se pensi che sia un errore, puoi fare ricorso.",
-    "notCounted": "Parte dell'esperienza del tuo account non è stata conteggiata perché supera quella che si può ottenere giocando. Il tuo livello potrebbe essere sceso. Se pensi che sia un errore, puoi fare ricorso.",
+    "notCounted": "Parte dei progressi del tuo account non è stata conteggiata perché non si può ottenere giocando. È possibile che tu veda meno progressi di prima. Se pensi che sia un errore, puoi fare ricorso.",
     "exit": {
       "cut": "Non è stato completato il ripristino o la reimpostazione di un salvataggio di questo computer, quindi il gioco non si è aperto. Chiudi il launcher di Azura e riaprilo per completare l'operazione.",
       "closed": "Azura non è riuscito ad aprire il tuo salvataggio, quindi il gioco non si è aperto. Controlla che la cartella dei salvataggi sia disponibile e che ci si possa scrivere."

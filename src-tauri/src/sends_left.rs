@@ -1,7 +1,8 @@
 //! Whether something that a save earned still waits to be sent to its account.
 //!
 //! A save can have more than the account for two reasons: what it has is still to be sent, or it was sent
-//! and the account does not count it (`undone` in the service's answer). The values do not tell one from
+//! and the account does not count it, whole (`undone` in the service's answer) or some of its values
+//! (`left_out`). The values do not tell one from
 //! the other. What the runtime keeps in `azura-save` does, and it is only read here:
 //!
 //! - `sends/<started_at>/<n>.json`, and `<n>.copy`, the same again: each send, with its `stream` and
@@ -63,6 +64,8 @@ pub fn something_waits(folder: &Path, read: &SaveRead, answer: &Value) -> Option
         return None;
     };
     let undone = progress::undone_in(answer, true);
+    // The service has every send that it names, whatever it counts of it.
+    let arrived = [undone.clone(), progress::left_out_in(answer, true)].concat();
     let counted = base["counted"].as_u64()?;
     let mut certain = base["held_back"] != true;
     let mut paid = HashSet::new();
@@ -77,13 +80,14 @@ pub fn something_waits(folder: &Path, read: &SaveRead, answer: &Value) -> Option
         };
         paid.extend(payments(&send).filter_map(|payment| payment["id"].as_str().map(str::to_owned)));
         again.extend(send["again"].as_array().into_iter().flatten().filter_map(Value::as_u64));
+        // Of a send taken off nothing goes again. One that counts without some values is as any other here.
         if left_some(&send) && !name_of(&send).is_some_and(|name| undone.contains(&name)) {
             partial.push(number);
         }
         if holds_nothing(&send) {
             continue;
         }
-        match is_sent(&send, &state, &undone, answer) {
+        match is_sent(&send, &state, &arrived, answer) {
             Some(sent) => waits |= !sent,
             None => certain = false,
         }
@@ -122,7 +126,7 @@ fn holds_nothing(send: &Value) -> bool {
     no_values && is_empty(&send["achievements"]) && payments(send).next().is_none() && send["records"].as_array().is_none_or(Vec::is_empty)
 }
 
-/// `send` as the service names it in `undone`, once it has a number.
+/// `send` as the service names it in `undone` and `left_out`, once it has a number.
 fn name_of(send: &Value) -> Option<String> {
     Some(format!("{}/{}", send["stream"].as_str()?, send["sequence"].as_u64()?))
 }
@@ -137,13 +141,13 @@ fn left_some(send: &Value) -> bool {
     })
 }
 
-/// Whether the service has `send`, counted or not. `None` when its answer to the send may have been lost and
-/// `answer` does not say how far it has the send's stream.
-fn is_sent(send: &Value, state: &Value, undone: &[String], answer: &Value) -> Option<bool> {
+/// Whether the service has `send`, counted or not: those that it names (`arrived`) surely. `None` when its
+/// answer to the send may have been lost and `answer` does not say how far it has the send's stream.
+fn is_sent(send: &Value, state: &Value, arrived: &[String], answer: &Value) -> Option<bool> {
     let (Some(stream), Some(sequence)) = (send["stream"].as_str(), send["sequence"].as_u64()) else {
         return Some(false);
     };
-    if name_of(send).is_some_and(|name| undone.contains(&name)) {
+    if name_of(send).is_some_and(|name| arrived.contains(&name)) {
         return Some(true);
     }
     let known = &state["streams"][stream];
@@ -204,8 +208,13 @@ mod tests {
             self.put("sends/payments.json", json!({ "for": whose, "after": 0, "payments": payments }));
         }
 
-        /// With `xp` in the save, and the service having its stream up to `last`.
+        /// With `xp` in the save, and the service having its stream up to `last` and its first send taken off.
         fn waits(&self, xp: u64, last: Option<u64>) -> Option<bool> {
+            self.waits_with(xp, last, json!({ "undone": [{ "stream": "s", "sequence": 1, "undone": true, "by": "system" }] }))
+        }
+
+        /// The same with the lists `named` of sends in the service's answer.
+        fn waits_with(&self, xp: u64, last: Option<u64>, named: Value) -> Option<bool> {
             let read = progress::read_output(&progress::as_printed(&json!({
                 "table": 2, "state": "progress", "level": 5, "chapters": { "campaign": { "done": 1, "total": 31 } },
                 "values": { "persistent": { "527": xp }, "profile": {}, "extras": {} }, "achievements": {},
@@ -213,8 +222,8 @@ mod tests {
             .unwrap();
             let mut answer = json!({
                 "state": "started", "generation": 2, "started_at": AT, "revision": 5, "values": {}, "achievements": {},
-                "undone": [{ "stream": "s", "sequence": 1, "undone": true, "by": "system" }],
             });
+            answer.as_object_mut().unwrap().extend(named.as_object().unwrap().clone());
             if let Some(last) = last {
                 answer["sequence"] = json!(last);
             }
@@ -234,6 +243,28 @@ mod tests {
         // What it had before the account's came lower was all sent.
         save.base(json!({ "counted": 1, "save": { "values": { "persistent": { "527": 1200 } } } }));
         assert_eq!((save.waits(1200, Some(1)), save.waits(1201, Some(1))), (Some(false), None));
+    }
+
+    #[test]
+    fn a_send_that_counts_without_some_values_does_not_wait() {
+        let named = || json!({ "undone": [], "left_out": [{ "stream": "s", "sequence": 1, "left_out": true }] });
+        let save = Save::new("left-some-out");
+        assert_eq!((save.waits_with(900, Some(1), named()), save.waits_with(900, None, named())), (Some(false), Some(false)));
+        // Its answer was lost: the service names it all the same.
+        save.state(json!({ "s": { "last": 0, "top": 1 } }));
+        assert_eq!(save.waits_with(900, None, named()), Some(false));
+        assert_eq!(save.waits_with(900, None, json!({ "undone": [] })), None, "nobody names it");
+        // Another that did not arrive waits all the same.
+        save.base(json!({ "counted": 2 }));
+        save.send(2, json!({ "payments": [{ "id": "p2", "normal": 50, "event": 0 }] }));
+        assert_eq!(save.waits_with(950, Some(1), named()), Some(true));
+        // It counts, so what the service did not know of it may still go again, unless it is taken off too.
+        save.base(json!({ "counted": 1 }));
+        save.send(1, json!({ "stream": "s", "sequence": 1, "values": { "persistent": { "600": 1 } }, "left": [{ "store": "persistent", "id": 600 }] }));
+        assert_eq!(save.waits_with(900, Some(1), named()), None);
+        let mut both = named();
+        both["undone"] = json!([{ "stream": "s", "sequence": 1, "undone": true }]);
+        assert_eq!(save.waits_with(900, Some(1), both), Some(false));
     }
 
     #[test]
