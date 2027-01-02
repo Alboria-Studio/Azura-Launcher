@@ -34,8 +34,12 @@ test("a service put back and a correction by the team each have a window", () =>
   assert.equal(windowFor({ case: "wentBack" }), "back");
   assert.equal(windowFor({ case: "active", corrected: true }), "corrected");
   assert.equal(windowFor({ case: "active", corrected: false }), null);
+  // What the service left out by itself has the same window.
+  assert.equal(windowFor({ case: "active", corrected: false, notCounted: true }), "corrected");
+  assert.equal(windowFor({ case: "active", corrected: true, notCounted: true }), "corrected");
+  assert.equal(windowFor({ case: "active", notCounted: true, needsTelling: true }), null);
   // A question goes first.
-  assert.equal(windowFor({ case: "unreadable", corrected: true }), "bad");
+  assert.equal(windowFor({ case: "unreadable", corrected: true, notCounted: true }), "bad");
   const back = rowFor({ case: "wentBack", account: {} }, null);
   assert.deepEqual([back.window, back.dot, back.text], ["back", true, "joinText"]);
 });
@@ -227,7 +231,7 @@ const progressPage = (t, answers) => {
   };
   console.warn = console.info = () => {};
   t.after(() => ([globalThis.document, globalThis.MutationObserver, console.warn, console.info] = before));
-  const seen = { steps: [], played: 0, toasts: [] };
+  const seen = { steps: [], shown: [], played: 0, toasts: [] };
   const state = { account: "alboria", saveStatus: { keepsProgress: true, inAccount: true }, userName: "Anya" };
   const ready = { now: true };
   const progress = setupAccountProgress({
@@ -237,8 +241,9 @@ const progressPage = (t, answers) => {
     formatWhen: String,
     formatDay: String,
     formatNumber: String,
-    look: async (step) => {
+    look: async (step, shown) => {
       seen.steps.push(step);
+      if (shown) seen.shown.push(shown);
       const answer = answers[step]();
       if (answer.error) throw answer;
       return answer;
@@ -262,6 +267,13 @@ const progressPage = (t, answers) => {
     row: () => !get("other-save-row").hidden,
     rowButton: get("other-save-button"),
     press: (text) => get("progress-actions").children.find((button) => button.textContent === text).listeners.click(),
+    /** Ticks the box of the window on screen. */
+    tick: () => {
+      const input = get("progress-body").children.flatMap((part) => part.children).find((part) => part.type === "checkbox");
+      input.checked = true;
+      input.listeners.change();
+    },
+    texts: () => get("progress-body").children.map((part) => part.textContent),
     focused: () => page.activeElement?.textContent,
     escape: () => keys.forEach((run) => run({ key: "Escape", preventDefault() {} })),
     back: () => get("progress-window").listeners["pad-back"](),
@@ -288,6 +300,71 @@ test("the other save is told once, and its row stays to see both again", async (
   assert.equal(page.open(), true);
   await page.press(GO_ON);
   assert.deepEqual([page.open(), page.seen.steps.filter((step) => step === "sawOther").length], [false, 1]);
+});
+
+test("what was taken off says who did it, the team's first, and is told once", async (t) => {
+  const [team, system] = ["progress.corrected", "progress.notCounted"];
+  for (const [corrected, notCounted, texts] of [[true, false, [team]], [false, true, [system]], [true, true, [team, system]]]) {
+    let told = false;
+    const look = () => beside(true, { corrected: corrected && !told, notCounted: notCounted && !told });
+    const page = progressPage(t, { look, sawCorrection: () => ((told = true), look()) });
+    await page.progress.read();
+    assert.deepEqual([page.open(), page.title(), page.texts(), page.focused()], [true, "progress.row.title", texts, GO_ON]);
+    await page.press(GO_ON);
+    assert.deepEqual([page.open(), page.seen.steps], [false, ["look", "sawCorrection"]]);
+    page.progress.forget();
+    await page.progress.read();
+    assert.equal(page.open(), false);
+  }
+});
+
+test("the window on screen also says what a later look adds, since Continue tells all of it", async (t) => {
+  let notCounted = false;
+  const page = progressPage(t, { look: () => beside(true, { corrected: true, notCounted }) });
+  await page.progress.read();
+  assert.deepEqual(page.texts(), ["progress.corrected"]);
+  notCounted = true;
+  await page.progress.read();
+  assert.deepEqual([page.open(), page.texts()], [true, ["progress.corrected", "progress.notCounted"]]);
+});
+
+test("a first save that is not all counted says so right after it was chosen", async (t) => {
+  for (const notCounted of [true, false]) {
+    let told = false;
+    const figures = { level: 47, chapters: { done: 21, total: 31 }, achievements: 28 };
+    const after = () => beside(true, { notCounted: notCounted && !told });
+    const page = progressPage(t, {
+      look: () => ({ case: "choose", account: null, here: figures }),
+      choose: after,
+      sawCorrection: () => ((told = true), after()),
+    });
+    await page.progress.read();
+    await page.press("progress.choose.yes");
+    page.tick();
+    await page.press("progress.confirm.yes");
+    assert.deepEqual(page.seen.toasts, ["progress.confirm.done"]);
+    assert.equal(page.open(), notCounted);
+    if (!notCounted) continue;
+    assert.deepEqual(page.texts(), ["progress.notCounted"]);
+    await page.press(GO_ON);
+    assert.deepEqual([page.open(), page.seen.steps], [false, ["look", "choose", "sawCorrection"]]);
+  }
+});
+
+test("Continue tells only what the window showed, and what came after is shown next", async (t) => {
+  const looks = [["a/1"], ["a/2"], []].map((takenOff) => beside(true, { notCounted: takenOff.length > 0, takenOff }));
+  const page = progressPage(t, { look: () => looks.shift(), sawCorrection: () => looks.shift() });
+  await page.progress.read();
+  await page.press(GO_ON);
+  assert.deepEqual([page.open(), page.seen.shown], [true, [["a/1"]]]);
+  await page.press(GO_ON);
+  assert.deepEqual([page.open(), page.seen.shown], [false, [["a/1"], ["a/2"]]]);
+});
+
+test("the row says nothing when it is not known whether something waits", () => {
+  assert.equal(rowFor(beside(true, { sending: null }), null), null);
+  assert.equal(rowFor(beside(true, { sending: "saved", notCounted: true }), null).text, "savedText");
+  assert.equal(rowFor(beside(true, { sending: "waiting", notCounted: true }), null).text, "waitingText");
 });
 
 test("Escape and a controller's Back put the other save off until the launcher opens again", async (t) => {

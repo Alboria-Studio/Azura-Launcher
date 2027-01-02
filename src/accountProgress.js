@@ -3,8 +3,8 @@
  * Saves with the dot in the menu, and what "Erase all progress" does.
  *
  * The native side (account_save.rs) says how the account's progress and the save here are, as a
- * `look`: { case, account, here, sending, trouble, startedEmpty, needsTelling, corrected, canLeave,
- * other, saveChanged }. This file only shows it and sends back what the player chose. Before anything else
+ * `look`: { case, account, here, sending, trouble, startedEmpty, needsTelling, corrected, notCounted,
+ * takenOff, canLeave, other, saveChanged }. This file only shows it and sends back what the player chose. Before anything else
  * comes the notice of what is sent (`needsTelling`), on the general screen (noticeScreen.js): the
  * native side sends nothing until it is closed with Continue. Without a look (no answer, the game running,
  * a runtime that does not keep the account's progress) there is nothing to ask, so no window opens and
@@ -17,7 +17,7 @@ const TITLE_ID = "4D5308AB";
 /** How many of the account's other computers the window lists; the rest are counted. */
 export const OTHERS_SHOWN = 3;
 
-/** Where a player writes to when they think that a correction of the team is a mistake. */
+/** Where a player writes to when they think that what was taken off their progress is a mistake. */
 const APPEAL_ADDRESS = "privacy@alboria.org";
 
 const CASE_WINDOWS = { choose: "choose", chooseOrJoin: "empty", join: "join", wentBack: "back", unreadable: "bad" };
@@ -33,13 +33,14 @@ export const restoreQuestion = (saveStatus) =>
   saveStatus?.keepsProgress && saveStatus.inAccount ? "saves.confirmRestoreAccount" : "saves.confirmRestore";
 
 /**
- * The window for `look`: the question of its case, the correction, or the other save here until the
+ * The window for `look`: the question of its case, what was taken off the account's progress (by the team,
+ * `corrected`, or by the service itself, `notCounted`: one window for both), or the other save here until the
  * player was told of it. None before the notice.
  */
 export const windowFor = (look) => {
   if (!look || look.needsTelling) return null;
   if (CASE_WINDOWS[look.case]) return CASE_WINDOWS[look.case];
-  if (look.corrected) return "corrected";
+  if (look.corrected || look.notCounted) return "corrected";
   return otherSave(look)?.told === false ? "other" : null;
 };
 
@@ -218,7 +219,7 @@ export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, f
   const WINDOWS = {
     corrected: () => ({
       title: "row.title",
-      content: [paragraph("corrected")],
+      content: ["corrected", "notCounted"].filter((kind) => look[kind]).map((kind) => paragraph(kind)),
       buttons: [button(APPEAL_ADDRESS, "", () => write(APPEAL_ADDRESS)), button(t("progress.notice.yes"), "btn-primary", () => run("sawCorrection"))],
     }),
     leave: () => ({
@@ -428,7 +429,8 @@ export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, f
     renderWindow();
     const number = ++reading;
     try {
-      const answer = await ask(step);
+      // Only what the window showed is told: the service may have taken off more since.
+      const answer = await (step === "sawCorrection" ? ask(step, look.takenOff) : ask(step));
       if (number !== reading) return;
       look = answer;
       error = null;
@@ -442,6 +444,8 @@ export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, f
       else if (active && step === "join") toast(t("progress.join.done"));
       // Another computer chose first: what the account has now is shown instead.
       else if (next && (others || !NEEDS_OTHERS.includes(next))) open(next);
+      // What the account does not count of the save just chosen is said at once, beside the toast.
+      if (!shown && next === "corrected") open(next);
       if (!shown && focusBefore?.isConnected) focusBefore.focus();
       await refresh();
     } catch (failure) {
@@ -496,6 +500,8 @@ export const setupAccountProgress = ({ state, t, toast, formatWhen, formatDay, f
       shown = null;
       renderWindow();
     }
+    // Continue tells all that this look has, so the window always says all of it.
+    if (shown?.name === "corrected" && !shown.busy) renderWindow();
     if (!(await readOthers(number))) return false;
     if (look?.needsTelling) {
       notices.announce({

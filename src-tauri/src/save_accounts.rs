@@ -13,7 +13,7 @@
 //! seen_generation = 1          # the newest the launcher has seen of the account's progress
 //! seen_started_at = 1700000000000
 //! seen_revision = 57
-//! undone_told = ["a1…/3"]      # sends the team took off that the player was told of
+//! undone_told = ["a1…/3"]      # sends taken off that the player was told of
 //! given_up = ["b2…"]          # streams of the starts with no answer, or given up
 //! other_save_told = true       # the player knows of the save here that nobody owns; left out until then
 //! ```

@@ -827,6 +827,7 @@
       "no": "Je moje"
     },
     "corrected": "Tým Alborie opravil postup ve vašem účtu. Vaše úroveň mohla klesnout. Pokud si myslíte, že jde o chybu, můžete se odvolat.",
+    "notCounted": "Část zkušeností ve vašem účtu nebyla započítána, protože přesahuje to, co lze získat hraním. Vaše úroveň mohla klesnout. Pokud si myslíte, že jde o chybu, můžete se odvolat.",
     "exit": {
       "cut": "Obnovení nebo resetování uložené hry v tomto počítači nebylo dokončeno, proto se hra nespustila. Zavřete launcher Azury a znovu ho otevřete, aby se dokončilo.",
       "closed": "Azura nemohla otevřít vaši uloženou hru, proto se hra nespustila. Zkontrolujte, že je složka uložených her dostupná a že do ní lze zapisovat."

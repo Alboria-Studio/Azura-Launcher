@@ -827,6 +827,7 @@
       "no": "Er gehört mir"
     },
     "corrected": "Das Alboria-Team hat den Fortschritt deines Kontos korrigiert. Dein Level kann gesunken sein. Wenn du das für einen Fehler hältst, kannst du Einspruch einlegen.",
+    "notCounted": "Ein Teil der Erfahrungspunkte deines Kontos wurde nicht gezählt, weil es mehr sind, als man durch Spielen verdienen kann. Dein Level kann gesunken sein. Wenn du das für einen Fehler hältst, kannst du Einspruch einlegen.",
     "exit": {
       "cut": "Das Wiederherstellen oder Zurücksetzen eines Spielstands auf diesem Computer wurde nicht abgeschlossen, deshalb wurde das Spiel nicht gestartet. Schließe den Azura-Launcher und öffne ihn wieder, um es abzuschließen.",
       "closed": "Azura konnte deinen Spielstand nicht öffnen, deshalb wurde das Spiel nicht gestartet. Prüfe, ob der Spielstand-Ordner verfügbar und beschreibbar ist."

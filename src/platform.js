@@ -412,7 +412,7 @@ export const getSaveStatus = async () => {
     perAccount: simulatedQuery.has("progress"),
     keepsProgress: simulatedQuery.has("progress") && !simulatedQuery.has("unkept"),
     ownSave: simulatedQuery.has("progress"),
-    inAccount: ["saved", "waiting", "failed", "new", "corrected"].includes(simulatedProgress),
+    inAccount: ["saved", "waiting", "failed", "new", "corrected", "notcounted", "both"].includes(simulatedProgress),
     otherAccounts: simulatedQuery.has("second"),
     unknownOwner: simulatedQuery.has("unknown"),
     savePath: "~/.local/share/azura/B13EBABEBABEBABE/4D5308AB",
@@ -436,13 +436,14 @@ export const saveFilesMissing = async (otherSave = false) => {
 /**
  * Asks Alboria how the account's progress is and does `step` with it and the save here: "look" (and
  * settle what needs no question), "choose" the save here, "join" the account's progress, "erase"
- * both, or "sawOther", the player was told of the save here that the account does not use. Resolves to
+ * both, "sawOther", the player was told of the save here that the account does not use, or
+ * "sawCorrection", they were told of the sends `shown`, the look's `takenOff`. Resolves to
  * { case, account, here, sending, startedEmpty, other, saveChanged } (account_save.rs) and
  * rejects like the account's calls: with no clear answer nothing is sent nor changed. In the
  * simulation "?progress=<case>" in the address says how it is.
  */
-export const accountProgress = async (step) => {
-  if (isNativeApp) return tauri.core.invoke("account_progress", { step });
+export const accountProgress = async (step, shown = []) => {
+  if (isNativeApp) return tauri.core.invoke("account_progress", { step, shown });
   return simulatedProgressAnswer(step);
 };
 
@@ -592,9 +593,10 @@ const simulatedCodesOff = simulatedQuery.has("codesoff");
 const simulatedVerifyBy = simulatedQuery.get("verifyby");
 // "?tester" in the address makes the simulated account a tester, which shows Testing builds.
 const simulatedTester = simulatedQuery.has("tester");
-// "?progress=choose|empty|join|back|bad|lost|damaged|corrected|saved|waiting|failed|new|offline" in the address is how the account's
-// progress is. With "&then=<case>" the player's choice leaves that one, "&then=error" fails, and
-// "&others=<n>" gives the account more computers. "&plain" is a save with no level nor chapters,
+// "?progress=choose|empty|join|back|bad|lost|damaged|corrected|notcounted|both|saved|waiting|failed|new|offline"
+// in the address is how the account's progress is: "notcounted" has experience that the service left out, and
+// "both" a correction of the team too. With "&then=<case>" the player's choice leaves that one, "&then=error"
+// fails, and "&others=<n>" gives the account more computers. "&plain" is a save with no level nor chapters,
 // "&untold" starts with the notice of what is sent, "&unkept" is a runtime that has a save for each account
 // and does not keep the progress, and "&unknown" adds a save of nobody knows whom.
 // "&other" adds a save that the account does not use, and "&other=told" one that the player knows of.
@@ -629,10 +631,11 @@ const simulatedProgressAnswer = (step) => {
     account: now === "choose" ? null : now === "empty" ? started : account,
     here,
     other: simulatedQuery.has("other") ? { ...here, savedMs: day("2026-11-14T22:14:00"), told: simulatedOtherTold } : null,
-    sending: { saved: "saved", new: "saved", waiting: "waiting", failed: "failed", corrected: "saved" }[now] ?? null,
+    sending: { saved: "saved", new: "saved", waiting: "waiting", failed: "failed", corrected: "saved", notcounted: "saved", both: "saved" }[now] ?? null,
     trouble: ["lost", "damaged"].includes(now) ? now : null,
     needsTelling: !simulatedTold,
-    corrected: now === "corrected",
+    corrected: ["corrected", "both"].includes(now),
+    notCounted: ["notcounted", "both"].includes(now),
     canLeave: now === "choose",
     startedEmpty: now === "new",
     saveChanged: false,

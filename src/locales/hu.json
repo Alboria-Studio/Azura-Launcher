@@ -827,6 +827,7 @@
       "no": "Az enyém"
     },
     "corrected": "Az Alboria csapata javította az Ön fiókjának előrehaladását. Lehet, hogy csökkent a szintje. Ha Ön szerint ez hiba, fellebbezhet.",
+    "notCounted": "A fiókjában lévő tapasztalat egy részét nem számítottuk be, mert több annál, mint amennyit játékkal meg lehet szerezni. Lehet, hogy csökkent a szintje. Ha Ön szerint ez hiba, fellebbezhet.",
     "exit": {
       "cut": "Egy mentés visszaállítása vagy alaphelyzetbe állítása nem fejeződött be ezen a számítógépen, ezért a játék nem indult el. A befejezéshez zárja be az Azura launchert, és nyissa meg újra.",
       "closed": "Az Azura nem tudta megnyitni az Ön mentését, ezért a játék nem indult el. Ellenőrizze, hogy a mentések mappája elérhető és írható-e."
