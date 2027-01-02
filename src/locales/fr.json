@@ -827,7 +827,7 @@
       "no": "Elle est à moi"
     },
     "corrected": "L'équipe d'Alboria a corrigé la progression de votre compte. Votre niveau a peut-être baissé. Si vous pensez que c'est une erreur, vous pouvez faire appel.",
-    "notCounted": "Une partie de l'expérience de votre compte n'a pas été comptabilisée, car elle dépasse ce qu'il est possible de gagner en jouant. Votre niveau a peut-être baissé. Si vous pensez que c'est une erreur, vous pouvez faire appel.",
+    "notCounted": "Une partie de la progression de votre compte n'a pas été comptabilisée, car elle ne peut pas être obtenue en jouant. Il est possible que vous voyiez moins de progression qu'avant. Si vous pensez que c'est une erreur, vous pouvez faire appel.",
     "exit": {
       "cut": "La restauration ou la réinitialisation d'une sauvegarde de cet ordinateur ne s'est pas terminée, le jeu ne s'est donc pas ouvert. Fermez le launcher d'Azura et rouvrez-le pour la terminer.",
       "closed": "Azura n'a pas pu ouvrir votre sauvegarde, le jeu ne s'est donc pas ouvert. Vérifiez que le dossier des sauvegardes est disponible et accessible en écriture."

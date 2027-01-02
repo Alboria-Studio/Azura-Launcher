@@ -14,6 +14,7 @@
 //! seen_started_at = 1700000000000
 //! seen_revision = 57
 //! undone_told = ["a1…/3"]      # sends taken off that the player was told of
+//! left_out_told = ["a1…/7"]    # sends with values left out that the player was told of
 //! given_up = ["b2…"]          # streams of the starts with no answer, or given up
 //! other_save_told = true       # the player knows of the save here that nobody owns; left out until then
 //! ```
@@ -495,6 +496,9 @@ pub struct Record {
     pub seen: Option<Moment>,
     /// The sends taken off that the player was told of, as `<stream>/<sequence>`.
     pub undone_told: Vec<String>,
+    /// The sends that count without some of their values that the player was told of, written the same. Apart
+    /// from those taken off: each list is cleared by what its own entries in the service's answer say.
+    pub left_out_told: Vec<String>,
     /// The streams of the starts made from this save, the one that waits for its answer and those given up,
     /// until the save goes with a progress: the runtime may have marked the records of Horde and Beast with
     /// one of them, and they are this save's.
@@ -522,6 +526,7 @@ pub fn record_of(folder: &Path) -> Record {
         started_at: number("started_at"),
         seen: seen(),
         undone_told: texts("undone_told"),
+        left_out_told: texts("left_out_told"),
         given_up: texts("given_up"),
         other_told: document.get("other_save_told").and_then(|told| told.as_bool()).unwrap_or(false),
     }
@@ -539,7 +544,7 @@ fn put_record(document: &mut DocumentMut, record: &Record) {
     put("seen_generation", record.seen.map(|seen| seen.generation));
     put("seen_started_at", record.seen.map(|seen| seen.started_at));
     put("seen_revision", record.seen.map(|seen| seen.revision));
-    for (key, list) in [("undone_told", &record.undone_told), ("given_up", &record.given_up)] {
+    for (key, list) in [("undone_told", &record.undone_told), ("left_out_told", &record.left_out_told), ("given_up", &record.given_up)] {
         if list.is_empty() {
             document.remove(key);
         } else {
@@ -975,6 +980,7 @@ mod tests {
         confirm(&root, ANYA, NOW).unwrap();
         let record = Record {
             undone_told: (0..40).map(|sequence| format!("stream/{sequence}")).collect(),
+            left_out_told: (40..80).map(|sequence| format!("stream/{sequence}")).collect(),
             given_up: vec!["a stream".into()],
             other_told: true,
             ..record_of(&root)
@@ -989,6 +995,22 @@ mod tests {
         assert!(text.ends_with('\n') && text.contains("joined = [\"Anya\"]") && text.contains("[other]\nkey = 1"), "{text}");
         assert!(write_record(&root, BAIRD, &Record::default()).is_err());
         assert!(confirm(&root, BAIRD, NOW).is_err());
+        assert_eq!(fs::read_to_string(root.join(OWNER_FILE)).unwrap(), text);
+    }
+
+    #[test]
+    fn a_record_without_values_left_out_is_read_and_written_as_it_was() {
+        let root = TempFolder::new("record-no-left-out");
+        let text = "format = 1\naccount = 42\nownership = \"confirmed\"\nmade_at = 5\nundone_told = [\"a/3\"]\n";
+        owner_file(&root, text);
+        let record = record_of(&root);
+        assert_eq!((&record.undone_told, &record.left_out_told), (&vec!["a/3".to_owned()], &Vec::new()));
+        write_record(&root, 42, &Record { other_told: true, ..record.clone() }).unwrap();
+        assert_eq!(fs::read_to_string(root.join(OWNER_FILE)).unwrap(), format!("{text}other_save_told = true\n"));
+        // With some, only its own line is added, and it goes with the last of them.
+        write_record(&root, 42, &Record { left_out_told: vec!["a/7".into()], ..record.clone() }).unwrap();
+        assert_eq!(fs::read_to_string(root.join(OWNER_FILE)).unwrap(), format!("{text}left_out_told = [\"a/7\"]\n"));
+        write_record(&root, 42, &record).unwrap();
         assert_eq!(fs::read_to_string(root.join(OWNER_FILE)).unwrap(), text);
     }
 

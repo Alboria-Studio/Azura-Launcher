@@ -361,6 +361,32 @@ test("Continue tells only what the window showed, and what came after is shown n
   assert.deepEqual([page.open(), page.seen.shown], [false, [["a/1"], ["a/2"]]]);
 });
 
+test("whole sends and values left out of others are one window with one text, told together", async (t) => {
+  const takenOff = ["a/1", "left_out:a/2"];
+  const page = progressPage(t, { look: () => beside(true, { notCounted: true, takenOff }), sawCorrection: () => beside(true, { takenOff: [] }) });
+  await page.progress.read();
+  assert.deepEqual([page.open(), page.texts()], [true, ["progress.notCounted"]]);
+  await page.press(GO_ON);
+  assert.deepEqual([page.open(), page.seen.shown], [false, [takenOff]]);
+});
+
+test("what is not counted is said in general, in every language", () => {
+  const folder = new URL("../src/locales/", import.meta.url);
+  const files = readdirSync(folder).filter((name) => name.endsWith(".json"));
+  assert.equal(files.length, 13);
+  for (const name of files) {
+    const { progress } = JSON.parse(readFileSync(new URL(name, folder), "utf8"));
+    // The word for the level is the one of the save's figures.
+    assert.ok(progress.notCounted && !progress.notCounted.toLowerCase().includes(progress.level.toLowerCase()), name);
+    assert.ok(!/[—–]/.test(progress.notCounted), name);
+  }
+  const { progress } = JSON.parse(readFileSync(new URL("es.json", folder), "utf8"));
+  assert.equal(
+    progress.notCounted,
+    "Parte del progreso de su cuenta no se ha contado porque no se puede conseguir jugando. Es posible que vea menos progreso que antes. Si cree que es un error, puede reclamar.",
+  );
+});
+
 test("the row says nothing when it is not known whether something waits", () => {
   assert.equal(rowFor(beside(true, { sending: null }), null), null);
   assert.equal(rowFor(beside(true, { sending: "saved", notCounted: true }), null).text, "savedText");

@@ -417,15 +417,32 @@ pub fn undone_in(answer: &Value, undone: bool) -> Vec<String> {
     undone_where(answer, |send| send.get("undone").and_then(Value::as_bool) == Some(undone))
 }
 
-/// Those of `undone_in(answer, true)` that the service took off by itself, because their experience cannot
-/// be earned by playing. Any other is the team's, also with a `by` that is not known.
+/// Those of `undone_in(answer, true)` that the service took off by itself, because they cannot be earned by
+/// playing. Any other is the team's, also with a `by` that is not known.
 pub fn undone_by_system(answer: &Value) -> Vec<String> {
     undone_where(answer, |send| send.get("undone").and_then(Value::as_bool) == Some(true) && send.get("by").and_then(Value::as_str) == Some("system"))
 }
 
+/// The sends that `answer` says count without some of their values (`left_out`), which cannot be earned by
+/// playing, or whose values the team gave back after that, as `<stream>/<sequence>`. One can be in `undone` too.
+pub fn left_out_in(answer: &Value, left_out: bool) -> Vec<String> {
+    sends_where(answer, "left_out", |send| send.get("left_out").and_then(Value::as_bool) == Some(left_out))
+}
+
+/// Whether `answer` lists the sends with values left out: a service that does not know of them says nothing.
+pub fn lists_left_out(answer: &Value) -> bool {
+    answer.get("left_out").is_some_and(Value::is_array)
+}
+
 /// The entries of `undone` in `answer` that are as `wanted`, as `<stream>/<sequence>`.
 fn undone_where(answer: &Value, wanted: impl Fn(&Value) -> bool) -> Vec<String> {
-    let sends = answer.get("undone").and_then(Value::as_array).into_iter().flatten();
+    sends_where(answer, "undone", wanted)
+}
+
+/// The sends of the list `key` in `answer` that are as `wanted`, as `<stream>/<sequence>`. What does not
+/// name a send is passed over.
+fn sends_where(answer: &Value, key: &str, wanted: impl Fn(&Value) -> bool) -> Vec<String> {
+    let sends = answer.get(key).and_then(Value::as_array).into_iter().flatten();
     sends
         .filter(|send| wanted(send))
         .filter_map(|send| Some(format!("{}/{}", send.get("stream")?.as_str()?, send.get("sequence")?.as_u64()?)))
@@ -747,6 +764,26 @@ mod tests {
         assert_eq!(undone_in(&answer, true), ["a/0", "a/1", "a/2", "a/3"]);
         assert_eq!(undone_in(&answer, false), ["a/4"]);
         assert!(undone_by_system(&json!({})).is_empty() && undone_by_system(&json!({ "undone": "soon" })).is_empty());
+    }
+
+    #[test]
+    fn reads_the_sends_with_values_left_out_and_passes_over_what_it_does_not_understand() {
+        let answer = json!({
+            "undone": [{ "stream": "a", "sequence": 9, "undone": true }],
+            "left_out": [
+                { "stream": "a", "sequence": 0, "left_out": true }, { "stream": "a", "sequence": 1, "left_out": false },
+                { "stream": "a", "sequence": 2, "left_out": true, "since": 5, "values": ["x"] },
+                { "stream": "a", "left_out": true }, { "sequence": 3, "left_out": true }, { "stream": "a", "sequence": 4 },
+                { "stream": 7, "sequence": 5, "left_out": true }, { "stream": "a", "sequence": -6, "left_out": true },
+                { "stream": "a", "sequence": "7", "left_out": true }, { "stream": "a", "sequence": 8, "left_out": "yes" }, 7, null, [],
+            ],
+        });
+        assert_eq!((left_out_in(&answer, true), left_out_in(&answer, false)), (vec!["a/0".to_owned(), "a/2".to_owned()], vec!["a/1".to_owned()]));
+        assert_eq!(undone_in(&answer, true), ["a/9"]);
+        assert!(lists_left_out(&answer) && lists_left_out(&json!({ "left_out": [] })));
+        for answer in [json!({}), json!({ "left_out": "soon" }), json!({ "left_out": null }), json!({ "left_out": { "stream": "a" } })] {
+            assert!(left_out_in(&answer, true).is_empty() && left_out_in(&answer, false).is_empty() && !lists_left_out(&answer), "{answer}");
+        }
     }
 
     #[test]

@@ -827,7 +827,7 @@
       "no": "Es mía"
     },
     "corrected": "El equipo de Alboria ha corregido el progreso de su cuenta. Su nivel puede haber bajado. Si cree que es un error, puede reclamar.",
-    "notCounted": "Parte de la experiencia de su cuenta no se ha contado porque supera lo que se puede ganar jugando. Su nivel puede haber bajado. Si cree que es un error, puede reclamar.",
+    "notCounted": "Parte del progreso de su cuenta no se ha contado porque no se puede conseguir jugando. Es posible que vea menos progreso que antes. Si cree que es un error, puede reclamar.",
     "exit": {
       "cut": "No se terminó de restaurar o reiniciar una partida de este equipo, así que el juego no se ha abierto. Cierre el launcher de Azura y vuelva a abrirlo para terminarlo.",
       "closed": "Azura no ha podido abrir su partida, así que el juego no se ha abierto. Compruebe que la carpeta de partidas está disponible y que permite escribir."

@@ -827,7 +827,7 @@
       "no": "It's mine"
     },
     "corrected": "The Alboria team has corrected your account's progress. Your level may have gone down. If you think this is a mistake, you can appeal.",
-    "notCounted": "Some of your account's experience has not been counted because it is more than can be earned by playing. Your level may have gone down. If you think this is a mistake, you can appeal.",
+    "notCounted": "Some of your account's progress has not been counted because it cannot be earned by playing. You may see less progress than before. If you think this is a mistake, you can appeal.",
     "exit": {
       "cut": "Restoring or resetting a save on this computer was not finished, so the game did not open. Close the Azura launcher and open it again to finish it.",
       "closed": "Azura could not open your save, so the game did not open. Check that your saves folder is available and can be written to."
