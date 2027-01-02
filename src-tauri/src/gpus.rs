@@ -6,9 +6,11 @@
 //! the UUID the launcher passes back as `--vulkan_device_uuid` when the game starts. The UUID does
 //! not depend on the order Vulkan lists the cards in, which can change between starts.
 //!
-//! On Linux, when NVIDIA's Vulkan driver is installed, the launcher has always started the game
+//! On Linux, with an NVIDIA card in use and its Vulkan driver installed, the launcher starts the game
 //! with PRIME render offload, which puts the game on the NVIDIA card of a hybrid laptop (and hides
-//! the other cards from it). That stays the automatic choice; choosing another card turns it off.
+//! the other cards from it). That is the automatic choice; choosing another card turns it off. The
+//! driver's files alone do not count: they stay behind when a card is changed for another maker's, and
+//! offloading would then hide the only card there is.
 //!
 //! On macOS there is nothing to choose: the runtime is built for Apple silicon, which has a single
 //! GPU and no external graphics cards, so the list is never asked for.
@@ -47,8 +49,7 @@ pub fn set_prime_offload(command: &mut Command, prime_offload: bool) {
 /// PCI vendor ID of NVIDIA, for PRIME render offload.
 pub const NVIDIA_VENDOR_ID: u32 = 0x10DE;
 
-/// NVIDIA's Vulkan driver manifest: its presence turns PRIME render offload on for the automatic
-/// choice.
+/// NVIDIA's Vulkan driver manifest, which PRIME render offload gives the game as its only driver.
 #[cfg(target_os = "linux")]
 pub const NVIDIA_ICD: &str = "/usr/share/vulkan/icd.d/nvidia_icd.json";
 
@@ -149,11 +150,60 @@ pub fn launch_choice(
     }
 }
 
-/// Whether PRIME render offload is available here: Linux with NVIDIA's Vulkan driver installed.
+/// A graphics card as the kernel sees it: its PCI vendor and the kernel driver that runs it, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct PciCard {
+    pub vendor_id: u32,
+    pub driver: Option<String>,
+}
+
+/// The graphics cards among the PCI devices in `devices` (`/sys/bus/pci/devices`).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn pci_cards(devices: &Path) -> Vec<PciCard> {
+    let Ok(entries) = std::fs::read_dir(devices) else {
+        return Vec::new();
+    };
+    let hexadecimal = |path: &Path| {
+        let text = std::fs::read_to_string(path).ok()?;
+        u32::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let device = entry.path();
+            // The class is 0xCCSSPP; class 03 is the display controllers, the cards with no output included.
+            if hexadecimal(&device.join("class"))? >> 16 != 0x03 {
+                return None;
+            }
+            let driver = std::fs::read_link(device.join("driver")).ok();
+            Some(PciCard {
+                vendor_id: hexadecimal(&device.join("vendor"))?,
+                driver: driver.and_then(|link| Some(link.file_name()?.to_string_lossy().into_owned())),
+            })
+        })
+        .collect()
+}
+
+/// Whether PRIME render offload can work with `cards`, NVIDIA's Vulkan driver being installed or not: one
+/// of them is NVIDIA's and runs on NVIDIA's own kernel driver. One with no driver yet counts, as that
+/// driver may load when the card is first used; one on another (nouveau, or given to a virtual machine)
+/// does not. With no card seen at all (no PCI bus to read) the installed driver decides.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn prime_offload_works(driver_installed: bool, cards: &[PciCard]) -> bool {
+    driver_installed
+        && (cards.is_empty()
+            || cards.iter().any(|card| {
+                card.vendor_id == NVIDIA_VENDOR_ID && card.driver.as_deref().is_none_or(|driver| driver == "nvidia")
+            }))
+}
+
+/// Whether PRIME render offload is available here: Linux with an NVIDIA card in use and NVIDIA's Vulkan
+/// driver installed.
 pub fn prime_offload_available() -> bool {
     #[cfg(target_os = "linux")]
     {
-        Path::new(NVIDIA_ICD).is_file()
+        prime_offload_works(Path::new(NVIDIA_ICD).is_file(), &pci_cards(Path::new("/sys/bus/pci/devices")))
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -226,6 +276,74 @@ mod tests {
         let parsed = RuntimeGpuList { devices: hybrid(), automatic: "aaaa".into() };
         assert_eq!(automatic_choice(&parsed, true), Some("bbbb".into()));
         assert_eq!(automatic_choice(&parsed, false), Some("aaaa".into()));
+    }
+
+    /// A PCI devices folder as the kernel shows it, from (address, class, vendor, kernel driver).
+    #[cfg(unix)]
+    fn pci_devices(name: &str, devices: &[(&str, &str, &str, Option<&str>)]) -> crate::test_support::TempFolder {
+        let root = crate::test_support::TempFolder::new(name);
+        for (address, class, vendor, driver) in devices {
+            let device = root.join(address);
+            std::fs::create_dir_all(&device).unwrap();
+            std::fs::write(device.join("class"), format!("{class}\n")).unwrap();
+            std::fs::write(device.join("vendor"), format!("{vendor}\n")).unwrap();
+            if let Some(driver) = driver {
+                std::os::unix::fs::symlink(format!("../../../bus/pci/drivers/{driver}"), device.join("driver")).unwrap();
+            }
+        }
+        root
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_leftover_nvidia_driver_file_does_not_hide_an_amd_card() {
+        let root = pci_devices(
+            "gpus-amd-alone",
+            &[
+                ("0000:03:00.0", "0x030000", "0x1002", Some("amdgpu")),
+                // Its sound output, and a network card.
+                ("0000:03:00.1", "0x040300", "0x1002", Some("snd_hda_intel")),
+                ("0000:04:00.0", "0x020000", "0x10ec", Some("r8169")),
+            ],
+        );
+        let cards = pci_cards(&root);
+        assert_eq!(cards, [PciCard { vendor_id: 0x1002, driver: Some("amdgpu".into()) }]);
+        assert!(!prime_offload_works(true, &cards));
+        let choice = launch_choice(None, None, prime_offload_works(true, &cards));
+        assert_eq!(choice, LaunchChoice { device_uuid: None, prime_offload: false, chosen_missing: false });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_nvidia_card_alone_offloads() {
+        let root = pci_devices("gpus-nvidia-alone", &[("0000:01:00.0", "0x030000", "0x10de", Some("nvidia"))]);
+        assert!(prime_offload_works(true, &pci_cards(&root)));
+        // Not without its Vulkan driver.
+        assert!(!prime_offload_works(false, &pci_cards(&root)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_laptop_with_both_offloads_to_the_nvidia_card() {
+        // The NVIDIA card of a laptop often has no output of its own: class 0302.
+        let amd = ("0000:06:00.0", "0x030000", "0x1002", Some("amdgpu"));
+        let root = pci_devices("gpus-both", &[amd, ("0000:01:00.0", "0x030200", "0x10de", Some("nvidia"))]);
+        assert!(prime_offload_works(true, &pci_cards(&root)));
+        // Its driver not loaded until the card is used.
+        let root = pci_devices("gpus-both-asleep", &[amd, ("0000:01:00.0", "0x030200", "0x10de", None)]);
+        assert!(prime_offload_works(true, &pci_cards(&root)));
+        // NVIDIA's Vulkan driver cannot run a card that another kernel driver has.
+        for other in ["nouveau", "vfio-pci"] {
+            let root = pci_devices("gpus-both-other", &[amd, ("0000:01:00.0", "0x030200", "0x10de", Some(other))]);
+            assert!(!prime_offload_works(true, &pci_cards(&root)), "{other}");
+        }
+    }
+
+    #[test]
+    fn with_no_card_seen_the_installed_driver_decides() {
+        assert!(pci_cards(Path::new("/no/such/folder")).is_empty());
+        assert!(prime_offload_works(true, &[]));
+        assert!(!prime_offload_works(false, &[]));
     }
 
     #[test]

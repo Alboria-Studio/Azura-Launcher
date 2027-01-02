@@ -3,15 +3,16 @@
 //!
 //! Two rules keep private data out:
 //! - **A whitelist of what goes in.** Only the entries `plan` lists can enter the zip: a summary,
-//!   the system, the settings keys of `RUNTIME_KEYS` and `LAUNCHER_KEYS`, the newest game logs, the
-//!   build log, the game output the launcher showed and, when the player ticks them, the system's
-//!   crash reports. Saves, achievements, the shader cache, the game files and the generated code
-//!   are never read.
+//!   the system (with the Vulkan driver files and the variables that change them), the settings keys
+//!   of `RUNTIME_KEYS` and `LAUNCHER_KEYS`, the newest game logs, the build log, the game output the
+//!   launcher showed and, when the player ticks them, the system's crash reports. Saves,
+//!   achievements, the shader cache, the game files and the generated code are never read.
 //! - **Every text is cleaned before it is written** (`Redactor`): the values the launcher knows
 //!   are private (home folder, user name, gamertag, game and saves folders, machine name) and
 //!   anything shaped like an address, an account, a room code or a key are replaced by markers
 //!   such as `<home>`. Nothing uncleaned is written to disk: the zip is built from cleaned text.
 
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -62,7 +63,7 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 /// The `azura.toml` keys that go in: graphics, performance, input, language and how the game
 /// plays online. Identity, folders, addresses and join codes are not in it.
 const RUNTIME_KEYS: &[&str] = &[
-    "gpu_plugin", "gpu_backend", "fullscreen", "render_resolution", "upscaling_preset",
+    "gpu_plugin", "gpu_backend", "graphics_preset", "console_mode", "graphics_notice", "fullscreen", "render_resolution", "upscaling_preset",
     "upscaling_sharpness", "present_effect", "swap_post_effect", "anisotropic_override",
     "field_of_view", "film_grain", "motion_blur", "anti_aliasing", "frame_rate_limit",
     "performance_overlay",
@@ -96,6 +97,12 @@ pub struct Sources {
     pub system: SystemInfo,
     /// The graphics cards as the runtime lists them: (name, kind).
     pub gpus: Vec<(String, String)>,
+    /// The Vulkan driver files found (`vulkan_driver_files`); Linux only.
+    pub vulkan_drivers: Vec<PathBuf>,
+    /// Whether the game would start with the NVIDIA settings (`gpus::LaunchChoice::prime_offload`).
+    pub nvidia_settings: bool,
+    /// The environment variables that change Vulkan and its drivers (`graphics_variables`).
+    pub graphics_variables: Vec<(String, String)>,
     /// The C++ compiler found, as it names itself.
     pub compiler: Option<String>,
     /// Folders where the system keeps crash reports (macOS); empty elsewhere.
@@ -977,8 +984,144 @@ fn system_text(sources: &Sources) -> String {
         }
     }
     out.push_str(&format!("Compiler: {}\n", sources.compiler.as_deref().unwrap_or("none found")));
-    out.push_str("Graphics drivers: see the start of the newest game log.\n");
+    let versions = driver_versions(&sources.data_dir);
+    if versions.is_empty() {
+        out.push_str("Graphics drivers: see the start of the newest game log.\n");
+    }
+    for version in versions {
+        out.push_str(&format!("Graphics driver: {version}\n"));
+    }
+    if system.os == "linux" {
+        if sources.vulkan_drivers.is_empty() {
+            out.push_str("Vulkan driver files: none found\n");
+        }
+        for file in &sources.vulkan_drivers {
+            out.push_str(&format!("Vulkan driver file: {}\n", file.display()));
+        }
+        let used = if sources.nvidia_settings { "yes" } else { "no" };
+        out.push_str(&format!("The game starts with the NVIDIA settings (PRIME render offload): {used}\n"));
+    }
+    for (name, value) in &sources.graphics_variables {
+        out.push_str(&format!("Variable: {name}={value}\n"));
+    }
     out
+}
+
+/// The cards and driver versions in the newest log of the runtime that names one: a game's, or that of
+/// listing the cards, which the launcher does just before it makes the file.
+fn driver_versions(data_dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(data_dir.join("runtime").join("logs")) else {
+        return Vec::new();
+    };
+    let mut logs: Vec<(SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_str().and_then(log_piece).is_some())
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .collect();
+    logs.sort_by(|a, b| b.cmp(a));
+    logs.iter()
+        .filter_map(|(_, path)| {
+            let mut head = Vec::new();
+            File::open(path).ok()?.take(LOG_HEAD).read_to_end(&mut head).ok()?;
+            Some(driver_lines(&String::from_utf8_lossy(&head)))
+        })
+        .find(|versions| !versions.is_empty())
+        .unwrap_or_default()
+}
+
+/// The cards a log of the runtime names, each with its driver's version: "AMD Radeon RX 6800 (RADV NAVI21):
+/// version 0x6403001, radv, Mesa 25.3.1". The runtime writes the name and version on one line and the
+/// driver's own words ("* driverName: ", "* driverInfo: ") on lines after it.
+fn driver_lines(log: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for line in log.lines() {
+        if let Some((_, device)) = line.split_once("Vulkan device '") {
+            if let (Some((name, _)), Some((_, version))) = (device.split_once("': API "), device.split_once(", driver version ")) {
+                found.push(format!("{name}: version {}", version.trim()));
+            }
+        } else if let Some(last) = found.last_mut() {
+            let words = ["* driverName: ", "* driverInfo: "].iter().find_map(|label| Some(line.split_once(label)?.1));
+            if let Some(words) = words {
+                last.push_str(&format!(", {}", words.trim()));
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The variables that choose the graphics card, or the files Vulkan loads for it. Whole names, as other
+/// programs' variables begin with `VK_` too, some of them holding credentials (`VK_TOKEN`).
+const GRAPHICS_VARIABLES: &[&str] = &[
+    "VK_DRIVER_FILES", "VK_ADD_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_INSTANCE_LAYERS", "VK_LAYER_PATH",
+    "VK_ADD_LAYER_PATH", "AMD_VULKAN_ICD", "DRI_PRIME", "__NV_PRIME_RENDER_OFFLOAD", "__VK_LAYER_NV_optimus",
+];
+
+/// How the names of the Vulkan loader's other variables and of Mesa's begin.
+const GRAPHICS_VARIABLE_PREFIXES: &[&str] = &["VK_LOADER_", "RADV_", "MESA_"];
+
+/// Whether a variable changes how Vulkan finds its drivers or how Mesa's work.
+fn is_graphics_variable(name: &str) -> bool {
+    GRAPHICS_VARIABLES.contains(&name) || GRAPHICS_VARIABLE_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+}
+
+/// The variables of `variables` that change Vulkan and its drivers, by name.
+pub fn graphics_variables(variables: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = variables
+        .into_iter()
+        .map(|(name, value)| (name.to_string_lossy().into_owned(), value.to_string_lossy().into_owned()))
+        .filter(|(name, _)| is_graphics_variable(name))
+        .collect();
+    found.sort();
+    found
+}
+
+/// The folders where the Vulkan loader looks for its drivers' files on Linux, in its order, from the
+/// variables that say where (the XDG ones, or their defaults).
+pub fn vulkan_driver_folders(variable: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+    let set = |name: &str| variable(name).filter(|value| !value.is_empty());
+    let home = set("HOME").map(PathBuf::from);
+    let one = |name: &str, default: &str| {
+        set(name).map(PathBuf::from).or_else(|| home.as_ref().map(|home| home.join(default))).into_iter().collect::<Vec<_>>()
+    };
+    let several = |name: &str, default: &str| {
+        std::env::split_paths(&set(name).unwrap_or_else(|| default.into())).collect::<Vec<_>>()
+    };
+    let mut folders: Vec<PathBuf> = [
+        one("XDG_CONFIG_HOME", ".config"),
+        several("XDG_CONFIG_DIRS", "/etc/xdg"),
+        vec!["/usr/local/etc".into(), "/etc".into()],
+        one("XDG_DATA_HOME", ".local/share"),
+        several("XDG_DATA_DIRS", "/usr/local/share:/usr/share"),
+        // Always, whatever XDG_DATA_DIRS says: most systems keep them here.
+        vec!["/usr/share".into()],
+    ]
+    .concat()
+    .into_iter()
+    .map(|folder| folder.join("vulkan").join("icd.d"))
+    .collect();
+    let mut seen = std::collections::HashSet::new();
+    folders.retain(|folder| seen.insert(folder.clone()));
+    folders
+}
+
+/// The Vulkan drivers' files (`*.json`) in `folders`, in order.
+pub fn vulkan_driver_files(folders: &[PathBuf]) -> Vec<PathBuf> {
+    folders
+        .iter()
+        .flat_map(|folder| {
+            let mut files: Vec<PathBuf> = fs::read_dir(folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+                .collect();
+            files.sort();
+            files
+        })
+        .collect()
 }
 
 /// The operating system's name and version.
@@ -1442,6 +1585,112 @@ mod tests {
         assert!(entries[0].1.contains("Newest game run: azura_5.log"), "{}", entries[0].1);
         assert!(entries[0].1.contains("Time zone of this computer: UTC"), "{}", entries[0].1);
         assert!(!root.join("azura-diagnostic.zip.part").exists());
+    }
+
+    const RADV_LOG: &str = "\
+[2027-01-01 18:00:00.000] [info] [core] [t1] Vulkan device 'AMD Radeon RX 6800 (RADV NAVI21)': API 1.4.318, vendor 0x1002, device 0x73BF, driver version 0x6403001
+[2027-01-01 18:00:00.000] [info] [core] [t1] * driverID: MesaRadv
+[2027-01-01 18:00:00.000] [info] [core] [t1] * driverName: radv
+[2027-01-01 18:00:00.000] [info] [core] [t1] * driverInfo: Mesa 25.3.1
+";
+
+    #[test]
+    fn the_system_tells_the_drivers_and_the_variables_that_change_them() {
+        let root = crate::test_support::TempFolder::new("diagnostics-drivers");
+        let logs = root.join("runtime").join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(logs.join("azura_1.log"), RADV_LOG).unwrap();
+        let sources = Sources {
+            data_dir: root.to_path_buf(),
+            system: SystemInfo { os: "linux".into(), ..SystemInfo::default() },
+            vulkan_drivers: vec!["/usr/share/vulkan/icd.d/radeon_icd.json".into()],
+            nvidia_settings: true,
+            graphics_variables: graphics_variables(
+                [
+                    ("VK_DRIVER_FILES", "/Users/marisol.vega/icd/radeon.json"),
+                    ("RADV_DEBUG", "nodcc"),
+                    ("MESA_SHADER_CACHE_DIR", "/home/someone/cache"),
+                    ("PATH", "/usr/bin"),
+                    ("MY_VK_TOKEN", "private"),
+                ]
+                .map(|(name, value)| (name.into(), value.into())),
+            ),
+            private: private(),
+            ..Sources::default()
+        };
+        let destination = root.join("out.zip");
+        create(&sources, &destination, &[], &[]).unwrap();
+        let system = unzip(&destination).into_iter().find(|(name, _)| name == "system.txt").unwrap().1;
+        for line in [
+            "Graphics driver: AMD Radeon RX 6800 (RADV NAVI21): version 0x6403001, radv, Mesa 25.3.1",
+            "The game starts with the NVIDIA settings (PRIME render offload): yes",
+            "Vulkan driver file: /usr/share/vulkan/icd.d/radeon_icd.json",
+            "Variable: MESA_SHADER_CACHE_DIR=<home>/cache",
+            "Variable: RADV_DEBUG=nodcc",
+            "Variable: VK_DRIVER_FILES=<home>/icd/radeon.json",
+        ] {
+            assert!(system.lines().any(|found| found == line), "{line}\n{system}");
+        }
+        assert!(!system.contains("PATH=") && !system.contains("private") && !system.contains("marisol"), "{system}");
+    }
+
+    #[test]
+    fn only_the_variables_of_vulkan_and_its_drivers_go_in() {
+        let names = |names: &[&str]| -> Vec<String> {
+            graphics_variables(names.iter().map(|name| (name.into(), "value".into()))).into_iter().map(|(name, _)| name).collect()
+        };
+        let wanted = [
+            "AMD_VULKAN_ICD", "DRI_PRIME", "MESA_VK_DEVICE_SELECT", "RADV_DEBUG", "VK_ADD_DRIVER_FILES", "VK_ADD_LAYER_PATH",
+            "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_INSTANCE_LAYERS", "VK_LAYER_PATH", "VK_LOADER_DEBUG",
+            "__NV_PRIME_RENDER_OFFLOAD", "__VK_LAYER_NV_optimus",
+        ];
+        assert_eq!(names(&wanted), wanted);
+        // Another service's credentials, and names that only hold or begin like one of those.
+        let others = [
+            "VK_TOKEN", "VK_APP_SECRET", "VK_PASSWORD", "VK_DRIVER_FILES_TOKEN", "VK_LOADER", "MY_VK_LOADER_DEBUG", "PATH",
+        ];
+        assert!(names(&others).is_empty());
+    }
+
+    #[test]
+    fn the_newest_log_that_names_a_driver_gives_its_version() {
+        let root = crate::test_support::TempFolder::new("diagnostics-driver-version");
+        let logs = root.join("runtime").join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        assert!(driver_versions(&root).is_empty());
+        let now = SystemTime::now();
+        for (name, text, minutes_ago) in [
+            ("azura_1.log", RADV_LOG.replace("25.3.1", "24.0.0"), 3),
+            ("azura_2.log", RADV_LOG.to_string(), 2),
+            ("azura_3.log", "[error] Failed to create a Vulkan instance: ErrorIncompatibleDriver\n".into(), 1),
+        ] {
+            let path = logs.join(name);
+            fs::write(&path, text).unwrap();
+            File::options().write(true).open(&path).unwrap().set_modified(now - Duration::from_secs(60 * minutes_ago)).unwrap();
+        }
+        assert_eq!(driver_versions(&root), ["AMD Radeon RX 6800 (RADV NAVI21): version 0x6403001, radv, Mesa 25.3.1"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vulkan_driver_files_are_looked_for_where_the_loader_does() {
+        let folders = vulkan_driver_folders(|name| match name {
+            "HOME" => Some("/home/someone".into()),
+            "XDG_DATA_DIRS" => Some("/opt/share:/usr/share".into()),
+            "XDG_CONFIG_DIRS" => Some("".into()),
+            _ => None,
+        });
+        let expected = [
+            "/home/someone/.config", "/etc/xdg", "/usr/local/etc", "/etc", "/home/someone/.local/share", "/opt/share", "/usr/share",
+        ];
+        assert_eq!(folders, expected.map(|folder| Path::new(folder).join("vulkan/icd.d")));
+
+        let root = crate::test_support::TempFolder::new("diagnostics-icd");
+        for name in ["radeon_icd.x86_64.json", "nvidia_icd.json", "readme.txt"] {
+            fs::write(root.join(name), "{}").unwrap();
+        }
+        let files = vulkan_driver_files(&[root.join("missing"), root.to_path_buf()]);
+        assert_eq!(files, [root.join("nvidia_icd.json"), root.join("radeon_icd.x86_64.json")]);
     }
 
     #[test]
